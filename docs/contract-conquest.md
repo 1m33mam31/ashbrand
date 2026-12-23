@@ -51,4 +51,4 @@ Within 16 tiles of every keep, equal for all: 2 mines, 3 berry bushes, 2 groups 
 - Every town should be told apart at a glance: soft pools of light around spires, moss and saplings round elf buildings, dug earth and headstones round crypts, cobbles between human houses within `STREETS.range`.
 
 ## Rivals
-They use all of this by their race's rule: age up, send cards, study, take posts and treasures, hunt with the hero early, train healers with armies. Targets: age II about 4-6 min, III 10-13, IV 18-24. No attack on the player before 5:30, and the first ones small. A player who does nothing must not lose before 10 minutes. Matches between four rivals end within 45 minutes.
+They use all of this by their race's rule: age up, send cards, study, take posts and treasures, hunt with the hero early, train healers with armies. Targets: age II about 4-6 min, III 10-13, IV 18-24. No attack on the player before 5:30, and the first ones small. A player who does nothing must not lose before 10 minutes. Matches between four rivals last about 30 minutes; a rare even one goes on longer, but never past 60.

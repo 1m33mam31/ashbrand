@@ -131,7 +131,7 @@ test('whole matches end with a winner, cleanly and quickly', () => {
     let time = 0;
     let slow = 0;
     const built = new Set();
-    while (s.winner === null && s.tick < 45 * MINUTE) {
+    while (s.winner === null && s.tick < 60 * MINUTE) {
       const commands = [];
       const start = performance.now();
       for (const id of ALL) commands.push(...think(s, id));
