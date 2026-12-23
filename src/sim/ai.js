@@ -15,7 +15,7 @@ const GOODS = ['food', 'wood', 'silver'];
 
 // Rough worth in a fight, a swordsman being 1.
 const POWER = {
-  villager: 0.1, hero: 4, swordsman: 1, archer: 1, mage: 1, healer: 0.6, cavalry: 1.6, ram: 0.2, greatblade: 2, oathshield: 1.9, bloodrider: 1.7, hollowed: 1.4,
+  villager: 0.1, hero: 4, swordsman: 1, archer: 1, mage: 1, healer: 0.6, cavalry: 1.6, ram: 0.2, greatblade: 1.9, oathshield: 1.9, bloodrider: 1.8, hollowed: 0.95,
   keep: 4, watchtower: 2.5, skewer: 3.5, dragon: 5, bell: 1, sunlance: 4, thorn: 2.5, hive: 3, pyre: 3, soulwell: 3,
 };
 const COUNTER = { swordsman: 'archer', archer: 'cavalry', cavalry: 'swordsman' };
@@ -36,7 +36,7 @@ const STYLES = {
     towers: [6, 8, 10.5, 13, 16, 19],
   },
   raid: {
-    villagers: 30, gather: [0.5, 0.2, 0.3], mix: { swordsman: 2, archer: 2, cavalry: 2, bloodrider: 5 }, healers: 8,
+    villagers: 32, gather: [0.5, 0.2, 0.3], mix: { swordsman: 2, archer: 2, cavalry: 2, bloodrider: 5 }, healers: 8,
     ages: [3.6, 9, 17], gifts: [0, 0, 0], market: 3.2, posts: [5.5, 9, 14],
     barracks: [1.8, 6, 12], forge: 8, special: 6, first: 10.5, army: 24, grow: 6, rest: 1.5, rams: 4, raids: 1.5,
     towers: [6.5, 10, 14, 18],

@@ -1,1 +1,64 @@
-# ashbrand
+# Ashbrand
+
+A dark fantasy real-time strategy game that runs in your browser. Build a town, raise an army and conquer three rival empires, in the spirit of the classic 2000s strategy games. All characters and art are original.
+
+## ▶ [Play Ashbrand](https://claude.ai/artifact/7VVQBL6PAPor4kthSxP4c7)
+
+*If the link does not open for you, the owner has not shared it yet. You can still [run it yourself](#run-it-yourself).*
+
+![Choosing one of the four races](docs/images/races.jpg)
+
+## Four races
+
+You can build anywhere, in any layout. Each race's town has its own power, wherever you put things.
+
+| Race | Hero | Town | Special soldier |
+|---|---|---|---|
+| **Humans** | Brannoch Vael, the Gravedigger | Every house makes your workplaces faster | Greatblade: hits three enemies a swing |
+| **Angels** | Isolde Marrow, the Lantern Saint | Every building sheds light that heals your people | Wingshield: halves arrow damage nearby |
+| **Elves** | Maren Sedge, the Marsh Wolf | Buildings grow by themselves and move for free | Stagrider: fast, heals with every kill |
+| **Undead** | Lucen Vire, the Pale Prince | Every crypt digs up free villagers | Hollowed: cheap, rises once after dying |
+
+Every race also has infantry, archers or mages, cavalry, healers, rams, its own wall, two turrets and a building nobody else has.
+
+![The four towns](docs/images/towns.jpg)
+
+## How to play
+
+1. Send your hero to hunt deer (right-click one), and your villagers to gather food, wood and silver.
+2. Build houses for more people, and a **barracks**, which trains every kind of soldier.
+3. Reach new **ages** at your keep. Each one unlocks more and lets you pick a gift.
+4. Fighting and building earn **cards** that send you villagers, goods or soldiers.
+5. Use the forge and market for upgrades, claim trading posts and open treasures.
+6. Destroy the rival keeps before they destroy yours.
+
+| Control | Does |
+|---|---|
+| Left-click, or drag a box | Select |
+| Right-click | Move, attack, gather, build or repair |
+| Hold right-click and drag | Move the map (also the screen edge, arrow keys or the small map) |
+| Q | Your hero's special ability |
+| D | Cards |
+| Space | Pause; you can still give orders |
+
+Every button shows its own key. The War orders list in the game walks you through your first match.
+
+## Run it yourself
+
+There is nothing to install or build. The browser only needs the files from a small local web server:
+
+```bash
+git clone https://github.com/1m33mam31/ashbrand.git
+cd ashbrand
+python3 -m http.server 8000
+```
+
+Then open <http://localhost:8000>.
+
+## For developers
+
+Plain JavaScript and canvas, with no dependencies. `src/sim` holds the rules, `src/ui` everything you see. The tests need Node 22:
+
+```bash
+npm test
+```

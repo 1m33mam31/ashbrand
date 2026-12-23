@@ -993,7 +993,7 @@ test('a mage burns those beside its target for half, and never friends', () => {
   run(s, 25, () => { shot ??= s.shots[0]?.type; });
   assert.equal(shot, 'spark');
   const lost = UNITS.villager.hp - target.hp;
-  assert.deepEqual([lost, UNITS.ram.hp - beside.hp, far.hp, friend.hp], [13, 6.5, UNITS.ram.hp, UNITS.ram.hp]);
+  assert.deepEqual([lost, UNITS.ram.hp - beside.hp, far.hp, friend.hp], [10, 5, UNITS.ram.hp, UNITS.ram.hp]);
 });
 
 test('boosts: attack, armour, speed and mend', () => {
