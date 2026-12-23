@@ -150,6 +150,39 @@ export function tilesAt(state, target) {
   return tiles;
 }
 
+// The separate stretches of open ground that these tiles are on, with how many tiles each has.
+function groundsAt({ blocked, map: { size } }, tiles) {
+  const grounds = [];
+  for (const t of tiles) {
+    if (grounds.some((g) => g.seen[t.y * size + t.x])) continue;
+    const ground = { count: 0 };
+    ground.seen = flood(blocked, size, t, () => { ground.count++; });
+    grounds.push(ground);
+  }
+  return grounds;
+}
+
+// Those of the tiles from which `to` can be reached, or else those on the largest ground.
+export function tilesTowards(state, tiles, to) {
+  const { size } = state.map;
+  const reach = (ground) => {
+    let best = 0;
+    if (to) for (let y = Math.max(0, to.y - 1); y <= Math.min(size - 1, to.y + 1); y++)
+      for (let x = Math.max(0, to.x - 1); x <= Math.min(size - 1, to.x + 1); x++)
+        if (ground.seen[y * size + x]) best = Math.max(best, x === to.x && y === to.y ? 2 : 1);
+    return best;
+  };
+  const [best] = groundsAt(state, tiles).sort((a, b) => reach(b) - reach(a) || b.count - a.count);
+  return tiles.filter((t) => best.seen[t.y * size + t.x]);
+}
+
+// Whether people leaving a building can get to most of the map.
+export function hasWayOut(state, building) {
+  let open = 0;
+  for (const shut of state.blocked) if (!shut) open++;
+  return groundsAt(state, tilesAt(state, building)).some((g) => g.count > open / 2);
+}
+
 // The least crowded tile, then the nearest.
 export function bestTile(state, tiles, to, claims) {
   let best = null;
@@ -182,7 +215,7 @@ export function sendTo(state, units, target) {
         goal = { x, y };
         goalGap = gap;
       }
-      return false;
+      return goalGap === 0 && left.length === 1;
     });
     const isHere = (u) => { const t = tileOf(u); return ground[t.y * size + t.x]; };
     const group = left.filter(isHere);

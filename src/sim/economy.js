@@ -1,5 +1,5 @@
 import { BUILDINGS, FARM, FARM_SLOTS, MAX_POP, QUEUE_LIMIT, RESOURCES, SEARCH_RANGE, TICKS, UNITS } from './data.js';
-import { apart, bestTile, claimedTiles, sendTo, sendToWork, sizeOf, tileOf, tilesAt } from './path.js';
+import { apart, bestTile, claimedTiles, hasWayOut, sendTo, sendToWork, sizeOf, tileOf, tilesAt, tilesTowards } from './path.js';
 
 const DUST = 1e-6; // stocks are sums of fractions, so 100 can be 99.9999999
 
@@ -58,7 +58,16 @@ export function canPlace(state, empire, building, x, y) {
   }
   for (let ty = y; ty < y + wide; ty++)
     for (let tx = x; tx < x + wide; tx++) if (state.blocked[ty * size + tx]) return 'Ruins are in the way';
-  return null;
+  return wallsInKeep(state, empire, { kind: 'building', type: building, x, y }) ? 'That would wall in your keep' : null;
+}
+
+// Nothing can be pulled down, so a town must never close itself in.
+function wallsInKeep(state, empire, site) {
+  if (site.type === 'farm') return false;
+  const after = { ...state, blocked: state.blocked.slice() };
+  setBlocked(after, site, 1);
+  return [...state.entities.values()].some((b) =>
+    b.type === 'keep' && b.empire === empire && !hasWayOut(after, b) && hasWayOut(state, b));
 }
 
 // Resources of one type around a place, nearest first.
@@ -67,6 +76,14 @@ function resourcesNear(state, type, at) {
   const gap = (r) => (r.x - at.x) ** 2 + (r.y - at.y) ** 2;
   return [...state.entities.values()]
     .filter((r) => r.kind === 'resource' && r.type === type && apart(r, at) <= SEARCH_RANGE)
+    .sort((a, b) => gap(a) - gap(b));
+}
+
+// Buildings of the same owner around one, itself included, nearest first.
+function buildingsNear(state, { x, y, empire }) {
+  const gap = (b) => (b.x - x) ** 2 + (b.y - y) ** 2;
+  return [...state.entities.values()]
+    .filter((b) => b.kind === 'building' && b.empire === empire && apart(b, { x, y }) <= SEARCH_RANGE)
     .sort((a, b) => gap(a) - gap(b));
 }
 
@@ -105,8 +122,9 @@ function stepAside(state, site) {
   for (const u of state.entities.values()) {
     const at = u.kind === 'unit' && tileOf(u);
     if (!at || at.x < site.x || at.y < site.y || at.x >= site.x + wide || at.y >= site.y + wide) continue;
-    const to = bestTile(state, tilesAt(state, site), at, claimedTiles(state, [u]));
-    if (!to) continue;
+    const sides = tilesAt(state, site);
+    if (!sides.length) continue;
+    const to = bestTile(state, tilesTowards(state, sides), at, claimedTiles(state, [u]));
     u.x = to.x;
     u.y = to.y;
     u.path = [];
@@ -137,7 +155,12 @@ export function train(state, empire, building, unit) {
   const trains = BUILDINGS[building.type].trains ?? [];
   if (!isDone(building) || !trains.includes(unit)) return 'That cannot be trained here';
   if (building.queue.length >= QUEUE_LIMIT) return 'The queue is full';
-  const refused = pay(state.empires[empire], UNITS[unit].cost);
+  const owner = state.empires[empire];
+  let people = owner.popUsed + UNITS[unit].people;
+  for (const b of state.entities.values())
+    if (b.kind === 'building' && b.empire === empire) for (const q of b.queue) people += UNITS[q.unit].people;
+  if (people > MAX_POP) return `Your town is full (${MAX_POP} people)`;
+  const refused = pay(owner, UNITS[unit].cost);
   if (!refused) building.queue.push({ unit, ticksLeft: UNITS[unit].trainTicks });
   return refused;
 }
@@ -166,7 +189,7 @@ function useUp(state, resource) {
   state.entities.delete(resource.id);
   state.blocked[resource.y * state.map.size + resource.x] = 0;
   const next = resourcesNear(state, resource.type, resource);
-  for (const u of sendToWork(state, workersOn(state, resource, 'gather'), 'gather', next)) idle(u);
+  rest(state, sendToWork(state, workersOn(state, resource, 'gather'), 'gather', next));
   for (const b of state.entities.values())
     if (b.kind === 'building' && b.rally?.targetId === resource.id)
       b.rally = next.length ? { x: next[0].x, y: next[0].y, targetId: next[0].id } : { x: b.rally.x, y: b.rally.y };
@@ -177,6 +200,19 @@ function idle(unit) {
   unit.path = [];
 }
 
+// Leaves units idle, moving those who share a tile to free ones close by.
+function rest(state, units) {
+  const { size } = state.map;
+  units.forEach(idle);
+  const claims = claimedTiles(state, units);
+  for (const u of units) {
+    const at = tileOf(u);
+    const i = at.y * size + at.x;
+    if (claims.has(i)) sendTo(state, [u], at);
+    else claims.set(i, 1);
+  }
+}
+
 function finish(state, building) {
   building.progress = 1;
   updatePopCap(state, building.empire);
@@ -185,12 +221,8 @@ function finish(state, building) {
     crew.sort((a, b) => a.path.length - b.path.length); // those already there come first
     sendToWork(state, crew.splice(0, FARM_SLOTS), 'gather', [building]);
   }
-  const gap = (b) => (b.x - building.x) ** 2 + (b.y - building.y) ** 2;
-  const next = [...state.entities.values()]
-    .filter((b) => b.kind === 'building' && b.empire === building.empire && !isDone(b) && apart(b, building) <= SEARCH_RANGE)
-    .sort((a, b) => gap(a) - gap(b));
-  for (const site of next) crew = sendToWork(state, crew, 'construct', [site]);
-  crew.forEach(idle);
+  for (const site of buildingsNear(state, building).filter((b) => !isDone(b))) crew = sendToWork(state, crew, 'construct', [site]);
+  rest(state, crew);
 }
 
 function updateQueue(state, building) {
@@ -201,12 +233,18 @@ function updateQueue(state, building) {
   const { rally } = building;
   const wide = sizeOf(building);
   const door = rally ?? { x: building.x + wide, y: building.y + wide }; // the side facing the player
-  const at = bestTile(state, tilesAt(state, building), door, claimedTiles(state));
-  if (!at) return; // walled in: waits until there is room
+  const doors = tilesAt(state, building);
+  if (!doors.length) return; // walled in: waits until there is room
+  const at = bestTile(state, tilesTowards(state, doors, rally), door, claimedTiles(state));
   building.queue.shift();
   const unit = addUnit(state, first.unit, building.empire, at.x, at.y);
   if (!rally) return;
   const target = state.entities.get(rally.targetId);
+  if (target?.type === 'farm' && target.empire === building.empire && isDone(target)) {
+    // With no room on any farm nearby, waiting at the door beats standing in someone's crops.
+    buildingsNear(state, target).some((b) => b.type === 'farm' && !gather(state, building.empire, [unit], b));
+    return;
+  }
   const work = target?.kind === 'building' && !isDone(target) ? construct : gather;
   if (work(state, building.empire, [unit], target)) sendTo(state, [unit], rally);
 }

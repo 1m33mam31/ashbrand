@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, step } from '../src/sim/world.js';
-import { canPlace } from '../src/sim/economy.js';
+import { addBuilding, addUnit, canPlace } from '../src/sim/economy.js';
 import { TICKS, UNITS } from '../src/sim/data.js';
 
 const all = (s, type) => [...s.entities.values()].filter((e) => e.type === type);
@@ -326,6 +326,180 @@ test('rally: new villagers walk to the point, or work the target', () => {
   assert.deepEqual(keep.rally, { x: 38, y: 25, targetId: next.id });
   const farmRally = order(s, 'rally', { buildingId: keep.id, x: 35, y: 25, targetId: 99999 });
   assert.equal(farmRally.length, 1);
+});
+
+test('each resource pays its own rate, and a farm half a food a second', () => {
+  for (const [type, stock, rate] of [['berries', 'food', 0.67], ['deer', 'food', 0.84], ['mine', 'silver', 0.6], ['tree', 'wood', 0.5]]) {
+    const { s, vs: [v], me } = crew(1);
+    const before = me[stock];
+    ok(order(s, 'gather', { ids: [v.id], targetId: add(s, type, 41, 41).id }));
+    run(s, 199);
+    near(me[stock] - before, rate * 10);
+  }
+});
+
+test('the next tree may be 12 tiles away, not 13', () => {
+  for (const [gap, found] of [[12, true], [13, false]]) {
+    const { s, vs: [v] } = crew(1);
+    const tree = add(s, 'tree', 41, 41, 1);
+    const next = add(s, 'tree', 41 + gap, 41);
+    ok(order(s, 'gather', { ids: [v.id], targetId: tree.id }));
+    run(s, 60);
+    assert.equal(v.order?.targetId, found ? next.id : undefined);
+  }
+});
+
+test('gatherers and builders find a new way round a new building', () => {
+  for (const type of ['gather', 'construct']) {
+    const { s, vs: [v] } = crew(1);
+    const target = type === 'gather' ? add(s, 'tree', 60, 40) : addBuilding(s, 'house', 0, 60, 40, 0);
+    ok(order(s, type, { ids: [v.id], targetId: target.id }));
+    run(s, 5);
+    for (let y = 34; y < 46; y += 2) addBuilding(s, 'house', 0, 48, y, 1);
+    for (let i = 0; i < 200; i++) {
+      step(s, []);
+      assert.equal(s.blocked[Math.round(v.y) * 128 + Math.round(v.x)], 0);
+    }
+    assert.deepEqual(v.order, { type, targetId: target.id });
+    assert.deepEqual(v.path, []);
+    assert.ok(v.x > 50);
+  }
+});
+
+const trainOne = (s, keep) => {
+  s.empires[0].food = 1000;
+  ok(order(s, 'train', { buildingId: keep.id, unit: 'villager' }));
+  run(s, UNITS.villager.trainTicks);
+  return own(s, 'villager').at(-1);
+};
+
+test('new villagers do not appear in a sealed pocket', () => {
+  for (const rally of [null, { x: 40, y: 40 }]) {
+    const { s, keep } = crew(6);
+    // Seals off the corner of the keep that faces both the player and the rally point.
+    for (const [x, y] of [[4, 1], [5, 3], [3, 5], [1, 4]]) addBuilding(s, 'house', 0, keep.x + x, keep.y + y, 1);
+    if (rally) ok(order(s, 'rally', { buildingId: keep.id, ...rally }));
+    for (let i = 0; i < 3; i++) {
+      const v = trainOne(s, keep);
+      ok(order(s, 'move', { ids: [v.id], x: 60, y: 60 }));
+      run(s, 400);
+      assert.ok(apart(v, { x: 60, y: 60 }) <= 2, `stuck at ${v.x},${v.y}`);
+    }
+  }
+});
+
+test('a walled-in keep holds its villager until there is a way out', () => {
+  const { s, keep } = crew(6);
+  const ring = [];
+  for (let y = keep.y - 1; y <= keep.y + 4; y++) for (let x = keep.x - 1; x <= keep.x + 4; x++) if (!s.blocked[y * 128 + x]) ring.push(y * 128 + x);
+  const [hero] = own(s, 'hero');
+  Object.assign(hero, { x: 60, y: 60 });
+  for (const i of ring) s.blocked[i] = 1;
+  const last = trainOne(s, keep);
+  run(s, 50);
+  assert.equal(own(s, 'villager').length, 6);
+  assert.equal(keep.queue.length, 1);
+  assert.equal(canPlace(s, 0, 'house', 60, 70), null); // already walled in, so building is not to blame
+  s.blocked[ring[0]] = 0;
+  run(s, 1);
+  assert.equal(keep.queue.length, 0);
+  const v = own(s, 'villager').at(-1);
+  assert.notEqual(v, last);
+  assert.equal(v.y * 128 + v.x, ring[0]);
+});
+
+test('you cannot wall in your own keep', () => {
+  const { s, vs, me, keep } = crew(6);
+  // Houses all round a small yard, with one gap.
+  for (let i = -6; i < 10; i += 2) for (const [x, y] of [[i, -6], [i, 8], [-6, i], [8, i]]) {
+    if (x === 8 && y === 2) continue;
+    if (canPlace(s, 0, 'house', keep.x + x, keep.y + y)) continue; // a corner, already there
+    addBuilding(s, 'house', 0, keep.x + x, keep.y + y, 1);
+  }
+  const gap = { x: keep.x + 8, y: keep.y + 2 };
+  const blocked = s.blocked.slice();
+  assert.equal(canPlace(s, 0, 'house', gap.x, gap.y), 'That would wall in your keep');
+  assert.deepEqual(s.blocked, blocked);
+  assert.deepEqual(order(s, 'build', { ids: ids(vs), building: 'house', ...gap }).map((r) => r.reason), ['That would wall in your keep']);
+  assert.equal(me.wood, 300);
+  assert.equal(canPlace(s, 0, 'house', keep.x + 10, keep.y + 2), 'That would wall in your keep'); // plugged from outside
+  assert.equal(canPlace(s, 0, 'house', keep.x + 12, keep.y + 2), null);
+  assert.equal(canPlace(s, 0, 'farm', keep.x + 10, keep.y + 2), null); // people walk over farms
+});
+
+test('nobody steps aside into a sealed pocket', () => {
+  const { s, vs: [builder, idler] } = crew(2);
+  // One open tile at (62, 60), shut in once a house stands on (60, 60).
+  for (const i of [[61, 59], [62, 59], [63, 60], [62, 61]]) s.blocked[i[1] * 128 + i[0]] = 1;
+  Object.assign(idler, { x: 61, y: 60 });
+  ok(order(s, 'build', { ids: [builder.id], building: 'house', x: 60, y: 60 }));
+  ok(order(s, 'move', { ids: [idler.id], x: 80, y: 60 }));
+  run(s, 200);
+  assert.deepEqual([idler.x, idler.y], [80, 60]);
+});
+
+test('checking a site is quick enough for every pointer move', () => {
+  const s = createWorld(1);
+  const check = () => { for (let i = 0; i < 50; i++) canPlace(s, 0, 'house', 15 + (i % 10), 28 + (i % 5)); };
+  check();
+  const t = performance.now();
+  check();
+  const ms = (performance.now() - t) / 50;
+  assert.ok(ms < 2, `${ms} ms`);
+});
+
+test('a full town trains nobody and takes no food', () => {
+  const { s, me, keep } = crew(0);
+  me.food = 1000;
+  me.popUsed = 78;
+  me.popCap = 80;
+  const train = () => order(s, 'train', { buildingId: keep.id, unit: 'villager' });
+  ok(train());
+  ok(train());
+  assert.deepEqual(train().map((r) => r.reason), ['Your town is full (80 people)']);
+  assert.equal(me.food, 800);
+  ok(order(s, 'cancelTrain', { buildingId: keep.id }));
+  ok(train());
+});
+
+test('a rally on a full farm finds another farm, or waits by the keep', () => {
+  const { s, vs, keep, me } = crew(6);
+  me.popCap = 80;
+  const farm = addBuilding(s, 'farm', 0, 40, 42, 1);
+  const other = addBuilding(s, 'farm', 0, 52, 42, 1);
+  addBuilding(s, 'farm', 0, 40, 55, 1); // 13 tiles off: too far
+  addBuilding(s, 'farm', 1, 44, 42, 1); // not ours
+  ok(order(s, 'gather', { ids: ids(vs), targetId: farm.id }));
+  ok(order(s, 'rally', { buildingId: keep.id, x: 41, y: 43, targetId: farm.id }));
+  const a = trainOne(s, keep);
+  assert.deepEqual(a.order, { type: 'gather', targetId: other.id });
+  for (let i = 0; i < 5; i++) addUnit(s, 'villager', 0, 53, 41).order = { type: 'gather', targetId: other.id };
+  const b = trainOne(s, keep);
+  run(s, 200);
+  assert.deepEqual([b.order, b.path], [null, []]);
+  assert.ok(b.x >= keep.x - 1 && b.x <= keep.x + 4 && b.y >= keep.y - 1 && b.y <= keep.y + 4);
+});
+
+test('idle workers spread out', () => {
+  const start = () => {
+    const c = crew(6);
+    for (let i = 0; i < 14; i++) c.vs.push(addUnit(c.s, 'villager', 0, 40 + (i % 7), 38 + Math.floor(i / 7)));
+    return c;
+  };
+  const check = ({ s, vs }) => {
+    run(s, 100);
+    assert.equal(new Set(vs.map((v) => `${Math.round(v.x)},${Math.round(v.y)}`)).size, 20);
+    assert.ok(vs.every((v) => v.order === null && s.blocked[Math.round(v.y) * 128 + Math.round(v.x)] === 0));
+  };
+  const house = start();
+  finish(house.s, 'house', 42, 43, house.vs);
+  check(house);
+  const mine = start();
+  const silver = add(mine.s, 'mine', 42, 43, 40);
+  ok(order(mine.s, 'gather', { ids: ids(mine.vs), targetId: silver.id }));
+  run(mine.s, 200);
+  assert.equal(mine.s.entities.has(silver.id), false);
+  check(mine);
 });
 
 // A sensible opening: food first, then wood; always training, houses ahead of need, farms before the berries go.
