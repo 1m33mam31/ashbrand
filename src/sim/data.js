@@ -91,10 +91,10 @@ export const UNITS = {
   mage: { cost: { food: 50, silver: 50 }, people: 1, hp: 90, speed: 3.3, trainTicks: 15 * TICKS, damage: 10, range: 5.5, reload: 30, blast: 1.2, strong: ['swordsman', 'hero'], counts: 'archer', sight: 10 },
   healer: { cost: { food: 80, silver: 40 }, people: 1, hp: 90, speed: 3.6, trainTicks: 15 * TICKS, damage: 0, range: 5, reload: 20, mends: 9, strong: [], sight: 9 },
   ram: { cost: { wood: 250 }, people: 3, hp: 500, speed: 2.5, trainTicks: 30 * TICKS, damage: 34, range: 1.6, reload: 40, strong: ['building'], sight: 7 },
-  greatblade: { cost: { food: 100, silver: 60 }, people: 2, hp: 178, speed: 3.3, trainTicks: 20 * TICKS, damage: 18, range: 1.6, reload: 24, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
+  greatblade: { cost: { food: 100, silver: 60 }, people: 2, hp: 168, speed: 3.3, trainTicks: 20 * TICKS, damage: 17, range: 1.6, reload: 24, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
   oathshield: { cost: { food: 90, silver: 70 }, people: 2, hp: 212, speed: 3.2, trainTicks: 20 * TICKS, damage: 17, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
-  bloodrider: { cost: { food: 100, silver: 60 }, people: 2, hp: 240, speed: 7, trainTicks: 20 * TICKS, damage: 23, range: 1.6, reload: 20, strong: ['archer', 'villager', 'ram', 'building'], counts: 'cavalry', sight: 11 },
-  hollowed: { cost: { food: 50, silver: 30 }, people: 1, hp: 71, speed: 3.5, trainTicks: 10 * TICKS, damage: 10, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
+  bloodrider: { cost: { food: 100, silver: 60 }, people: 2, hp: 255, speed: 7, trainTicks: 20 * TICKS, damage: 23, range: 1.6, reload: 20, strong: ['archer', 'villager', 'ram', 'building'], counts: 'cavalry', sight: 11 },
+  hollowed: { cost: { food: 50, silver: 30 }, people: 1, hp: 68, speed: 3.5, trainTicks: 10 * TICKS, damage: 10, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
 };
 
 // buildTicks: time for one villager; no buildTicks means it cannot be built.
@@ -137,8 +137,8 @@ export const REPAIR_RATE = 12; // hp per second for one villager
 export const RECOVER_COST = { silver: 200 };
 
 // What each race's town does by itself. None of it depends on where things stand: the layout is the player's own.
-export const STREETS = { bonus: 0.04, most: 8 }; // per finished house, for every barracks, market and forge
-export const LIGHT = { keep: 15, house: 10, other: 7, mend: 1.5, housing: 15, cost: { wood: 130 } }; // tiles from the middle; hp per second
+export const STREETS = { bonus: 0.02, most: 8 }; // per finished house, for every barracks, market and forge
+export const LIGHT = { keep: 15, house: 10, other: 7, mend: 1.5, housing: 15, cost: { wood: 110 } }; // tiles from the middle; hp per second
 export const GROWTH = { alone: 1.8 }; // work of so many villagers, unattended
 export const GRAVES = { every: 110 * TICKS, most: 32 }; // no more villagers than `most` this way
 

@@ -357,7 +357,7 @@ test('light: angels mend near any building of theirs, out of combat', () => {
   assert.deepEqual([close.hp, far.hp, hit.hp], [50 + 2 * LIGHT.mend, 50, 50]);
   const [v] = squad(s, 'villager', 0, 1, 30, 28);
   ok(order(s, 'build', { ids: [v.id], building: 'house', x: 30, y: 30 }));
-  assert.equal(me(s).wood, 4870);
+  assert.equal(me(s).wood, 4890);
   run(s, 300);
   assert.equal(me(s).popCap, 10 + LIGHT.housing);
 });
