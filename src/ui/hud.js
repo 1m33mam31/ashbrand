@@ -1,4 +1,4 @@
-import { UNITS, BUILDINGS, RESOURCES, FARM_SLOTS, MAX_POP, TICKS } from '../sim/data.js';
+import { UNITS, BUILDINGS, RESOURCES, FARM_SLOTS, HERO_AURA, MAX_POP, TICKS } from '../sim/data.js';
 import { drawMinimap, minimapToTile, drawPortrait, EMPIRES } from './view.js';
 import {
   ME, ICONS, selection, villagers, idleVillagers, myKeep, whyNot, select, centreOn, giveOrder,
@@ -10,7 +10,13 @@ const NAMES = {
   keep: ['Keep', 'Keeps'], house: ['House', 'Houses'], farm: ['Farm', 'Farms'],
   tree: ['Dead wood'], berries: ['Bramble berries'], deer: ['Deer'], mine: ['Silver vein'],
 };
-const PEOPLE_GOAL = 30, FARM_GOAL = 3;
+const PEOPLE_GOAL = 30, FARM_GOAL = 3, SILVER_GOAL = 200;
+// Best first. A rank is earned by finishing the first orders in under this many seconds.
+export const RANKS = [
+  { name: 'Lord of Embers', under: 5.75 * 60 },
+  { name: 'Hearthwarden', under: 7 * 60 },
+  { name: 'Ash Pilgrim', under: Infinity },
+];
 const BEST_KEY = 'ashbrand.best';
 
 const working = (game, v) => {
@@ -27,6 +33,7 @@ const GOALS = [
   { text: 'Build a house', now: (g) => built(g, 'house'), of: 1 },
   { text: 'Train until you have 10 people', now: people, of: 10 },
   { text: 'Plough a farm', now: (g) => built(g, 'farm'), of: 1 },
+  { text: `Mine ${SILVER_GOAL} silver`, now: (g) => Math.floor(g.goals.silver + 1e-6), of: SILVER_GOAL },
   { text: 'Reach 20 people', now: people, of: 20 },
   { text: `Reach ${PEOPLE_GOAL} people with ${FARM_GOAL} farms`, now: people, of: PEOPLE_GOAL, also: (g) => built(g, 'farm') >= FARM_GOAL },
 ];
@@ -63,12 +70,13 @@ function describe(game, e) {
   if (e.kind === 'resource') return `${Math.ceil(e.amount)} ${RESOURCES[e.type].gives} left`;
   if (e.empire !== ME) return `Belongs to the ${EMPIRES[e.empire].name}`;
   if (e.kind === 'unit') {
+    if (e.type === 'hero') return `Villagers near the Captain work ${Math.round(HERO_AURA.bonus * 100)}% faster`;
     const gives = working(game, e);
     if (gives) return `${e.path.length ? 'Going to gather' : 'Gathering'} ${gives}`;
     const { order } = e;
     if (order?.type === 'construct') return e.path.length ? 'Going to build' : 'Building';
     if (order) return 'Walking';
-    return e.type === 'villager' ? 'Idle. Right-click something to gather.' : 'Standing watch';
+    return 'Idle. Right-click something to gather.';
   }
   if (e.progress < 1) return `${Math.floor(e.progress * 100)}% built`;
   if (e.type === 'farm') {
@@ -90,6 +98,8 @@ export function renderHud(root, game) {
   for (const el of $$('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
   // Mouse clicks must not focus a button, or Space would press it again. Tab still focuses them.
   root.addEventListener('mousedown', (e) => { if (e.target.closest('button, summary')) e.preventDefault(); });
+  // That also stops the click from giving a framed page the keyboard, so take it here.
+  root.addEventListener('pointerdown', () => window.focus());
 
   // ---- buttons ----
   const acts = {
@@ -114,7 +124,6 @@ export function renderHud(root, game) {
   $('#controls').addEventListener('click', () => startDialog.showModal());
   $('#keep-playing').addEventListener('click', () => {
     game.goals.dismissed = true;
-    $('#goals').open = false;
   });
   for (const b of $$('.new-land')) b.addEventListener('click', () => confirmDialog.showModal());
   for (const b of confirmDialog.querySelectorAll('button')) {
@@ -159,6 +168,11 @@ export function renderHud(root, game) {
     message.textContent = '';
     // Emptied first, so a repeated reason is read out and animated again.
     requestAnimationFrame(() => { message.textContent = text; });
+    if (tone === 'idle') {
+      $('#idle').classList.remove('pulse');
+      void $('#idle').offsetWidth; // restarts the pulse
+      $('#idle').classList.add('pulse');
+    }
     clearTimeout(messageTimer);
     messageTimer = setTimeout(() => { message.textContent = ''; }, 3000);
     if (tone !== 'refusal') return;
@@ -189,10 +203,13 @@ export function renderHud(root, game) {
     setText($('#goals summary small'), `${goals.done.size} of ${GOALS.length}`);
     if (goals.done.size === GOALS.length && goals.finishedAt === null) {
       goals.finishedAt = game.state.tick;
+      $('#goals').open = false;
       const record = saveBest(goals.finishedAt);
-      setText($('#victory p'), record === goals.finishedAt
-        ? `Thirty people and three farms in ${clock(goals.finishedAt)}. Your best time.`
-        : `Thirty people and three farms in ${clock(goals.finishedAt)}. Your best is ${clock(record)}.`);
+      const rank = RANKS.findIndex((r) => goals.finishedAt < r.under * TICKS);
+      const better = RANKS[rank - 1];
+      setText($('#victory .rank'), RANKS[rank].name);
+      setText($('#victory .time'), `Finished in ${clock(goals.finishedAt)}. ${record === goals.finishedAt ? 'Your best time.' : `Your best is ${clock(record)}.`}`);
+      setText($('#victory .next'), better ? `Finish under ${clock(better.under * TICKS)} to be named ${better.name}.` : 'No higher name is given in this land.');
     }
     $('#victory').hidden = goals.finishedAt === null || goals.dismissed;
   }
@@ -248,6 +265,7 @@ export function renderHud(root, game) {
     const counts = {};
     if (!single) for (const e of chosen) counts[e.type] = (counts[e.type] ?? 0) + 1;
     const key = JSON.stringify(counts);
+    const refocus = key !== shownKinds && kinds.contains(document.activeElement);
     if (key !== shownKinds) {
       shownKinds = key;
       kinds.hidden = !Object.keys(counts).length;
@@ -267,6 +285,7 @@ export function renderHud(root, game) {
       button.title = reason ?? '';
       button.classList.toggle('active', game.ui.ghost?.building === type);
     }
+    if (refocus) (kinds.querySelector('button') ?? actButtons.find((b) => !b.hidden))?.focus();
   }
   kinds.addEventListener('click', (e) => {
     const type = e.target.closest('button')?.dataset.kind;

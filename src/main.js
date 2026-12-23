@@ -1,11 +1,12 @@
 import { createWorld, step } from './sim/world.js';
-import { RESOURCES, FARM, TICKS } from './sim/data.js';
+import { RESOURCES, FARM, HERO_AURA, TICKS } from './sim/data.js';
+import { isInspired } from './sim/economy.js';
 import { draw } from './ui/view.js';
 import { ticksToRun, TICK_MS } from './ui/loop.js';
-import { attachInput, centreOnKeep, centreOf, ME } from './ui/input.js';
+import { attachInput, centreOnKeep, centreOf, idleVillagers, ME } from './ui/input.js';
 import { renderHud } from './ui/hud.js';
 
-const FLOAT_EACH = 5; // a "+5 wood" rises every time a tree, mine or farm has given this much
+const FLOAT_EACH = 10; // a "+10 wood" rises every time a patch of land has given this much
 const canvas = document.getElementById('world');
 const ctx = canvas.getContext('2d', { alpha: false });
 
@@ -25,16 +26,18 @@ const game = {
     game.ui.selected.clear();
     game.ui.prev.clear();
     game.groups.clear();
-    game.goals = { done: new Set(), finishedAt: null, dismissed: false };
+    game.goals = { done: new Set(), finishedAt: null, dismissed: false, silver: 0 };
     given.clear();
     carryMs = 0;
     broken = false;
     centreOnKeep(game);
   },
 };
-const given = new Map(); // how much each source has given since its last float
+const given = new Map(); // how much each patch of land has given since its last float
 let carryMs = 0;
 let broken = false;
+let sharpest = 2; // canvas pixels per screen pixel, lowered for good on machines that cannot keep up
+let pace = 0; // average milliseconds between frames
 game.newMap();
 window.game = game;
 
@@ -46,7 +49,7 @@ document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="http
 
 function fit() {
   const { cam } = game;
-  const scale = Math.min(devicePixelRatio || 1, 2);
+  const scale = Math.min(devicePixelRatio || 1, sharpest);
   const w = Math.round(innerWidth * scale), h = Math.round(innerHeight * scale);
   if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
   cam.w = innerWidth;
@@ -60,23 +63,48 @@ function noteGains(state) {
     const source = state.entities.get(v.order.targetId);
     if (!source) continue;
     const { gives, rate } = RESOURCES[source.type] ?? FARM;
-    const total = (given.get(source.id) ?? 0) + rate / TICKS;
-    given.set(source.id, total % FLOAT_EACH);
+    const gain = (rate / TICKS) * (isInspired(state, v) ? 1 + HERO_AURA.bonus : 1);
+    if (gives === 'silver') game.goals.silver += gain;
+    const patch = `${gives} ${source.x >> 3} ${source.y >> 3}`; // neighbouring trees share one float, so they do not overlap
+    const total = (given.get(patch) ?? 0) + gain;
+    given.set(patch, total % FLOAT_EACH);
     if (total >= FLOAT_EACH) game.ui.floats.push({ ...centreOf(source), text: `+${FLOAT_EACH} ${gives}`, at: game.ui.now });
   }
 }
 
+const GONE = { tree: 'The trees are gone.', berries: 'The berries are gone.', deer: 'The deer are gone.', mine: 'The mine is empty.' };
+
+// News of one tick: what was finished, and who ran out of work without being told to stop.
+function tellNews(state, unfinished, busy) {
+  const news = unfinished.filter((b) => b.progress >= 1).map((b) => `The ${b.type} is finished.`);
+  const left = busy.filter(({ unit }) => !unit.order);
+  if (left.length) {
+    const gone = left.find(({ job, source }) => job === 'gather' && !state.entities.has(source.id));
+    if (gone) news.push(GONE[gone.source.type]);
+    const idle = idleVillagers(game).length;
+    news.push(idle === 1 ? '1 villager is idle.' : `${idle} villagers are idle.`);
+  }
+  if (news.length) game.say(news.join(' '), left.length ? 'idle' : 'news');
+}
+
 function runTick() {
   const { state, ui } = game;
+  const commands = game.pending.splice(0);
+  const ordered = new Set(commands.flatMap((c) => c.ids ?? []));
   const unfinished = [];
+  const busy = []; // villagers at work who get no new order this tick
   ui.prev.clear();
   for (const e of state.entities.values()) {
-    if (e.kind === 'unit') ui.prev.set(e.id, { x: e.x, y: e.y });
-    else if (e.empire === ME && e.progress < 1) unfinished.push(e);
+    if (e.kind === 'unit') {
+      ui.prev.set(e.id, { x: e.x, y: e.y });
+      const source = e.empire === ME && !ordered.has(e.id) && state.entities.get(e.order?.targetId);
+      if (source) busy.push({ unit: e, job: e.order.type, source });
+    } else if (e.empire === ME && e.progress < 1) unfinished.push(e);
   }
-  for (const { reason } of step(state, game.pending.splice(0))) game.say(reason);
+  const refused = step(state, commands);
   for (const id of ui.selected) if (!state.entities.has(id)) ui.selected.delete(id);
-  for (const b of unfinished) if (b.progress >= 1) game.say(`The ${b.type} is finished`, 'news');
+  tellNews(state, unfinished, busy);
+  for (const { reason } of refused) game.say(reason); // last, because a refusal matters more
   noteGains(state);
 }
 
@@ -92,6 +120,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   const elapsed = Math.max(0, now - last);
   last = now;
+  pace += (Math.min(elapsed, 250) - pace) * 0.02;
+  if (pace > 36 && sharpest > 0.75) {
+    sharpest = Math.max(0.75, Math.min(sharpest, devicePixelRatio || 1) * 0.75);
+    pace = 0;
+  }
   const { ui } = game;
   ui.now = now;
   try {

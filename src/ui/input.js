@@ -1,4 +1,4 @@
-import { UNITS, BUILDINGS, RESOURCES, MAP_SIZE, QUEUE_LIMIT } from '../sim/data.js';
+import { UNITS, BUILDINGS, RESOURCES, MAP_SIZE, MAX_POP, QUEUE_LIMIT } from '../sim/data.js';
 import { canPlace } from '../sim/economy.js';
 import { toScreen, toTile, pick } from './view.js';
 
@@ -47,6 +47,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function costOf(command) {
   if (command.type === 'build') return BUILDINGS[command.building].cost;
   if (command.type === 'train') return UNITS[command.unit].cost;
+  if (command.type === 'cancelTrain') return { food: -UNITS.villager.cost.food }; // the refund
   return {};
 }
 
@@ -64,6 +65,7 @@ export function whyNot(game, type) {
   const waiting = keep.queue.length + game.pending.filter((c) => c.type === 'train').length
     - game.pending.filter((c) => c.type === 'cancelTrain').length;
   if (waiting >= QUEUE_LIMIT) return 'The queue is full';
+  if (game.state.empires[ME].popUsed + waiting >= MAX_POP) return `Your town is full (${MAX_POP} people)`;
   return null;
 }
 
@@ -197,6 +199,8 @@ export function attachInput(canvas, game) {
   let zoomTo = cam.zoom;
 
   const pickAt = (x, y) => pick(game.state, cam, x, y, game.ui);
+  // Orders go to the ground, resource or building, so a farm full of workers can still be clicked.
+  const targetAt = (x, y) => pick(game.state, cam, x, y, game.ui, { skipUnits: true });
 
   // The part of the screen a unit's body fills, near enough for boxes.
   const bodyOf = (unit) => {
@@ -254,7 +258,7 @@ export function attachInput(canvas, game) {
     const right = e.button === 2 || (e.button === 0 && e.ctrlKey); // Ctrl+click is a Mac's right-click
     if (right) {
       if (game.ui.ghost) game.ui.ghost = null;
-      else giveOrder(game, pickAt(e.clientX, e.clientY), toTile(cam, e.clientX, e.clientY));
+      else giveOrder(game, targetAt(e.clientX, e.clientY), toTile(cam, e.clientX, e.clientY));
     } else if (e.button === 0) {
       if (game.ui.ghost) {
         aimGhost(e.clientX, e.clientY);
@@ -272,7 +276,7 @@ export function attachInput(canvas, game) {
     }
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (e.button !== 0 || !press) return;
+    if (!press) return; // any button: only the last one released sends this event
     const box = game.ui.dragBox;
     press = null;
     game.ui.dragBox = null;
@@ -325,7 +329,7 @@ export function attachInput(canvas, game) {
       return group(digit, e.shiftKey || e.ctrlKey);
     }
     // A button reached with Tab keeps Space for itself.
-    if (e.key === ' ' && e.target.closest?.('button')) return;
+    if (e.key === ' ' && e.target.closest?.('button, summary')) return;
     if (e.key.startsWith('Arrow')) {
       e.preventDefault();
       keys.add(e.key);
@@ -396,9 +400,8 @@ export function attachInput(canvas, game) {
       if (onMap) aimGhost(pointer.x, pointer.y);
       icon = ui.ghost.reason ? 'no' : 'build';
     } else if (onMap) {
-      const hit = pickAt(pointer.x, pointer.y);
-      ui.hover = hit?.id ?? null;
-      icon = rightClick(game, hit, toTile(cam, pointer.x, pointer.y))?.icon ?? '';
+      ui.hover = pickAt(pointer.x, pointer.y)?.id ?? null;
+      icon = rightClick(game, targetAt(pointer.x, pointer.y), toTile(cam, pointer.x, pointer.y))?.icon ?? '';
     }
     if (canvas.dataset.cursor !== icon) {
       canvas.dataset.cursor = icon;

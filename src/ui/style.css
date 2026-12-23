@@ -105,6 +105,9 @@ kbd {
 #clock { font-size: 20px; font-weight: 600; min-width: 52px; text-align: center; }
 #idle.waiting { color: #ffe3a1; border-color: #b58c3b; }
 
+#idle.pulse { animation: pulse 1s ease-in-out 3; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 3px #e2b85c, 0 0 16px 4px #e2b85caa; } }
+
 /* ---- first orders ---- */
 #goals { position: absolute; top: 56px; right: 14px; width: 286px; padding: 8px 14px 9px; }
 #goals:not([open]) { width: auto; }
@@ -132,13 +135,18 @@ kbd {
 #paused { top: 54px; }
 #message { bottom: 172px; border-left: 4px solid var(--blood); max-width: 80vw; }
 #message:not(:empty) { animation: rise .16s ease-out; }
-#message.news { border-color: #b9a77e; }
+#message.news, #message.idle { border-color: #b9a77e; }
 #message:empty { opacity: 0; }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
 
-#victory, #fault { position: absolute; top: 104px; left: 50%; translate: -50%; padding: 16px 28px 18px; text-align: center; max-width: 460px; animation: rise .5s ease-out; }
+#victory, #fault { position: absolute; top: 56px; left: 50%; translate: -50%; padding: 16px 28px 18px; text-align: center; max-width: 460px; animation: rise .5s ease-out; }
 #victory h2, #fault h2, #confirm h2 { font-size: 36px; line-height: 1; }
 #victory p, #fault p, #confirm p { margin: 8px 0 14px; font-size: 18px; }
+#victory p { margin: 4px 0; }
+#victory .rank { font: 500 28px/1.1 var(--display); color: #8a1616; }
+#victory .next { margin-bottom: 14px; }
+#victory { left: 14px; translate: none; }
+#fault { top: 104px; }
 #victory div, #fault div, #confirm div { display: flex; gap: 10px; justify-content: center; }
 
 /* ---- bottom ---- */
@@ -184,6 +192,7 @@ dialog::backdrop { background: radial-gradient(#0d0b0a59, #0d0b0ad9); }
 #start { text-align: center; }
 #start h1 { font-size: 92px; line-height: .85; font-weight: 700; }
 .premise { margin: 12px auto 16px; max-width: 26em; font-size: 20px; }
+#start .first { text-wrap: balance; margin-bottom: 14px; font-size: 18px; font-weight: 600; color: #7d1212; }
 #start dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; padding: 14px 0; text-align: left; border: solid #3a2d1e80; border-width: 1px 0; }
 #start dt { font-weight: 600; text-align: right; }
 #start .primary { margin-top: 18px; padding: 7px 44px 9px; font-size: 22px; }
@@ -201,6 +210,17 @@ dialog::backdrop { background: radial-gradient(#0d0b0a59, #0d0b0ad9); }
   .card { width: 240px; }
   #portrait { display: none; }
   .actions button { width: 68px; }
+}
+@media (max-width: 800px) {
+  .bar { flex-wrap: wrap; height: auto; padding: 4px 8px; gap: 4px; }
+  .bar button { padding: 2px 8px 3px; }
+  .stocks { gap: 2px; }
+  .stocks li { padding: 2px 6px 2px 2px; }
+  #goals, #victory { top: 84px; }
+  #paused { top: 84px; }
+  #message { bottom: 272px; }
+  footer { right: 10px; flex-wrap: wrap; }
+  .card { flex: 1 1 190px; max-width: 344px; }
 }
 @media (max-height: 640px) {
   #start h1 { font-size: 60px; }
