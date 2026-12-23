@@ -1,14 +1,15 @@
-import { BUILDINGS, HERO_AURA, HOUSES, UNITS, buildingOf } from '../sim/data.js';
+import { BUILDINGS, HERO_AURA, HOUSES, STREETS, UNITS, buildingOf } from '../sim/data.js';
 import { isInspired } from '../sim/economy.js';
 import { makeRng } from '../sim/map.js';
 import { canSee } from '../sim/sight.js';
 import { BLOOD, BONE, EMPIRES, INK, beginFrame, cached, dark, fill, hash, hatch, iso, limb, markOn, mix, newCanvas, path, symbol } from './art.js';
-import { buildingHeight, buildingOutline, drawBuilding, spriteOf, yardSprite } from './art-buildings.js';
+import { buildingHeight, buildingOutline, drawBuilding, spriteOf } from './art-buildings.js';
 import { bodyMark, drawBeam, drawEvent, drawFire, drawImpact, drawShot, drawToll, groundMark, standing } from './art-effects.js';
 import { drawFog, drawGround, drawTone } from './art-ground.js';
 import { TREES, TREE_SIZES, berrySprite, deerSprite, mineSprite, planRuins, ruinSprite, treeSprite } from './art-nature.js';
 import { paintCaptain } from './art-portraits.js';
 import { sightVeil } from './art-sight.js';
+import { poolSprite, stoneSprite, streetSprite, treasureSprite, yardSprite } from './art-trade.js';
 import { ANIMS, STRIDE, bust, unitSprite } from './art-units.js';
 
 export { EMPIRES };
@@ -65,6 +66,8 @@ const SHAPES = {
   tree: [[-9, 7], [-8, -28], [-24, -40], [-16, -72], [0, -88], [16, -72], [24, -40], [8, -28], [9, 7]],
   berries: box(-27, -27, 27, 13),
   deer: box(-19, -46, 28, 5),
+  stone: box(-13, -66, 13, 6),
+  treasure: box(-30, -34, 32, 15),
   mine: [[-34, 10], [-30, -22], [-8, -42], [14, -48], [32, -22], [34, 10], [4, 19]],
 };
 function within(pts, x, y) {
@@ -103,6 +106,12 @@ export function pick(state, cam, sx, sy, ui, { skipUnits = false } = {}) {
     const score = p.x + p.y + (e.kind === 'unit' ? 1e6 : e.type === 'farm' ? -1e6 : 0);
     if (score > rank) [best, rank] = [e, score];
   }
+  for (const [kind, marks] of [['stone', state.stones], ['treasure', state.treasures]]) for (const m of marks ?? []) {
+    const c = middle(kind, m), s = toScreen(cam, c.x, c.y), dx = (sx - s.x) / cam.zoom, dy = (sy - s.y) / cam.zoom;
+    const isOver = kind === 'stone' ? Math.abs(dx) / 32 + Math.abs(dy) / 16 <= 2 || within(SHAPES.stone, dx, dy) : within(SHAPES.treasure, dx, dy);
+    if (!isOver || c.x + c.y <= rank || !seenTile(state, ui, m) || (kind === 'stone' && isTaken(state, m))) continue;
+    [best, rank] = [{ kind, ...m }, c.x + c.y];
+  }
   if (best && best.type !== 'farm') return best;
   const t = toTile(cam, sx, sy);
   for (const r of state.rubble ?? []) {
@@ -111,6 +120,9 @@ export function pick(state, cam, sx, sy, ui, { skipUnits = false } = {}) {
   }
   return best;
 }
+// Way stones cover two tiles by two, like the post that may stand on them; a treasure lies on one.
+const middle = (kind, m) => (kind === 'stone' ? { x: m.x + 0.5, y: m.y + 0.5 } : m);
+const isTaken = (state, stone) => { for (const e of state.entities.values()) if (e.type === 'post' && e.x === stone.x && e.y === stone.y) return true; return false; };
 const seenTile = (state, ui, { x, y }, least = 1) => ui?.reveal || !state.sight || state.sight[ME][Math.round(y) * state.map.size + Math.round(x)] >= least;
 
 // ---- how each thing looks right now ------------------------------------
@@ -132,7 +144,7 @@ function unitLook(e, x, y, state, ui, clock) {
   if (e.down) anim = 'down';
   else if (Math.abs(dx) + Math.abs(dy) > 0.002) anim = 'walk';
   else if (since < pace * 1.15 && e.type !== 'villager') {
-    anim = 'strike';
+    anim = e.type === 'healer' ? 'mend' : 'strike';
     if (e.facing) ({ x: dx, y: dy } = e.facing);
   } else if (e.order?.targetId != null && !e.path?.length) {
     const target = state.entities.get(e.order.targetId);
@@ -268,6 +280,7 @@ export function draw(ctx, state, cam, ui) {
   const scale = zoom * ratio;
   const hint = 1 / Math.min(1.5, Math.max(0.6, zoom)); // keeps rings and bars readable at any zoom
   const tick = state.tick + (ui.alpha ?? 0);
+  const mineHouse = houseOf(state, ME);
   const veiled = !ui.reveal && state.sight ? state.sight[ME] : null;
   latest = ui;
 
@@ -292,7 +305,7 @@ export function draw(ctx, state, cam, ui) {
     if (e.kind === 'building') {
       if (!seen(x, y, 300, 250, 100) || !visible(state, e, ui)) continue;
       const item = { e, x, y, key: c.x + c.y, house: houseOf(state, e.empire), high: buildingHeight(e.type, houseOf(state, e.empire)) };
-      item.options = { now: calm ? 0 : now, tick, hurt: Math.max(0, 1 - e.hp / hpOf(e, item.house)), neighbours: wallish(e) ? neighboursOf(state, e) : 0, still: calm, mending: mended.has(e.id) };
+      item.options = { now: calm ? 0 : now, tick, hurt: Math.max(0, 1 - e.hp / hpOf(e, item.house)), neighbours: wallish(e) ? neighboursOf(state, e) : 0, still: calm, mending: mended.has(e.id), age: state.empires?.[e.empire]?.age ?? 0 };
       if (e.type === 'farm') flat.push(item);
       else { list.push(item); tall.push(item); }
     } else if (seen(x, y, 90, 100, 40)) {
@@ -320,10 +333,17 @@ export function draw(ctx, state, cam, ui) {
     const x = (r.x - r.y) * 32, y = (r.x + r.y) * 16;
     if (seen(x, y, 90, 100, 40) && seenTile(state, ui, r)) list.push({ x, y, s: ruinSprite(r.kind, r.variant, scale), key: r.x + r.y });
   }
+  for (const [kind, marks] of [['stone', state.stones], ['treasure', state.treasures]]) for (const m of marks ?? []) {
+    const c = middle(kind, m), x = (c.x - c.y) * 32, y = (c.x + c.y) * 16;
+    if (!seen(x, y, 60, 80, 40) || !seenTile(state, ui, m) || (kind === 'stone' && isTaken(state, m))) continue;
+    list.push({ mark: m, kind, x, y, key: c.x + c.y, s: kind === 'stone' ? stoneSprite(scale) : treasureSprite(Object.keys(m.gives ?? {})[0] ?? 'silver', m.opening > 0 ? 1 : 0, scale) });
+  }
   list.sort((a, b) => a.key - b.key);
 
   // On the ground: worn earth, fields, shadows, rings, order marks.
-  for (const i of tall) if (!wallish(i.e)) put(ctx, yardSprite(BUILDINGS[i.e.type].size, scale), i.x, i.y);
+  for (const i of tall) if (!wallish(i.e)) put(ctx, yardSprite(BUILDINGS[i.e.type].size, scale, i.house, i.e.type, hash(i.e.x, i.e.y, 4) % 3), i.x, i.y);
+  streets(ctx, tall, scale);
+  for (const i of tall) if (i.house === 1 && !(i.e.progress < 1) && (i.e.type === 'house' || i.e.type === 'keep')) put(ctx, poolSprite(), i.x, i.y, i.e.type === 'keep' ? 2.7 : 1.9);
   for (const i of flat) paintBuilding(ctx, i.e, i.house, i.x, i.y, i.options);
   for (const r of state.rubble ?? []) {
     const half = (BUILDINGS[r.type].size - 1) / 2;
@@ -347,6 +367,12 @@ export function draw(ctx, state, cam, ui) {
   for (const i of tall) if (i.e.type === 'bell' && tick - i.e.hitAt < 30) drawToll(ctx, i.x, i.y, (tick - i.e.hitAt) / 30, (BUILDINGS.bell.range + 1) * 45.25, calm);
   for (const i of tall) if (ui.ranges?.has(i.e.id) && BUILDINGS[i.e.type].range) reach(ctx, i, hint);
   for (const i of [...flat, ...list]) {
+    if (i.mark) {
+      const chosen = ui.selected?.has(i.mark.id);
+      if (!chosen && ui.hover !== i.mark.id) continue;
+      if (i.kind === 'stone') brackets(ctx, i.x, i.y, 1.06, chosen ? '#e8382f' : BONE, 2 * hint);
+      else ring(ctx, i.x, i.y + 1, 26, chosen ? '#e8382f' : BONE, 2 * hint);
+    }
     if (!i.e) continue;
     const chosen = ui.selected?.has(i.e.id);
     if (chosen && i.e.type === 'hero') { // how far their presence reaches
@@ -377,6 +403,8 @@ export function draw(ctx, state, cam, ui) {
     }
     ctx.globalAlpha = 1;
   }
+
+  if (ui.placeHint) hints(ctx, ui.placeHint, mineHouse, hint, calm ? 0 : now);
 
   // Everything that stands, back to front.
   const dying = corpses(state, ui, now);
@@ -416,8 +444,8 @@ export function draw(ctx, state, cam, ui) {
     const from = state.entities.get(b.from), to = state.entities.get(b.to);
     if (!from || !to || !visible(state, to, ui)) continue;
     const [a, c] = [place(from), place(to, ui)];
-    const p = [(a.x - a.y) * 32, (a.x + a.y) * 16 - buildingHeight(from.type, houseOf(state, from.empire)) * 0.8], q = [(c.x - c.y) * 32, (c.x + c.y) * 16 - (to.kind === 'unit' ? tallness(to.type) * 0.45 : 24)];
-    drawBeam(ctx, b.type, p, q, Math.min(1, (tick - (from.held?.since ?? tick)) / (BUILDINGS[from.type].fullAfter ?? 100)), now, calm);
+    const p = [(a.x - a.y) * 32, (a.x + a.y) * 16 - (from.kind === 'unit' ? 32 : buildingHeight(from.type, houseOf(state, from.empire)) * 0.8)], q = [(c.x - c.y) * 32, (c.x + c.y) * 16 - (to.kind === 'unit' ? tallness(to.type) * 0.45 : 24)];
+    drawBeam(ctx, b.type, p, q, Math.min(1, (tick - (from.held?.since ?? tick)) / (BUILDINGS[from.type]?.fullAfter ?? 100)), now, calm, houseOf(state, b.empire));
   }
   for (const s of state.shots ?? []) if (seenTile(state, ui, s.from, 2) || seenTile(state, ui, s.to, 2)) drawShot(ctx, s, tick, houseOf(state, s.empire), muzzle(state, s), scale);
   for (const hit of landed(state, ui, now)) drawImpact(ctx, hit, (now - hit.at) / 700, scale);
@@ -432,6 +460,7 @@ export function draw(ctx, state, cam, ui) {
 
   for (const i of [...flat, ...list]) {
     const e = i.e;
+    if (i.mark?.opening > 0) bars.push([i.x, i.y - 44, 34, i.mark.opening, '#ffd27a']);
     if (!e || e.kind === 'resource') continue;
     const chosen = ui.selected?.has(e.id);
     const isHouse = e.kind === 'building';
@@ -457,7 +486,6 @@ export function draw(ctx, state, cam, ui) {
   for (const b of bars) bar(ctx, ...b);
 
   // Planned buildings: orders not yet acted on, and the one under the cursor.
-  const mine = houseOf(state, ME);
   const preview = (p, bad, alpha) => {
     const half = BUILDINGS[p.building].size / 2;
     const cx = p.x + half - 0.5, cy = p.y + half - 0.5;
@@ -470,7 +498,7 @@ export function draw(ctx, state, cam, ui) {
     ctx.lineWidth = 2 * hint;
     path(ctx, base);
     ctx.stroke();
-    const { s, w, h, up } = ghostOf(p.building, mine, scale, bad, p.neighbours ?? 0);
+    const { s, w, h, up } = ghostOf(p.building, mineHouse, scale, bad, p.neighbours ?? 0);
     ctx.globalAlpha = alpha;
     ctx.drawImage(s, x - w / 2, y - up, w, h);
     ctx.globalAlpha = 1;
@@ -517,7 +545,7 @@ export function draw(ctx, state, cam, ui) {
 }
 
 const hpOf = (e, house) => (e.kind === 'unit' ? UNITS[e.type] : buildingOf(e.type, house)).hp;
-const TALL = { hero: 76, villager: 39, cavalry: 74, bloodrider: 82, ram: 62 };
+const TALL = { hero: 76, villager: 39, cavalry: 74, bloodrider: 82, ram: 62, mage: 60, healer: 56 };
 const tallness = (type) => TALL[type] ?? 50;
 let latest = null; // the interface's state at the last drawing, for the minimap's pings
 
@@ -526,7 +554,7 @@ const heights = new WeakMap(); // shot -> pixels
 function muzzle(state, s) {
   if (!heights.has(s)) {
     const { x, y } = s.from;
-    let high = 26;
+    let high = s.type === 'spark' ? 46 : 26;
     for (const b of state.entities.values()) {
       if (b.kind !== 'building' || !BUILDINGS[b.type].range) continue;
       const half = (BUILDINGS[b.type].size - 1) / 2;
@@ -542,7 +570,7 @@ let flying = new Map(), struck = [], flyingIn = null;
 function landed(state, ui, now) {
   if (flyingIn !== state) { flyingIn = state; flying = new Map(); struck = []; }
   const current = new Map((state.shots ?? []).map((s) => [s.id, s]));
-  for (const [id, s] of flying) if (!current.has(id) && s.type !== 'bolt' && seenTile(state, ui, s.to, 2)) struck.push({ id, type: s.type, x: s.to.x, y: s.to.y, at: now });
+  for (const [id, s] of flying) if (!current.has(id) && s.type !== 'bolt' && seenTile(state, ui, s.to, 2)) struck.push({ id, type: s.type, house: houseOf(state, s.empire), x: s.to.x, y: s.to.y, at: now });
   flying = current;
   return struck = struck.filter((h) => now - h.at < 700 && now >= h.at).slice(-60);
 }
@@ -568,6 +596,50 @@ function fallen(ctx, d, scale, calm) {
   if (d.type === 'ram') { ctx.rotate(over * 0.12); ctx.scale(1, 1 - over * 0.45); } else ctx.rotate(-over * 1.45);
   put(ctx, s, 0, 0);
   ctx.restore();
+}
+
+// Human towns: pavement runs from every house to the workplaces it serves.
+const WORKPLACES = ['barracks', 'market', 'forge'];
+function streets(ctx, tall, scale) {
+  const done = tall.filter((i) => i.house === 0 && !(i.e.progress < 1));
+  for (const a of done) if (a.e.type === 'house') for (const b of done) {
+    if (!WORKPLACES.includes(b.e.type) || a.e.empire !== b.e.empire) continue;
+    const gap = (p, q) => Math.max(0, q.x - p.x - BUILDINGS[p.type].size, p.x - q.x - BUILDINGS[q.type].size);
+    if (Math.max(gap(a.e, b.e), gap({ x: a.e.y, type: a.e.type }, { x: b.e.y, type: b.e.type })) > STREETS.range) continue;
+    const n = Math.ceil(Math.hypot(b.x - a.x, (b.y - a.y) * 2) / 30);
+    for (let k = 0; k <= n; k++) { const j = hash(a.e.id, b.e.id, k); put(ctx, streetSprite(j % 3, scale), a.x + ((b.x - a.x) * k) / n + (j >> 4) % 5 - 2, a.y + ((b.y - a.y) * k) / n + (j >> 7) % 3 - 1); }
+  }
+}
+
+// While placing: where a race's own rule helps (or, crossed in red, where it is broken).
+function hints(ctx, { circles = [], tiles = [] }, house, hint, now) {
+  const good = ['#f0d79a', '#ffd98a', '#c7e070', '#c79af0'][house];
+  for (const t of tiles) {
+    const [x, y] = iso(t.x, t.y), pts = [iso(-0.46, -0.46), iso(0.46, -0.46), iso(0.46, 0.46), iso(-0.46, 0.46)].map(([a, b]) => [x + a, y + b]);
+    ctx.globalAlpha = 0.34;
+    fill(ctx, pts, t.ok === false ? '#e0412f' : good);
+    ctx.globalAlpha = 0.9;
+    path(ctx, pts);
+    ctx.strokeStyle = t.ok === false ? '#ff6a55' : good;
+    ctx.lineWidth = 1.4 * hint;
+    ctx.stroke();
+  }
+  // one path for all, so that light on light does not pile up
+  for (const ok of [true, false]) {
+    const own = circles.filter((c) => (c.ok !== false) === ok);
+    if (!own.length) continue;
+    ctx.globalAlpha = ok ? 0.16 : 0.13;
+    ctx.fillStyle = ok ? good : '#e0412f';
+    ctx.beginPath();
+    for (const c of own) { const [x, y] = iso(c.x, c.y), r = c.r * 45.25; ctx.moveTo(x + r, y); ctx.ellipse(x, y, r, r / 2, 0, 0, 6.2832); }
+    ctx.fill();
+    ctx.setLineDash(ok ? [14, 7] : [5, 8]);
+    ctx.lineDashOffset = -now / 60;
+    for (const c of own) ring(ctx, ...iso(c.x, c.y), c.r * 45.25, ok ? good : '#ff6a55', 2.2 * hint, 0.9);
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
+  ctx.globalAlpha = 1;
 }
 
 function reach(ctx, i, hint) {
@@ -800,6 +872,17 @@ export function drawMinimap(ctx, state, cam, w, h) {
     const [px, py] = onMinimap(x, y, w, h);
     fill(ctx, [[px, py - s], [px + s * 1.2, py], [px, py + s], [px - s * 1.2, py]], colour);
   };
+  for (const m of state.stones ?? []) { // hollow while free; a post fills it in
+    if (!seenTile(state, latest, m)) continue;
+    const post = [...state.entities.values()].find((e) => e.type === 'post' && e.x === m.x && e.y === m.y && visible(state, e, latest));
+    diamond(m.x + 0.5, m.y + 0.5, r * 2.9, INK);
+    diamond(m.x + 0.5, m.y + 0.5, r * 2.1, '#fff3c8');
+    if (!post) diamond(m.x + 0.5, m.y + 0.5, r * 0.95, INK);
+  }
+  for (const m of state.treasures ?? []) if (seenTile(state, latest, m)) {
+    diamond(m.x, m.y, r * 1.9, INK);
+    diamond(m.x, m.y, r * 1.2, '#ffb52e');
+  }
   // Enemies are pointed and edged in black, one's own people square and edged in white.
   for (const own of [false, true]) for (const e of state.entities.values()) {
     if (e.kind === 'resource' || (e.empire === ME) !== own || !visible(state, e, latest)) continue;
@@ -844,7 +927,7 @@ export function drawMinimap(ctx, state, cam, w, h) {
 
 // ---- portraits ---------------------------------------------------------
 const FRAMES = { // which part of the sprite fills the portrait: centre x, centre y, half width
-  farm: [0, -4, 92], tree: [0, -46, 54], berries: [0, -7, 32], deer: [3, -26, 35], mine: [0, -15, 42],
+  farm: [0, -4, 92], tree: [0, -46, 54], berries: [0, -7, 32], deer: [3, -26, 35], mine: [0, -15, 42], stone: [0, -24, 46], treasure: [2, -8, 28],
 };
 export function drawPortrait(ctx, type, empire, w, h, house = empire ?? 0) {
   const k = ctx.getTransform().a || 1;
@@ -884,7 +967,7 @@ export function drawPortrait(ctx, type, empire, w, h, house = empire ?? 0) {
       g.drawImage(s, -sw / 2, -up, sw, sh);
       return { img };
     }
-    const s = { tree: () => treeSprite(8, 4), berries: () => berrySprite(0, 4), deer: () => deerSprite(0, 4), mine: () => mineSprite(0, 4) }[type]();
+    const s = { tree: () => treeSprite(8, 4), berries: () => berrySprite(0, 4), deer: () => deerSprite(0, 4), mine: () => mineSprite(0, 4), stone: () => stoneSprite(4), treasure: () => treasureSprite('silver', 0, 4) }[type]();
     g.globalAlpha = 0.45;
     putShadow(g, s, 0, 0);
     g.globalAlpha = 1;

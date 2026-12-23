@@ -10,6 +10,7 @@ import {
   trunk, wing,
 } from './art-kit.js';
 import { COMMON, HOMES, KEEPS, SKIN, SPECIAL, WALL, raceFarm } from './art-races.js';
+import { AGED, finery } from './art-trade.js';
 import { DIRECTIONS, TOWERS, TURRETS, bellShape, gate, turretHead, wall } from './art-towers.js';
 
 export const STAGES = 10;
@@ -17,8 +18,8 @@ const sizeOf = (type) => BUILDINGS[type].size;
 
 // How tall each stands, in pixels at zoom 1, for health bars, picking and construction. [human, angel, elf, undead]
 const TOP = {
-  keep: [233, 250, 240, 220], house: [84, 112, 98, 90], farm: [20, 48, 46, 50],
-  barracks: [104, 138, 108, 108], stable: [98, 106, 112, 106], forge: [112, 124, 120, 114],
+  keep: [233, 250, 240, 220], house: [84, 168, 98, 90], farm: [20, 48, 46, 50],
+  barracks: [104, 138, 108, 108], market: [106, 106, 108, 104], post: [82, 98, 90, 90], forge: [112, 124, 120, 114],
   watchtower: [130, 164, 168, 150], wall: [46, 62, 50, 52], gate: [58, 78, 74, 68],
   masons: 118, shrine: 122, grove: 150, ossuary: 120,
   skewer: 84, dragon: 112, bell: 146, sunlance: 140, thorn: 140, hive: 150, pyre: 122, soulwell: 108,
@@ -365,10 +366,10 @@ function wounds(g, rng, half, top, level) {
 }
 
 // `stage` 0..STAGES, STAGES is finished. `variant`: which house, the neighbour mask of walls and gates,
-// 1 for a turret without its turning part. `harm` 0..2 is how battered it looks.
-export function buildingSprite(type, house, scale, stage = STAGES, variant = 0, harm = 0) {
+// 1 for a turret without its turning part. `harm` 0..2 is how battered it looks, `age` 0..3 how far its owner has come.
+export function buildingSprite(type, house, scale, stage = STAGES, variant = 0, harm = 0, age = 0) {
   const size = sizeOf(type), top = buildingHeight(type, house), half = size / 2, done = stage / STAGES;
-  return sprite(`${type}${variant}/${house}/${stage}/${harm}`, scale, () => {
+  return sprite(`${type}${variant}/${house}/${stage}/${harm}/${age}`, scale, () => {
     const seed = 40 + (size === 1 ? 0 : variant * 7);
     const w = size * 32 + 14;
     if (type === 'farm') {
@@ -394,6 +395,7 @@ export function buildingSprite(type, house, scale, stage = STAGES, variant = 0, 
       paint: (g, rng) => {
         if (stage < STAGES) return raise(g, rng, type, house, variant, done, half, top);
         paintBuilding(solids(g, makeRng(seed)), type, house, variant);
+        finery(solids(g, rng), type, house, age, half);
         if (harm) wounds(g, rng, half, top, harm);
       },
       over: stage < STAGES || !GLOWS[type] ? null : (g) => {
@@ -407,6 +409,7 @@ export function buildingSprite(type, house, scale, stage = STAGES, variant = 0, 
         const rising = stage < STAGES && house >= ELF;
         if (rising) g.scale(1, 0.2 + done * 0.8);
         paintBuilding(solids(g, makeRng(seed), { limit: stage < STAGES && !rising ? 6 + done * top * 0.95 : Infinity, shadow: true }), type, house, variant);
+        finery(solids(g, makeRng(seed), { shadow: true }), type, house, age, half);
       },
     };
   });
@@ -414,7 +417,7 @@ export function buildingSprite(type, house, scale, stage = STAGES, variant = 0, 
 // Light spilling from doors and fires: [x, y, radius, strength] per race.
 const GLOWS = {
   keep: [[[-67, 21, 34, 0.42], [99, -80, 26, 0.6]], [[-62, 20, 34, 0.5]], [[-42, 14, 38, 0.5]], [[-62, 20, 36, 0.5]]],
-  house: [[[-34, -8, 15, 0.4]], [[-6, 8, 15, 0.4]], [[-9, 8, 16, 0.45]], [[-8, 8, 15, 0.45]]],
+  house: [[[-34, -8, 15, 0.4]], [[0, -86, 34, 0.6], [-19, -30, 22, 0.3]], [[-9, 8, 16, 0.45]], [[-8, 8, 15, 0.45]]],
   barracks: [[[8, 10, 18, 0.35]]],
   forge: [[[-38, 6, 34, 0.75]]],
   watchtower: [[[-30, 2, 1, 0]], [[-16, 0, 14, 0.4]], [[0, -84, 1, 0]], [[0, -96, 34, 0.5]]],
@@ -494,7 +497,7 @@ const LIVE = {
     [['flag', 9, 204], ['light', -42, 24, 42], ['motes', 0, 60, 80], ['leaves', 0, 170, 100]],
     [['flag', 0, 190], ['light', 20, 152, 34], ['motes', 18, 150, 14], ['light', -62, 14, 36]],
   ],
-  house: [[], [], [['motes', 0, 30, 30]], [['light', -8, 14, 20]]],
+  house: [[], [['light', 0, 86, 46], ['light', -10, 50, 24]], [['motes', 0, 30, 30]], [['light', -8, 14, 20]]],
   barracks: [[], [['light', 60, 70, 18]], [], [['light', 4, 48, 16]]],
   forge: [[['smoke', 3, 100, 1.2], ['sparks', -38, 14]], [['smoke', 3, 104, 1.2], ['sparks', -38, 14]], [['smoke', 0, 102, 1.2], ['sparks', -38, 14]], [['smoke', 3, 84, 1.2], ['sparks', -38, 14]]],
   watchtower: [[], [['light', 0, 92, 34]], [['light', 0, 96, 22]], [['light', 0, 96, 34]]],
@@ -503,6 +506,7 @@ const LIVE = {
   grove: [null, null, [['leaves', 0, 110, 90], ['motes', 0, 20, 90]]],
   ossuary: [null, null, null, [['light', -44, 10, 34], ['light', 0, 82, 32], ['wisps', 0, 30, 70]]],
 };
+const PENNANTS = [[[-99, 140], [35, 208]], [[-103, 76], [94, 40]], [[-67, 74], [68, 100]], [[-102, 124], [96, 148]]]; // a second at age III, a third at IV
 function houseSmoke(b, house) { // chimneys sit elsewhere on each kind of home
   const v = variantOf(b);
   return house === HUMAN ? ['smoke', [10, 28, 10][v], [92, 80, 92][v], 1] : house === ELF ? ['smoke', 10, 74, 0.7] : null;
@@ -659,7 +663,7 @@ const hurtOf = (b, hurt) => (typeof hurt === 'number' ? hurt : b.hp != null ? Ma
 const upgradeOf = (b) => (b.upgrade ? 1 - b.upgrade.ticksLeft / BUILDINGS[b.upgrade.to].upgradeTicks : 0);
 
 // The still picture of `b` as it is now. view.js lays its `shadow` on the ground before anything stands.
-export function spriteOf(b, house, scale, { hurt, neighbours = 0 } = {}) {
+export function spriteOf(b, house, scale, { hurt, neighbours = 0, age = 0 } = {}) {
   if (b.kind === 'rubble') return rubbleSprite(b.type, house, scale);
   const stage = stageOf(b), harm = stage < STAGES ? 0 : harmOf(hurtOf(b, hurt));
   if (b.upgrade) {
@@ -671,15 +675,15 @@ export function spriteOf(b, house, scale, { hurt, neighbours = 0 } = {}) {
   const variant = type === 'wall' ? neighbours + ((neighbours === 5 || neighbours === 10) && (b.x + b.y) % 4 === 0 ? 16 : 0)
     : type === 'gate' ? neighbours : type === 'house' ? variantOf(b) : turret(type) ? 1 : 0;
   // walls change with every tile built, so they rise in fewer steps
-  return buildingSprite(type, house, scale, type === 'wall' && stage < STAGES ? stage - (stage % 3) : stage, variant, harm);
+  return buildingSprite(type, house, scale, type === 'wall' && stage < STAGES ? stage - (stage % 3) : stage, variant, harm, stage === STAGES && AGED.has(type) ? age : 0);
 }
 
 // Draws building or rubble `b` with the centre of its footprint at (0, 0), one unit being a pixel at zoom 1.
 // `hurt` is the share of health lost, 0 to 1 (worked out from `b.hp` if left out); `mending` while somebody repairs it.
-export function drawBuilding(ctx, b, house, { now = 0, tick = 0, hurt, neighbours = 0, still = false, mending = false } = {}) {
+export function drawBuilding(ctx, b, house, { now = 0, tick = 0, hurt, neighbours = 0, still = false, mending = false, age = 0 } = {}) {
   const m = ctx.getTransform(), scale = Math.hypot(m.a, m.b) || 1;
   const { type } = b, size = sizeOf(type), half = size / 2, seed = hash(b.id ?? 1, 9) % 100, time = still ? 0 : now;
-  put(ctx, spriteOf(b, house, scale, { hurt, neighbours }));
+  put(ctx, spriteOf(b, house, scale, { hurt, neighbours, age }));
   if (b.kind === 'rubble') { if (!still && size > 1) puffs(ctx, 0, -8, 0.5, scale, now, seed); return; }
   if (stageOf(b) < STAGES) {
     if (house === ANGEL && size > 1) halo(ctx, 0, -8 - b.progress * buildingHeight(type, house), half * 34, LIGHT[1].rgb, 0.4);
@@ -693,6 +697,7 @@ export function drawBuilding(ctx, b, house, { now = 0, tick = 0, hurt, neighbour
   }
   if (turret(type)) drawTurret(ctx, b, house, scale, { now, tick, calm: still });
   for (const part of LIVE[type]?.[house] ?? []) if (!(still && part[0] !== 'flag' && part[0] !== 'fire' && part[0] !== 'light' && part[0] !== 'hoist')) enliven(ctx, part, b, house, scale, time);
+  if (type === 'keep') for (const [x, up] of PENNANTS[house].slice(0, Math.max(0, age - 1))) { ctx.save(); ctx.translate(x, -up - 14); ctx.scale(0.62, 0.62); flag(ctx, house, 0, 0, time + x * 9); ctx.restore(); }
   if (type === 'house' && !still) { const s = houseSmoke(b, house); if (s) enliven(ctx, s, b, house, scale, now); }
 
   const lost = hurtOf(b, hurt);
@@ -715,27 +720,3 @@ const polesSprite = (size, house, scale) => sprite(`poles${size}/${house}`, scal
   box: [-size * 32 - 12, -72, size * 32 + 12, size * 16 + 14], cast: false, line: 0.6, rim: 0, seed: 5,
   paint: (g, rng) => scaffold(g, rng, size / 2 - 0.1, size > 2 ? 30 : 44, true, TIMBER[house]),
 }));
-// Bare, trampled earth around a building, ragged at the rim and scored by feet and carts.
-export function yardSprite(size, scale) {
-  const rx = size * 0.5 * 45 * 1.45;
-  return sprite(`yard${size}`, scale, () => ({
-    box: [-rx * 1.25, -rx * 0.62, rx * 1.25, rx * 0.66], line: 0, rim: 0, cast: false, seed: 60 + size,
-    paint: (g, rng) => {
-      const n = 26;
-      for (const [k, a] of [[1.08, 0.3], [1, 0.4], [0.9, 0.5]]) {
-        g.globalAlpha = a;
-        fill(g, Array.from({ length: n }, (_, i) => {
-          const r = rx * k * (0.9 + rng() * 0.2);
-          return [Math.cos((i / n) * 6.283) * r, Math.sin((i / n) * 6.283) * r * 0.5 + 3];
-        }), '#5c4a3a');
-      }
-      for (let i = 0; i < size * 16; i++) {
-        const a = rng() * 6.283, r = rx * (0.72 + rng() * 0.36), x = Math.cos(a) * r, y = Math.sin(a) * r * 0.5 + 3;
-        g.globalAlpha = 0.3 + rng() * 0.3;
-        if (i % 3) blob(g, x, y, 1 + rng() * 2.6, 0.7 + rng(), i % 2 ? '#3b2f26' : '#8d7a64');
-        else limb(g, [[x, y], [x + 7 + rng() * 9, y + (rng() - 0.5) * 7]], 1.1, '#3b2f26');
-      }
-      g.globalAlpha = 1;
-    },
-  }));
-}

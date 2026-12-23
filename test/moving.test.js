@@ -18,6 +18,8 @@ const raze = (s, b) => {
 // One building of ours at (60, 60) and villagers close by.
 function site(type, count = 2, house = 0) {
   const s = arena(house);
+  s.stones = [];
+  s.treasures = [];
   const b = building(s, type, 0, 60, 60);
   const vs = squad(s, 'villager', 0, count, 58, 57);
   run(s, 1);

@@ -1,8 +1,11 @@
 import {
-  UNITS, BUILDINGS, RESOURCES, HOUSES, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, buildingOf, priceOf, trainsAt,
+  AGES, BUILDINGS, GIFTS, GRAVES, GROWTH, HOUSES, LIGHT, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, RESOURCES, STREETS, TRADE, UNITS, UPGRADES,
+  ageFor, buildingOf, priceOf, trainsAt,
 } from '../sim/data.js';
-import { canPlace } from '../sim/economy.js';
+import { canPlace, inLight, isApart, lightsOf, maxHp as mostHp, treesBy } from '../sim/economy.js';
+import { isBeside } from '../sim/progress.js';
 import { whyNot } from '../sim/world.js';
+import { effectOf, nameOf } from './names.js';
 import { toScreen, toTile, pick } from './view.js';
 
 export const ME = 0;
@@ -10,6 +13,7 @@ const ZOOM_MIN = 0.5, ZOOM_MAX = 2;
 const SCROLL = 1000; // screen pixels a second
 const EDGE = 5; // pixels from the window edge that scroll the view
 const DOUBLE_MS = 350;
+const DRAG = 5; // pixels a pressed button may slip and still be a click
 
 // Drawn in a 24 by 24 box. Used by the top bar, the buttons and the pointer.
 export const ICONS = {
@@ -25,6 +29,8 @@ export const ICONS = {
   hold: '<path d="M4 3h16v9c0 5-4 8-8 10-4-2-8-5-8-10z" fill="#6d7780" stroke="#1c1815" stroke-width="1.500"/><path d="M12 5v14M7 10h10" stroke="#d8d2c4" stroke-width="2"/>',
   move2: '<path d="M4 11 10 6l6 5v7H4z" fill="#b59a6a" stroke="#1c1815" stroke-width="1.400"/><path d="M14 20h8m-3-3 3 3-3 3" fill="none" stroke="#1c1815" stroke-width="5"/><path d="M14 20h8m-3-3 3 3-3 3" fill="none" stroke="#e4dac3" stroke-width="2.200"/>',
   demolish: '<path d="M3 21h18l-3-6-3 2-2-6-4 4-2-3z" fill="#8b8375" stroke="#1c1815" stroke-width="1.400"/><path d="m13 1-3 5 4 1-3 5" fill="none" stroke="#e0523f" stroke-width="2.200"/>',
+  xp: '<path d="m12 1 3 7.500 8 .5-6 5 2 8-7-4.500L5 22l2-8-6-5 8-.5z" fill="#d8b46a" stroke="#3a2a10" stroke-width="1.300"/>',
+  chest: '<path d="M3 11c0-5 3-7 9-7s9 2 9 7v9H3z" fill="#7d5836" stroke="#1c1815" stroke-width="1.400"/><path d="M3 12h18M7 5v15M17 5v15" stroke="#c9b58a" stroke-width="1.600"/><path d="M10 10h4v5h-4z" fill="#d8b46a" stroke="#1c1815"/>',
   no: '<path d="m5 5 14 14M19 5 5 19" stroke="#1c1815" stroke-width="7"/><path d="m5 5 14 14M19 5 5 19" stroke="#c22a2a" stroke-width="4"/>',
 };
 const cursor = (icon) => {
@@ -32,16 +38,17 @@ const cursor = (icon) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path d="M2 2v19l5-4 3 7 4-2-3-7h6z" fill="#d8d2c4" stroke="#171412" stroke-width="1.600" stroke-linejoin="round"/>${badge}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 2 2, default`;
 };
-export const CURSORS = Object.fromEntries(['', ...Object.keys(ICONS)].map((k) => [k, cursor(k)]));
+export const CURSORS = { ...Object.fromEntries(['', ...Object.keys(ICONS)].map((k) => [k, cursor(k)])), grab: 'grabbing' };
 
 // ---- questions about the state ----
 
 export const mine = (e) => e && e.empire === ME;
 export const isFoe = (e) => e?.empire > ME;
-// An entity, or a heap of rubble, which can be selected too.
+// An entity, or a heap of rubble, a way stone or a treasure, which can be selected too.
 export function thing(game, id) {
-  const rubble = game.state.rubble.find((r) => r.id === id);
-  return game.state.entities.get(id) ?? (rubble && { kind: 'rubble', ...rubble });
+  const { entities, rubble, stones = [], treasures = [] } = game.state;
+  const as = (kind, list) => { const it = list.find((e) => e.id === id); return it && { type: kind, ...it, kind }; };
+  return entities.get(id) ?? as('rubble', rubble) ?? as('stone', stones) ?? as('treasure', treasures);
 }
 const all = (game, test) => [...game.state.entities.values()].filter(test);
 export const selection = (game) => [...game.ui.selected].map((id) => thing(game, id)).filter(Boolean);
@@ -51,21 +58,21 @@ export const myKeep = (game) => all(game, (e) => mine(e) && e.type === 'keep')[0
 
 // Where something stands on the ground, in tiles.
 export function centreOf(e) {
-  const half = e.kind === 'building' || e.kind === 'rubble' ? (BUILDINGS[e.type].size - 1) / 2 : 0;
+  const half = e.kind === 'building' || e.kind === 'rubble' ? (BUILDINGS[e.type].size - 1) / 2 : e.kind === 'stone' ? 0.5 : 0;
   return { x: e.x + half, y: e.y + half };
 }
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 const part = (cost, share) => Object.fromEntries(Object.entries(cost).map(([what, n]) => [what, Math.ceil(n * share)]));
-const movePrice = (type, house) => part(priceOf(type, house), 1 / 4);
+const movePrice = (type, house) => (HOUSES[house].town.rule === 'growth' ? {} : part(priceOf(type, house), 1 / 4));
 const repairPrice = (game, b) => (all(game, (e) => mine(e) && e.type === 'masons' && e.progress >= 1).length ? {} // free
   : part(priceOf(b.type, raceOf(game)), (1 - b.hp / maxHp(game, b)) / 2));
 const rebuildPrice = (type, house) => part(priceOf(type, house), 1 / 2);
 export const raceOf = (game, empire = ME) => game.state.empires[empire].house;
 export const houseOf = (game, empire = ME) => HOUSES[raceOf(game, empire)];
 const costHere = (game, type) => buildingOf(type, raceOf(game)).cost;
-export const maxHp = (game, e) => (e.kind === 'unit' ? UNITS[e.type] : buildingOf(e.type, raceOf(game, e.empire))).hp;
+export const maxHp = (game, e) => mostHp(game.state, e);
 export const hero = (game) => all(game, (e) => mine(e) && e.type === 'hero')[0];
 export const soldiers = (game) => all(game, (e) => mine(e) && e.kind === 'unit' && e.type !== 'villager' && !e.down);
 export const idleSoldiers = (game) => soldiers(game).filter((e) => !e.order && e.type !== 'hero');
@@ -82,6 +89,9 @@ export function costOf(game, c) {
     case 'relocate': return it ? movePrice(it.type, raceOf(game)) : {};
     case 'rebuild': return it ? rebuildPrice(it.type, raceOf(game)) : {};
     case 'recoverHero': return RECOVER_COST;
+    case 'advance': return AGES[game.state.empires[ME].age + 1]?.cost ?? {};
+    case 'study': return UPGRADES[c.id].cost;
+    case 'trade': return { [c.sell]: TRADE.lot };
     case 'cancelTrain': return it?.queue.length ? part(UNITS[it.queue.at(-1).unit].cost, -1) : {}; // the refund
     default: return {};
   }
@@ -138,6 +148,49 @@ export function cancelTrain(game) {
   const [building] = selection(game);
   if (mine(building) && building.queue) order(game, { type: 'cancelTrain', buildingId: building.id });
 }
+
+// The race rule a new building should follow, shown while it is being placed.
+function placeHint(game) {
+  const { state, ui: { ghost } } = game;
+  const { building: type, x, y } = ghost;
+  if (x < 0) return null;
+  const { size } = BUILDINGS[type];
+  const at = { x: x + (size - 1) / 2, y: y + (size - 1) / 2 };
+  const hint = (circles, text, good) => ({ circles, tiles: [], text, good });
+  if (type === 'post') return hint(freeStones(game).map((s) => ({ x: s.x + 0.5, y: s.y + 0.5, r: 1.6, ok: true })), 'Only on a way stone', !ghost.reason);
+  if (type === 'wall' || type === 'gate') return null;
+  switch (houseOf(game).town.rule) {
+    case 'light': {
+      const lit = inLight(state, ME, at.x, at.y, ghost.moving);
+      const circles = lightsOf(state, ME, ghost.moving).map((c) => ({ ...c, ok: true }));
+      if (type === 'house') circles.push({ ...at, r: LIGHT.house, ok: lit });
+      return hint(circles, type === 'house' && lit ? 'Will light the ground around it' : lit ? 'In the light' : 'Too dark here. Spires carry the light further.', lit);
+    }
+    case 'growth': {
+      const trees = treesBy(state, x, y, size);
+      const ok = trees >= GROWTH.trees;
+      return hint([{ ...at, r: GROWTH.range + size / 2, ok }], ok ? `Grows ${GROWTH.faster} times as fast beside these trees` : `${trees} of ${GROWTH.trees} trees near, so it grows slowly`, ok);
+    }
+    case 'graves': {
+      if (type !== 'house') return null;
+      const ok = isApart(state, ME, x, y, ghost.moving);
+      return hint([{ ...at, r: GRAVES.apart, ok }], ok ? 'Will dig up free Thralls' : 'Too close to another crypt to dig', ok);
+    }
+    default: {
+      const isWork = STREET_WORK.includes(type);
+      if (!isWork && type !== 'house') return null;
+      const ghostSite = { type, x, y };
+      const near = all(game, (e) => mine(e) && e.id !== ghost.moving && e.progress >= 1
+        && (isWork ? e.type === 'house' && isBeside(e, ghostSite) : STREET_WORK.includes(e.type) && isBeside(ghostSite, e)));
+      const part = Math.round(STREETS.bonus * 100);
+      const text = isWork ? `${near.length ? Math.min(near.length, STREETS.most) * part : 0}% faster from ${near.length} ${near.length === 1 ? 'house' : 'houses'} near`
+        : near.length ? `Makes your ${near.map((e) => nameOf(e.type, raceOf(game)).toLowerCase()).join(' and ')} ${part}% faster` : 'Beside a barracks, market or forge it makes that faster';
+      return hint(near.map((e) => ({ ...centreOf(e), r: BUILDINGS[e.type].size / 2 + 0.6, ok: true })), text, near.length > 0);
+    }
+  }
+}
+export const STREET_WORK = ['barracks', 'market', 'forge'];
+const freeStones = (game) => (game.state.stones ?? []).filter((s) => !all(game, (e) => e.type === 'post' && e.x === s.x && e.y === s.y).length);
 
 export function startPlacing(game, building) {
   const reason = buildRefusal(game, building) ?? (villagers(game).length ? null : 'You have no villagers');
@@ -210,18 +263,23 @@ export function selectArmy(game) {
 
 // ---- what can be done now, as buttons and keys ----
 
-export const BUILD_MENU = { Town: ['house', 'farm'], Army: ['barracks', 'stable', 'forge'], Defence: ['watchtower', 'wall', 'gate'] };
-const BUILD_KEYS = { house: 'h', farm: 'f', barracks: 'b', stable: 't', forge: 'o', watchtower: 'w', wall: 'l', gate: 'n', special: 'y' };
-const SLOT_KEYS = ['z', 'c', 'e'];
+export const BUILD_MENU = { Town: ['house', 'farm', 'market', 'post'], Army: ['barracks', 'forge'], Defence: ['watchtower', 'wall', 'gate'] };
+const BUILD_KEYS = { house: 'h', farm: 'f', market: 't', post: 'p', barracks: 'b', forge: 'o', watchtower: 'w', wall: 'l', gate: 'n', special: 'y' };
+const SLOT_KEYS = ['z', 'x', 'c', 'e', 'i', 't'];
 
 // The rules allow one of each race's own building; a planned one counts too.
 const buildRefusal = (game, type) => (type === houseOf(game).special && game.pending.some((c) => c.building === type)
   ? 'You can only have one of those' : refusal(game, { type: 'build', building: type }));
+const ageOf = (game) => game.state.empires[ME].age ?? 0;
+// The name of the age something still waits for, or null.
+const lockedBy = (game, age) => (age > ageOf(game) ? houseOf(game).ages[age] : null);
 const buildItem = (game, type) => ({
+  locked: lockedBy(game, ageFor(type, raceOf(game))),
   id: type, key: BUILD_KEYS[type] ?? BUILD_KEYS.special, picture: type, cost: costHere(game, type), active: game.ui.ghost?.building === type && !game.ui.ghost.moving,
   reason: buildRefusal(game, type), run: () => startPlacing(game, type),
 });
 const trainItem = (game, building, unit, key) => ({
+  locked: lockedBy(game, ageFor(unit, raceOf(game))),
   id: unit, key, picture: unit, cost: UNITS[unit].cost, trainer: building,
   reason: building ? trainRefusal(game, building, unit) : 'You have no keep', run: () => train(game, building, unit),
 });
@@ -230,6 +288,62 @@ const orderItems = (game, ids) => ids.map((id) => ({
   stop: { id, key: 's', icon: 'no', run: () => command(game, 'stop') },
   hold: { id, key: 'g', icon: 'hold', run: () => command(game, 'hold') },
 })[id]);
+
+// Reaching the next age, with one of its two gifts.
+function advanceItems(game) {
+  const next = ageOf(game) + 1;
+  return (GIFTS[raceOf(game)][next] ?? []).map((gift, i) => {
+    const orders = { type: 'advance', gift: i };
+    const planned = game.pending.some((c) => c.type === 'advance');
+    const [unit] = Object.keys(gift.gives?.units ?? {});
+    return {
+      id: `gift${i}`, key: SLOT_KEYS[i], rich: true, label: gift.name, does: effectOf(gift, raceOf(game)), cost: AGES[next].cost,
+      ...(unit ? { picture: unit } : { icon: Object.keys(gift.gives ?? {})[0] ?? 'xp' }), tip: [newAgeText(game, next)],
+      reason: planned ? 'You are already on your way to the next age' : refusal(game, orders), run: () => attempt(game, orders),
+    };
+  });
+}
+// What an age brings besides its gift.
+function newAgeText(game, age) {
+  const house = raceOf(game);
+  const { special, turrets } = HOUSES[house];
+  const opens = ['forge', 'watchtower', special, turrets[1], ...trainsAt('barracks', house)].filter((type) => ageFor(type, house) === age);
+  const boost = AGES[age].boost ? ` Everyone: ${effectOf(AGES[age], house)}.` : '';
+  return `You get this gift${opens.length ? `, and can use: ${opens.map((type) => nameOf(type, house)).join(', ')}` : ''}.${boost} Takes ${AGES[age].ticks / 20} seconds.`;
+}
+
+const STUDY_ICONS = { blades: 'sword', plate: 'hold', blades2: 'sword', plate2: 'hold', axes: 'wood', hunting: 'food', picks: 'silver', carts: 'people' };
+function studyItems(game, b) {
+  const done = game.state.empires[ME].upgrades ?? [];
+  const items = Object.entries(UPGRADES).filter(([id, u]) => u.at === b.type && !done.includes(id)).map(([id, u], i) => {
+    const orders = { type: 'study', buildingId: b.id, id };
+    const planned = game.pending.some((c) => c.type === 'study' && (c.id === id || c.buildingId === b.id));
+    return {
+      id, key: SLOT_KEYS[i], icon: STUDY_ICONS[id], label: u.name, cost: u.cost, locked: lockedBy(game, u.age), active: b.study?.id === id,
+      tip: [`${effectOf(u, raceOf(game))}, for good.`], reason: planned ? 'It is already being studied' : refusal(game, orders), run: () => attempt(game, orders),
+    };
+  });
+  if (b.study) items.push({ id: 'cancelStudy', key: 'x', icon: 'no', tip: ['Stops the work and pays you back.'], run: () => order(game, { type: 'cancelStudy', buildingId: b.id }) });
+  return items;
+}
+
+const GOODS = ['food', 'wood', 'silver'];
+const tradeItems = (game, b) => GOODS.flatMap((sell) => GOODS.filter((buy) => buy !== sell).map((buy) => {
+  const orders = { type: 'trade', buildingId: b.id, sell, buy };
+  const gain = Math.round(TRADE.lot * game.state.empires[ME].rates[sell]);
+  return {
+    id: `trade-${sell}-${buy}`, trade: { sell, buy, gain }, label: `Sell ${TRADE.lot} ${sell} for ${gain} ${buy}`,
+    tip: [`You give ${TRADE.lot} ${sell} and get ${gain} ${buy}.`, 'Each sale lowers the price. It slowly recovers.'],
+    reason: refusal(game, orders), run: () => { const why = refusal(game, orders); if (why) game.say(why); else order(game, orders); },
+  };
+}));
+
+
+const postItems = (game, b) => ['xp', ...GOODS].map((gives, i) => ({
+  id: `give-${gives}`, key: SLOT_KEYS[i], icon: gives, label: gives === 'xp' ? 'Experience' : gives[0].toUpperCase() + gives.slice(1), active: b.gives === gives,
+  tip: [gives === 'xp' ? 'Earns experience, which gives you cards.' : `Brings in ${gives} by itself.`],
+  run: () => order(game, { type: 'postGives', buildingId: b.id, gives }),
+}));
 
 function buildingItems(game, b) {
   const items = [];
@@ -259,6 +373,10 @@ export function actionsFor(game) {
       reason: refusal(game, atWork(game, 'rebuild', one, 'rubbleId')), run: () => rebuild(game, one),
     }] };
   }
+  if (one?.kind === 'stone') {
+    const post = buildItem(game, 'post');
+    return { 'Way stone': [{ ...post, active: false, run: () => { startPlacing(game, 'post'); if (game.ui.ghost) { Object.assign(game.ui.ghost, { x: one.x, y: one.y }); place(game, false); game.ui.ghost = null; } } }] };
+  }
   if (one?.kind === 'building' && mine(one)) {
     const groups = {};
     const trains = one.progress >= 1 ? trainsAt(one.type, game.state.empires[ME].house) : [];
@@ -266,10 +384,18 @@ export function actionsFor(game) {
       groups.Train = trains.map((unit, i) => trainItem(game, one, unit, unit === 'villager' ? 'v' : SLOT_KEYS[i]));
       groups.Train.push({ id: 'rally', key: 'p', icon: 'rally', active: game.ui.aim === 'rally', run: () => startAim(game, 'rally') });
     }
+    const next = one.type === 'keep' && !game.state.empires[ME].aging && houseOf(game).ages[ageOf(game) + 1];
+    if (next) groups[`Reach the ${next} age and take one gift`] = advanceItems(game);
+    if (one.progress >= 1 && ['forge', 'market'].includes(one.type)) {
+      const studies = studyItems(game, one);
+      if (studies.length) groups.Upgrades = studies;
+      if (one.type === 'market') groups[`Sell ${TRADE.lot} of one for`] = tradeItems(game, one);
+    }
+    if (one.type === 'post' && one.progress >= 1) groups['What it brings you'] = postItems(game, one);
     if (one.type === 'watchtower' && one.progress >= 1 && !one.upgrade) {
       groups['Turn it into'] = houseOf(game).turrets.map((to, i) => {
         const orders = { type: 'upgradeTower', buildingId: one.id, to };
-        return { id: to, key: SLOT_KEYS[i], picture: to, rich: true, cost: BUILDINGS[to].cost, reason: refusal(game, orders), run: () => attempt(game, orders) };
+        return { id: to, key: SLOT_KEYS[i], picture: to, rich: true, locked: lockedBy(game, ageFor(to, raceOf(game))), cost: BUILDINGS[to].cost, reason: refusal(game, orders), run: () => attempt(game, orders) };
       });
     }
     groups[one.type === 'keep' ? 'Keep' : 'Building'] = buildingItems(game, one);
@@ -361,12 +487,16 @@ export function rightClick(game, target, tile, attackMove = false) {
   const ids = units.map((e) => e.id);
   const workers = units.filter((e) => e.type === 'villager').map((e) => e.id);
   const others = fightersIn(units).map((e) => e.id);
+  if (target?.type === 'deer') { // the hero hunts too
+    const hunter = units.find((e) => e.type === 'hero');
+    if (hunter) workers.push(...others.splice(others.indexOf(hunter.id), 1));
+  }
   const at = target ? centreOf(target) : tile;
   const spot = { x: Math.round(at.x), y: Math.round(at.y) };
   if (attackMove && ids.length) return { icon: 'sword', mark: 'attack', at: tile, commands: [{ type: 'attackMove', ids, x: Math.round(tile.x), y: Math.round(tile.y) }] };
   if (units.length && isFoe(target) && target.kind !== 'rubble' && !target.down) {
-    // Rams cannot hit people, so among others they just come along.
-    const able = target.kind === 'building' ? units : units.filter((e) => e.type !== 'ram');
+    // Rams cannot hit people and healers hit no one, so among others they just come along.
+    const able = units.filter((e) => e.type !== 'healer' && (target.kind === 'building' || e.type !== 'ram'));
     const strike = (able.length ? able : units).map((e) => e.id);
     const commands = [{ type: 'attack', ids: strike, targetId: target.id }];
     if (strike.length < ids.length) commands.push({ type: 'move', ids: ids.filter((id) => !strike.includes(id)), ...spot });
@@ -387,6 +517,7 @@ export function rightClick(game, target, tile, attackMove = false) {
     const gathers = job.type === 'gather';
     return { icon: gathers ? gives : 'build', mark: gathers ? 'gather' : 'build', at, commands };
   }
+  if (target?.kind === 'treasure' && units.some((e) => e.type === 'hero')) return { icon: 'chest', mark: 'move', at, commands: [{ type: 'move', ids, ...spot }] };
   if (units.length) return { icon: 'move', mark: 'move', at, commands: [{ type: 'move', ids, ...spot }] };
   const [trainer] = chosen;
   if (trainer?.kind !== 'building' || !BUILDINGS[trainer.type].trains) return null;
@@ -413,6 +544,7 @@ export function attachInput(canvas, game) {
   const pointer = { x: 0, y: 0, inside: false, onMap: false, held: false };
   const keys = new Set();
   const speed = { x: 0, y: 0 };
+  let pan = null; // the right or middle button held on the map: { x, y, button, mask, attack, moved, last }
   let press = null; // where the left button went down on the map
   let wallFrom = null; // the tile a wall is being dragged from
   let lastClick = { id: null, at: 0 };
@@ -482,8 +614,9 @@ export function attachInput(canvas, game) {
   canvas.addEventListener('pointerdown', (e) => {
     if (inDialog()) return;
     const right = e.button === 2 || (e.button === 0 && e.ctrlKey); // Ctrl+click is a Mac's right-click
-    if (right) {
-      if (!cancelAim()) giveOrder(game, targetAt(e.clientX, e.clientY), tileAt(e.clientX, e.clientY), e.button === 2 && e.ctrlKey && fightersIn(ownUnits(game)).length > 0);
+    if (right || e.button === 1) { // an order waits for the release, because it may become a drag
+      pan = { x: e.clientX, y: e.clientY, right, mask: [1, 4, 2][e.button], attack: e.button === 2 && e.ctrlKey, moved: false, last: { x: e.clientX, y: e.clientY } };
+      canvas.setPointerCapture(e.pointerId);
     } else if (e.button === 0) {
       if (game.ui.aim) {
         giveOrder(game, targetAt(e.clientX, e.clientY), tileAt(e.clientX, e.clientY), game.ui.aim === 'attackMove');
@@ -502,7 +635,31 @@ export function attachInput(canvas, game) {
       }
     }
   });
+  // Pulls the ground along with the pointer.
+  function pull(x, y) {
+    if (!pan.moved && Math.hypot(x - pan.x, y - pan.y) < DRAG) return;
+    pan.moved = true;
+    game.goals.looked = 1;
+    const from = tileAt(pan.last.x, pan.last.y), to = tileAt(x, y);
+    centreOn(game, { x: cam.x + from.x - to.x, y: cam.y + from.y - to.y });
+    pan.last = { x, y };
+  }
+  function letGo(e) {
+    pull(e.clientX, e.clientY);
+    const { x, y, right, moved, attack } = pan;
+    pan = null;
+    if (moved || !right || inDialog() || cancelAim()) return;
+    giveOrder(game, targetAt(x, y), tileAt(x, y), attack && fightersIn(ownUnits(game)).length > 0);
+  }
+  canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
+  canvas.addEventListener('lostpointercapture', () => { pan = null; });
   canvas.addEventListener('pointermove', (e) => {
+    if (pan) {
+      if (!e.buttons) pan = null; // released where nobody could tell us
+      else if (e.buttons & pan.mask) pull(e.clientX, e.clientY);
+      else letGo(e); // another button is still down
+      return;
+    }
     if (wallFrom && game.ui.ghost) {
       aimGhost(e.clientX, e.clientY);
       aimWall();
@@ -513,6 +670,7 @@ export function attachInput(canvas, game) {
     }
   });
   canvas.addEventListener('pointerup', (e) => {
+    if (pan) return letGo(e);
     if (wallFrom) {
       wallFrom = null;
       if (game.ui.wallLine) layWall(game, e.shiftKey);
@@ -527,6 +685,7 @@ export function attachInput(canvas, game) {
     select(game, e.shiftKey && addable() ? [...game.ui.selected, ...ids] : ids);
   });
   canvas.addEventListener('pointercancel', () => {
+    pan = null;
     press = null;
     wallFrom = null;
     game.ui.dragBox = null;
@@ -542,12 +701,18 @@ export function attachInput(canvas, game) {
   }, { passive: false });
 
   window.addEventListener('pointermove', (e) => {
-    Object.assign(pointer, { x: e.clientX, y: e.clientY, inside: true, onMap: e.target === canvas, held: e.buttons !== 0 });
+    Object.assign(pointer, {
+      x: e.clientX, y: e.clientY, onMap: e.target === canvas, held: e.buttons !== 0,
+      inside: e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight, // a drag goes on outside
+      // The top bar fills that whole edge, so its outermost pixels, where no button is, count as the edge too.
+      atEdge: e.target === canvas || Boolean(e.target.classList?.contains('bar')),
+    });
   });
   window.addEventListener('pointerup', () => { pointer.held = false; });
   document.documentElement.addEventListener('pointerleave', () => { pointer.inside = false; });
   window.addEventListener('blur', () => {
     keys.clear();
+    pan = null;
     pointer.inside = false;
   });
 
@@ -555,7 +720,7 @@ export function attachInput(canvas, game) {
   function cancelAim() {
     const { ui } = game;
     const had = Boolean(ui.ghost || ui.aim);
-    ui.ghost = ui.aim = ui.wallLine = wallFrom = null;
+    ui.ghost = ui.aim = ui.wallLine = ui.placeHint = wallFrom = null;
     return had;
   }
 
@@ -574,7 +739,8 @@ export function attachInput(canvas, game) {
     ',': () => nextIdle(game, 'soldier'),
     k: () => centreOnKeep(game),
     ' ': () => togglePause(game),
-    escape: () => cancelAim() || select(game, []),
+    d: () => { game.ui.cardsOpen = !game.ui.cardsOpen; },
+    escape: () => { if (game.ui.cardsOpen) game.ui.cardsOpen = false; else if (!cancelAim()) select(game, []); },
   };
   window.addEventListener('keydown', (e) => {
     if (inDialog()) return;
@@ -605,6 +771,10 @@ export function attachInput(canvas, game) {
     const t = toTile(cam, sx, sy);
     ghost.x = Math.round(t.x - (size - 1) / 2);
     ghost.y = Math.round(t.y - (size - 1) / 2);
+    if (ghost.building === 'post') { // jumps onto a stone close by
+      const near = freeStones(game).find((s) => distance(s, ghost) < 3);
+      if (near) Object.assign(ghost, { x: near.x, y: near.y });
+    }
     const planned = game.pending.some((c) => {
       if (c.type !== 'build') return false;
       const other = BUILDINGS[c.building].size;
@@ -619,7 +789,7 @@ export function attachInput(canvas, game) {
   }
 
   function scroll(seconds) {
-    const edge = pointer.inside && !pointer.held;
+    const edge = pointer.inside && pointer.atEdge && !pointer.held && document.hasFocus();
     const want = (less, more, low, high) => (keys.has(more) || high ? 1 : 0) - (keys.has(less) || low ? 1 : 0);
     const goal = {
       x: want('ArrowLeft', 'ArrowRight', edge && pointer.x < EDGE, edge && pointer.x >= cam.w - EDGE),
@@ -655,7 +825,7 @@ export function attachInput(canvas, game) {
     scroll(seconds);
     zoom(seconds);
     const { ui } = game;
-    const onMap = pointer.inside && pointer.onMap && !ui.dragBox;
+    const onMap = pointer.inside && pointer.onMap && !ui.dragBox && !pan?.moved;
     let icon = '';
     ui.hover = null;
     if (ui.ghost) {
@@ -665,6 +835,8 @@ export function attachInput(canvas, game) {
       ui.hover = pickAt(pointer.x, pointer.y)?.id ?? null;
       icon = ui.aim === 'attackMove' ? 'sword' : rightClick(game, targetAt(pointer.x, pointer.y), tileAt(pointer.x, pointer.y))?.icon ?? '';
     }
+    ui.placeHint = ui.ghost ? placeHint(game) : null;
+    if (pan?.moved) icon = 'grab';
     ui.pointer = pointer;
     if (canvas.dataset.cursor !== icon) {
       canvas.dataset.cursor = icon;

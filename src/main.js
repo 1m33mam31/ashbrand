@@ -1,7 +1,7 @@
 import { createWorld, step } from './sim/world.js';
 import { think } from './sim/ai.js';
 import { canSee } from './sim/sight.js';
-import { RESOURCES, FARM, HERO_AURA, TICKS } from './sim/data.js';
+import { RESOURCES, FARM, HERO_AURA, HUNT, TICKS, boostOf } from './sim/data.js';
 import { isInspired } from './sim/economy.js';
 import { draw } from './ui/view.js';
 import { ticksToRun, TICK_MS } from './ui/loop.js';
@@ -18,18 +18,18 @@ const game = {
   cam: { x: 0, y: 0, zoom: 1, w: innerWidth, h: innerHeight },
   pending: [],
   paused: true,
-  ui: { selected: new Set(), hover: null, ghost: null, dragBox: null, marks: [], pendingBuilds: [], prev: new Map(), alpha: 0, now: performance.now(), floats: [], effects: [], aim: null, wallLine: null, ranges: new Set(), reveal: false },
+  ui: { selected: new Set(), hover: null, ghost: null, dragBox: null, marks: [], pendingBuilds: [], prev: new Map(), alpha: 0, now: performance.now(), floats: [], effects: [], aim: null, wallLine: null, ranges: new Set(), reveal: false, cardsOpen: false, placeHint: null },
   groups: new Map(),
   goals: null,
   newMap(seed = Math.floor(Math.random() * 2 ** 32), house = game.state?.empires[ME].house ?? 0) {
     game.state = createWorld(seed, house);
     game.pending.length = 0;
     game.paused = !game.started;
-    Object.assign(game.ui, { ghost: null, aim: null, wallLine: null, dragBox: null, hover: null, marks: [], floats: [], effects: [], reveal: false, alpha: 0 });
+    Object.assign(game.ui, { ghost: null, aim: null, wallLine: null, dragBox: null, hover: null, marks: [], floats: [], effects: [], reveal: false, alpha: 0, cardsOpen: false, placeHint: null });
     game.ui.selected.clear();
     game.ui.prev.clear();
     game.groups.clear();
-    game.goals = { done: new Map(), ability: 0, keeps: 0, endedAt: null, dismissed: null };
+    game.goals = { done: new Map(), looked: 0, ability: 0, keeps: 0, endedAt: null, dismissed: null };
     game.news?.reset();
     game.say?.('', 'news');
     given.clear();
@@ -68,7 +68,9 @@ function noteGains(state) {
     const source = state.entities.get(v.order.targetId);
     if (!source) continue;
     const { gives, rate } = RESOURCES[source.type] ?? (source.type === 'grove' ? { gives: 'wood', rate: FARM.rate } : FARM);
-    const gain = (rate / TICKS) * (isInspired(state, v) ? 1 + HERO_AURA.bonus : 1);
+    const own = state.empires[ME];
+    const gain = v.type === 'hero' ? HUNT.rate / TICKS
+      : (rate / TICKS) * (isInspired(state, v) ? 1 + HERO_AURA.bonus : 1) * (1 + boostOf(own, 'gather') + boostOf(own, gives));
     const patch = `${gives} ${source.x >> 3} ${source.y >> 3}`; // neighbouring trees share one float, so they do not overlap
     const total = (given.get(patch) ?? 0) + gain;
     given.set(patch, total % FLOAT_EACH);
@@ -86,9 +88,9 @@ function tellNews(state, unfinished, busy) {
     const gone = left.find(({ job, source }) => job === 'gather' && !state.entities.has(source.id));
     if (gone) news.push(GONE[gone.source.type]);
     const idle = idleVillagers(game).length;
-    news.push(idle === 1 ? '1 villager is idle.' : `${idle} villagers are idle.`);
+    if (left.some(({ unit }) => unit.type === 'villager')) news.push(idle === 1 ? '1 villager is idle.' : `${idle} villagers are idle.`);
   }
-  if (news.length) game.say(news.join(' '), left.length ? 'idle' : 'news');
+  if (news.length) game.say(news.join(' '), left.some(({ unit }) => unit.type === 'villager') ? 'idle' : 'news');
 }
 
 // What every living rival wants to do. One that breaks stands idle, and the game goes on.
@@ -130,6 +132,7 @@ function hear(state) {
   for (const e of state.events) {
     ui.effects.push({ ...e, at: ui.now });
     if (e.type === 'ability' && e.empire === ME) goals.ability = 1;
+    if (e.type === 'dug' && e.empire === ME) ui.floats.push({ x: e.x, y: e.y, text: '+1 Thrall', at: ui.now });
     if (e.type === 'eliminated' && e.by === ME) goals.keeps++;
   }
   game.news.hear(state.events);
@@ -140,12 +143,12 @@ function runTick() {
   const commands = game.pending.splice(0);
   const ordered = new Set(commands.flatMap((c) => c.ids ?? []));
   const unfinished = [];
-  const busy = []; // villagers at work who get no new order this tick
+  const busy = []; // villagers at work, and a hunting hero, who get no new order this tick
   ui.prev.clear();
   for (const e of state.entities.values()) {
     if (e.kind === 'unit') {
       ui.prev.set(e.id, { x: e.x, y: e.y });
-      const source = e.empire === ME && e.type === 'villager' && !ordered.has(e.id) && state.entities.get(e.order?.targetId);
+      const source = e.empire === ME && (e.type === 'villager' || (e.type === 'hero' && e.order?.type === 'gather')) && !ordered.has(e.id) && state.entities.get(e.order?.targetId);
       if (source) busy.push({ unit: e, job: e.order.type, source });
     } else if (e.empire === ME && e.progress < 1) unfinished.push(e);
   }

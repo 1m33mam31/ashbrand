@@ -28,7 +28,20 @@
     <button type="button" class="new-land">New land</button>
   </header>
 
-  <ul id="empires" aria-label="The four empires"></ul>
+  <div id="side">
+    <ul id="empires" aria-label="The four empires"></ul>
+    <section id="age" class="iron" aria-label="Your age and cards">
+      <button type="button" id="age-name" title="Go to your keep, where you reach the next age"><b></b><small></small></button>
+      <div class="meter xp"><i></i></div>
+      <button type="button" id="open-cards" aria-expanded="false" aria-controls="cards"><span>Cards</span> <b></b><kbd>D</kbd></button>
+    </section>
+  </div>
+
+  <section id="cards" class="parchment" aria-label="Cards" hidden>
+    <h2></h2><button type="button" class="close">Close</button>
+    <p></p>
+    <ul></ul>
+  </section>
 
   <details id="goals" class="parchment" open>
     <summary>War orders <small></small></summary>
@@ -80,7 +93,7 @@
         <h2></h2>
         <p></p>
         <div class="meter work" hidden><i></i></div>
-        <div class="queue" hidden><ol></ol><button type="button" id="cancel-train">Cancel last</button></div>
+        <div class="queue" hidden><ol></ol><button type="button" id="cancel-train" title="Cancel the last one and get its price back">Cancel</button></div>
         <div class="kinds" hidden></div>
       </div>
     </section>
@@ -94,11 +107,12 @@
   <dl>
     <dt>Left-click or drag</dt><dd>Select your people</dd>
     <dt>Right-click</dt><dd>Move, gather, build, repair or attack</dd>
-    <dt>Arrows or screen edge</dt><dd>Move the view. The wheel zooms.</dd>
+    <dt>Hold right and drag</dt><dd>Pull the map. The screen edge and arrows move it too, the wheel zooms.</dd>
     <dt><kbd>Q</kbd></dt><dd>Your hero’s special ability</dd>
     <dt><kbd>A</kbd> then click</dt><dd>March, fighting whoever is in the way</dd>
     <dt><kbd>S</kbd> <kbd>G</kbd></dt><dd>Stop, or hold your ground</dd>
     <dt><kbd>M</kbd> <kbd>R</kbd> <kbd>Del</kbd></dt><dd>Move, repair or demolish the selected building</dd>
+    <dt><kbd>D</kbd></dt><dd>Your cards: free help, earned with experience</dd>
     <dt><kbd>.</kbd> <kbd>,</kbd> <kbd>U</kbd></dt><dd>Next idle villager, next idle soldier, whole army</dd>
     <dt><kbd>K</kbd> <kbd>J</kbd></dt><dd>Back to the keep, or to the last alarm</dd>
     <dt><kbd>Shift</kbd>+<kbd>1</kbd> to <kbd>9</kbd></dt><dd>Save a group. The number alone recalls it.</dd>
@@ -113,7 +127,7 @@
   <div class="cards" role="radiogroup" aria-labelledby="races-title"></div>
   <section class="about parchment" aria-live="polite">
     <div class="hero-lines"><p class="who"></p><p class="ability"></p></div>
-    <ul class="only"></ul>
+    <div class="ways"><p class="town"></p><ul class="only"></ul></div>
     <div class="go">
       <button type="button" class="primary"></button>
       <button type="button" class="stay" hidden>Stay here</button>

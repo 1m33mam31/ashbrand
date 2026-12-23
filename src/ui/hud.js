@@ -1,11 +1,15 @@
-import { UNITS, BUILDINGS, RESOURCES, FARM_SLOTS, HERO_AURA, HOUSES, MAX_POP, RECOVER_COST, TICKS } from '../sim/data.js';
+import {
+  AGES, BUILDINGS, CARDS, FARM_SLOTS, GRAVES, HERO_AURA, HOUSES, MAX_POP, POST, RECOVER_COST, RESOURCES, TICKS, UNITS, UPGRADES, UPGRADE_TICKS,
+} from '../sim/data.js';
+import { isApart, streetBonus } from '../sim/economy.js';
+import { xpNeeded } from '../sim/progress.js';
 import { drawCaptain, drawMinimap, minimapToTile } from './view.js';
 import {
-  ME, ICONS, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
-  raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
+  ME, ICONS, STREET_WORK, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
+  myKeep, order, raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
 } from './input.js';
 import { warNews } from './alerts.js';
-import { NAMES, TIPS, WALLS, clock, nameOf, spoken } from './names.js';
+import { NAMES, TIPS, WALLS, clock, effectOf, houseTip, nameOf, spoken } from './names.js';
 import { drawSigil, paintType, raceChoice, sharpContext } from './races.js';
 
 const BEST_KEY = 'ashbrand.conquest.';
@@ -21,11 +25,16 @@ const built = (game, types) => [...game.state.entities.values()]
   .filter((e) => e.empire === ME && types.includes(e.type) && e.progress >= 1).length;
 
 const GOALS = [
-  { text: () => 'Send villagers to gather food', now: (g) => +villagers(g).some((v) => working(g, v) === 'food'), of: 1 },
-  { text: () => 'Build a house', now: (g) => built(g, ['house']), of: 1 },
+  { text: () => 'Hold the right mouse button and drag to look around', now: (g) => g.goals.looked, of: 1 },
+  { text: () => 'Click your hero, then right-click a deer to hunt it', now: (g) => +(hero(g)?.order?.type === 'gather'), of: 1 },
+  { text: () => 'Send villagers to chop wood', now: (g) => +villagers(g).some((v) => working(g, v) === 'wood'), of: 1 },
+  { text: (h) => `Build a ${h.names.house.toLowerCase()} for more people`, now: (g) => built(g, ['house']), of: 1 },
   { text: () => 'Train until you have 10 people', now: (g) => g.state.empires[ME].popUsed, of: 10 },
-  { text: () => 'Build a barracks', now: (g) => built(g, ['barracks']), of: 1 },
+  { text: () => 'Send your first card, when the Cards button glows', now: (g) => (g.state.empires[ME].cards ?? []).length, of: 1 },
+  { text: (h) => `Reach the ${h.ages[1]} age at your keep`, now: (g) => g.state.empires[ME].age ?? 0, of: 1 },
+  { text: (h) => `Build a ${h.names.barracks.toLowerCase()}, where all soldiers train`, now: (g) => built(g, ['barracks']), of: 1 },
   { text: () => 'Have 5 soldiers', now: (g) => soldiers(g).length - soldiers(g).filter((e) => e.type === 'hero').length, of: 5 },
+  { text: (h) => `Build a ${h.names.post.toLowerCase()} on a way stone`, now: (g) => built(g, ['post']), of: 1 },
   { text: (h) => `Build a watchtower and turn it into a ${h.turrets.map((t) => NAMES[t][0]).join(' or ')}`, now: (g) => built(g, houseOf(g).turrets), of: 1 },
   { text: (h) => `Use ${h.ability.name}, your hero’s ability`, now: (g) => g.goals.ability, of: 1 },
   { text: () => 'Destroy a rival keep', now: (g) => g.goals.keeps, of: 1 },
@@ -41,6 +50,10 @@ function saveBest(house, ticks) {
   return best[house];
 }
 
+const CARD_ICONS = {
+  food: 'food', wood: 'wood', silver: 'silver', attack: 'sword', armour: 'hold', health: 'hold', building: 'hold', train: 'people', gather: 'people', build: 'build', speed: 'move', mend: 'xp',
+};
+
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const setText = (el, text) => { if (el.textContent !== String(text)) el.textContent = text; };
 const setHtml = (el, html) => { if (el.shown !== html) el.innerHTML = el.shown = html; };
@@ -55,16 +68,21 @@ const DOING = {
 
 function describe(game, e) {
   if (e.kind === 'resource') return `${Math.ceil(e.amount)} ${RESOURCES[e.type].gives} left`;
+  if (e.kind === 'stone') return 'A trading post can stand here, and nowhere else.';
+  if (e.kind === 'treasure') return `Holds ${effectOf(e)}. Its guard bites, so bring your hero in good health and let them stand beside it.`;
   if (e.empire !== ME) return `Belongs to the ${houseOf(game, e.empire).name}`;
   if (e.kind === 'rubble') return `Can be rebuilt for ${clock(e.until - game.state.tick)} more`;
   if (e.kind === 'unit') {
+    if (e.type === 'hero' && e.order?.type === 'gather') return e.path.length ? 'Off to hunt' : 'Hunting for food';
     if (e.type === 'hero') return e.down ? 'Fallen. Send someone to their side.' : `Villagers near your hero work ${Math.round(HERO_AURA.bonus * 100)}% faster`;
     const gives = working(game, e);
     if (gives) return `${e.path.length ? 'Going to gather' : 'Gathering'} ${gives}`;
     if (e.order) return (DOING[e.order.type] ?? DOING.move)[e.path.length ? 0 : 1];
     return e.type === 'villager' ? 'Idle. Right-click something to gather.' : 'Waiting for orders';
   }
-  if (e.progress < 1) return `${Math.floor(e.progress * 100)}% built`;
+  const { age = 0, aging } = game.state.empires[ME];
+  const { rule } = houseOf(game).town;
+  if (e.progress < 1) return `${Math.floor(e.progress * 100)}% ${rule === 'growth' && !['wall', 'gate'].includes(e.type) ? 'grown. It needs no one.' : 'built'}`;
   if (e.upgrade) return `Becoming a ${spoken(e.upgrade.to, raceOf(game))}`;
   if (e.type === 'farm' || e.type === 'grove') {
     const hands = villagers(game).filter((v) => v.order?.targetId === e.id).length;
@@ -72,10 +90,24 @@ function describe(game, e) {
   }
   const { popUsed, popCap } = game.state.empires[ME];
   if (e.queue.length && popUsed >= popCap) return popCap < MAX_POP ? 'No room. Build a house first.' : 'Your town is full';
+  if (e.type === 'keep' && aging) return `Reaching the ${houseOf(game).ages[age + 1]} age, ${seconds(aging.ticksLeft)} left`;
+  if (e.study) return `Studying ${UPGRADES[e.study.id].name}, ${seconds(e.study.ticksLeft)} left`;
+  if (e.type === 'post') return `Brings in ${Math.round((e.gives === 'xp' ? POST.xp : POST.goods) * 60)} ${e.gives === 'xp' ? 'experience' : e.gives} a minute`;
+  if (e.type === 'house' && rule === 'graves') {
+    return isApart(game.state, ME, e.x, e.y, e.id) ? `Digs up a free Thrall in ${seconds(GRAVES.every - (e.dig ?? 0))}` : 'Too close to another crypt to dig up Thralls';
+  }
+  if (rule === 'streets' && STREET_WORK.includes(e.type)) {
+    const faster = Math.round(streetBonus(game.state, e) * 100);
+    if (faster) return `Works ${faster}% faster, thanks to the houses near it`;
+    if (!e.queue.length) return 'Houses close by would make it faster';
+  }
+  if (e.type === 'house') return houseTip(raceOf(game))[0];
   if (BUILDINGS[e.type].trains) return e.rally ? 'New people go to the rally point' : 'Right-click the land to set a rally point';
   if (e.type === 'watchtower') return 'Turn it into one of your special turrets';
   return e.type === 'wall' ? `${WALLS[raceOf(game)]}.` : TIPS[e.type][0];
 }
+
+const seconds = (ticks) => `${Math.ceil(ticks / TICKS)} s`;
 
 export function renderHud(root, game) {
   const $ = (q) => root.querySelector(q);
@@ -126,6 +158,73 @@ export function renderHud(root, game) {
       }
       li.classList.toggle('out', !alive);
       setText(li.querySelector('small'), alive ? (i === ME ? 'you' : '') : 'fallen');
+    });
+  }
+
+  // ---- the age, experience and cards ----
+  $('#age-name').addEventListener('click', () => {
+    const keep = myKeep(game);
+    if (keep) { select(game, [keep.id]); centreOn(game, keep); }
+  });
+  $('#open-cards').addEventListener('click', () => { game.ui.cardsOpen = !game.ui.cardsOpen; });
+  $('#cards .close').addEventListener('click', () => { game.ui.cardsOpen = false; });
+  const cardList = $('#cards ul');
+  cardList.addEventListener('click', (e) => {
+    const id = e.target.closest('button')?.dataset.card;
+    if (!id) return;
+    const orders = { type: 'sendCard', id };
+    const reason = cardState(id).reason;
+    if (reason) return game.say(reason);
+    order(game, orders);
+    if (game.state.empires[ME].cardsReady - game.pending.filter((c) => c.type === 'sendCard').length < 1) game.ui.cardsOpen = false;
+  });
+  function cardState(id) {
+    const { age = 0, cards = [], cardsReady = 0, arriving = [] } = game.state.empires[ME];
+    const card = CARDS[raceOf(game)].find((c) => c.id === id);
+    const sent = game.pending.filter((c) => c.type === 'sendCard');
+    const coming = arriving.find((c) => c.id === id);
+    if (coming) return { note: coming.ticksLeft > 0 ? `Arrives in ${seconds(coming.ticksLeft)}` : 'Waits for room', tone: 'used', reason: 'That card is already on its way' };
+    if (cards.includes(id) || sent.some((c) => c.id === id)) return { note: 'Sent', tone: 'used', reason: 'Each card can be sent once' };
+    if (card.age > age) return { note: `${houseOf(game).ages[card.age]} age`, tone: 'locked', reason: `You need the ${houseOf(game).ages[card.age]} age` };
+    if (cardsReady - sent.length < 1) return { note: '', tone: 'wait', reason: 'You need more experience first' };
+    return { note: 'Send', tone: 'open', reason: refusal(game, { type: 'sendCard', id }) };
+  }
+  let cardsOf = null;
+  function updateAge() {
+    const { age = 0, aging, xp = 0, cardsReady = 0, alive } = game.state.empires[ME];
+    const { ages, name } = houseOf(game);
+    $('#age').hidden = !alive;
+    setText($('#age-name b'), `${ages[age]} age`);
+    setText($('#age-name small'), aging ? `${ages[age + 1]} in ${seconds(aging.ticksLeft)}` : `${age + 1} of 4`);
+    const need = xpNeeded(game.state.empires[ME]);
+    const all = need === Infinity;
+    $('#age .xp i').style.transform = `scaleX(${all ? 1 : Math.min(1, xp / need).toFixed(3)})`;
+    $('#age .xp').title = all ? 'You have earned every card' : `${Math.floor(xp)} of ${need} experience for the next card. Earn it by building, fighting and with time.`;
+    $('#open-cards').classList.toggle('ready', cardsReady > 0);
+    setText($('#open-cards b'), cardsReady || '');
+    $('#open-cards').setAttribute('aria-expanded', Boolean(game.ui.cardsOpen));
+    const panel = $('#cards');
+    panel.hidden = !game.ui.cardsOpen || !alive;
+    if (panel.hidden) return;
+    const deck = CARDS[raceOf(game)];
+    if (cardsOf !== deck) {
+      cardsOf = deck;
+      setText(panel.querySelector('h2'), `Cards of the ${name}`);
+      cardList.innerHTML = deck.map((c) => {
+        const [unit] = Object.keys(c.gives?.units ?? {});
+        return `<li><button type="button" data-card="${c.id}">${unit ? '<canvas></canvas>' : `<i>${icon(CARD_ICONS[Object.keys(c.gives ?? c.boost)[0]] ?? 'xp')}</i>`}
+          <span class="label">${c.name}</span><span class="does">${effectOf(c, raceOf(game))}</span><em></em></button></li>`;
+      }).join('');
+      deck.forEach((c, i) => { const [unit] = Object.keys(c.gives?.units ?? {}); if (unit) portraitOf(cardList.children[i].querySelector('canvas'), unit, ME, 52, 48); });
+    }
+    setText(panel.querySelector('p'), cardsReady ? `You can send ${cardsReady === 1 ? 'one card' : `${cardsReady} cards`} now. What it brings comes to your keep. Each can be sent once.`
+      : all ? 'You have sent for everything.' : `Next card in ${Math.ceil(need - xp)} experience. You earn it by building, fighting and with time.`);
+    deck.forEach((c, i) => {
+      const { note, tone, reason } = cardState(c.id);
+      const button = cardList.children[i].firstElementChild;
+      button.className = tone;
+      button.setAttribute('aria-disabled', Boolean(reason));
+      setText(button.querySelector('em'), note);
     });
   }
 
@@ -304,6 +403,7 @@ export function renderHud(root, game) {
     const [first] = chosen;
     const single = chosen.length === 1 ? first : null;
     const owner = first?.empire ?? ME;
+    const { aging } = game.state.empires[ME];
     $('.card').classList.toggle('many', chosen.length > 1);
     showPortrait(first?.type ?? 'keep', owner);
     portrait.classList.toggle('faded', !first);
@@ -329,7 +429,9 @@ export function renderHud(root, game) {
     }
     showMeter(work, single?.progress < 1 ? single.progress
       : mine(single) && single.upgrade ? 1 - single.upgrade.ticksLeft / BUILDINGS[single.upgrade.to].upgradeTicks
-        : next ? 1 - next.ticksLeft / UNITS[next.unit].trainTicks : null);
+        : next ? 1 - next.ticksLeft / UNITS[next.unit].trainTicks
+          : mine(single) && single.study ? 1 - single.study.ticksLeft / UPGRADE_TICKS
+            : mine(single) && single.type === 'keep' && aging ? 1 - aging.ticksLeft / AGES[game.state.empires[ME].age + 1].ticks : null);
 
     const groups = {};
     if (!single) for (const e of chosen) (groups[e.type] ??= []).push(e);
@@ -365,14 +467,16 @@ export function renderHud(root, game) {
     actions.hidden = !game.state.empires[ME].alive;
     const groups = actionsFor(game);
     items = new Map(Object.values(groups).flat().map((item) => [item.id, item]));
-    const key = raceOf(game) + JSON.stringify(Object.entries(groups).map(([name, list]) => [name, list.map((i) => i.id + (i.picture ?? ''))]));
+    const key = raceOf(game) + JSON.stringify(Object.entries(groups).map(([name, list]) => [name, list.map((i) => i.id + (i.picture ?? '') + (i.does ?? ''))]));
     if (key !== shownActions) {
       const focused = document.activeElement?.closest?.('[data-act]')?.dataset.act;
       shownActions = key;
       hideTip();
-      actions.innerHTML = Object.entries(groups).map(([name, list]) => `<div role="group" aria-label="${name}"><h3>${name}</h3>${list.map((i) => `
-        <button type="button" data-act="${i.id}" data-tip="${i.id}" class="${i.rich ? 'rich' : ''}">${i.picture ? '<canvas></canvas>' : `<i>${icon(i.icon)}</i>`}<span class="label"></span>${
-  i.rich ? `<span class="does">${TIPS[i.id][2]}</span>` : ''}<em></em><kbd>${KEYS[i.key] ?? i.key.toUpperCase()}</kbd><b class="count"></b></button>`).join('')}</div>`).join('');
+      const face = (i) => (i.trade ? `<span class="label">${icon(i.trade.sell)}<span>›</span><b class="gain"></b>${icon(i.trade.buy)}</span>`
+        : `${i.picture ? '<canvas></canvas>' : `<i>${icon(i.icon)}</i>`}<span class="label"></span>${i.rich ? `<span class="does">${i.does ?? TIPS[i.id][2]}</span>` : ''}<em></em>`);
+      actions.innerHTML = Object.entries(groups).map(([name, list]) => `<div role="group" aria-label="${name}" class="${list[0].trade ? 'trade' : ''}"><h3>${name}</h3>${list.map((i) => `
+        <button type="button" data-act="${i.id}" data-tip="${i.id}" class="${i.rich ? 'rich' : ''}">${face(i)}${
+  i.key ? `<kbd>${KEYS[i.key] ?? i.key.toUpperCase()}</kbd>` : ''}<b class="count"></b></button>`).join('')}</div>`).join('');
       for (const [id, item] of items) if (item.picture) portraitOf(actions.querySelector(`[data-act=${id}] canvas`), item.picture, ME, item.rich ? 66 : 48, item.rich ? 66 : 36);
       if (focused) actions.querySelector(`[data-act=${focused}]`)?.focus();
     }
@@ -380,8 +484,14 @@ export function renderHud(root, game) {
       const button = actions.querySelector(`[data-act=${id}]`);
       button.setAttribute('aria-disabled', Boolean(item.reason));
       button.classList.toggle('active', Boolean(item.active));
-      setText(button.querySelector('.label'), id === 'demolish' && item.active ? 'Sure?' : nameOf(id, raceOf(game)));
-      setHtml(button.querySelector('em'), item.cost ? priceHtml(item.cost) : '');
+      if (item.trade) {
+        setText(button.querySelector('.gain'), item.trade.gain);
+        button.setAttribute('aria-label', item.label);
+        continue;
+      }
+      setText(button.querySelector('.label'), id === 'demolish' && item.active ? 'Sure?' : item.label ?? nameOf(id, raceOf(game)));
+      button.classList.toggle('locked', Boolean(item.locked));
+      setHtml(button.querySelector('em'), item.locked ? `${item.locked} age` : item.cost ? priceHtml(item.cost) : '');
       // V works without the keep selected, so its button always shows how training goes.
       const queued = item.trainer?.queue.filter((q) => q.unit === id) ?? [];
       const planned = game.pending.filter((c) => c.type === 'train' && c.unit === id && c.buildingId === item.trainer?.id).length;
@@ -405,8 +515,8 @@ export function renderHud(root, game) {
     const house = houseOf(game);
     const item = items.get(id);
     const [does, beaten] = id === 'ability' ? [`${house.ability.text} Ready again after ${house.ability.wait / TICKS} seconds.`]
-      : id === 'wall' ? [`${TIPS.wall[0]} ${WALLS[raceOf(game)]}.`, TIPS.wall[1]] : TIPS[id];
-    setHtml(tip, `<b>${id === 'ability' ? house.ability.name : nameOf(id, raceOf(game))}</b><p>${does}</p>${beaten ? `<p class="beaten">${beaten}</p>` : ''}${
+      : item?.tip ?? (id === 'house' ? houseTip(raceOf(game)) : id === 'wall' ? [`${TIPS.wall[0]} ${WALLS[raceOf(game)]}.`, TIPS.wall[1]] : TIPS[id]);
+    setHtml(tip, `<b>${id === 'ability' ? house.ability.name : item?.label ?? nameOf(id, raceOf(game))}</b><p>${does}</p>${item?.cost && !item.rich ? `<p class="price">${priceHtml(item.cost)}</p>` : ''}${beaten ? `<p class="beaten">${beaten}</p>` : ''}${
       item?.reason ? `<p class="reason">${item.reason}</p>` : ''}`);
     tip.hidden = false;
     const box = tipFor.getBoundingClientRect();
@@ -432,7 +542,8 @@ export function renderHud(root, game) {
         html = `${good} ${good === 1 ? 'tile' : 'tiles'} ${priceHtml(costOf(game, orders))}${reason ? `<b>${reason}</b>` : ''}`;
       } else if (ghost) {
         const price = ghost.moving ? costOf(game, { type: 'relocate', buildingId: ghost.moving }) : costOf(game, { type: 'build', building: ghost.building });
-        html = `${ghost.moving ? 'Move here' : ''} ${priceHtml(price)}${ghost.reason ? `<b>${ghost.reason}</b>` : ''}`;
+        html = `${ghost.moving ? 'Move here' : ''} ${priceHtml(price)}${ghost.reason ? `<b>${ghost.reason}</b>` : ''}${
+  game.ui.placeHint ? `<small class="${game.ui.placeHint.good ? 'good' : ''}">${game.ui.placeHint.text}</small>` : ''}`;
       } else if (aim) html = aim === 'rally' ? 'Send new people here' : 'Attack towards here';
     }
     hint.hidden = !html;
@@ -484,12 +595,13 @@ export function renderHud(root, game) {
     const { ui } = game;
     const chosen = selection(game);
     // Asking the rules about every button is slow work, so without a change ten times a second is enough.
-    const key = `${[...ui.selected].join()} ${ui.ghost?.building} ${ui.ghost?.moving} ${ui.aim} ${game.pending.length} ${chosen.length === 1 && isSure(game, chosen[0])}`;
+    const key = `${[...ui.selected].join()} ${ui.ghost?.building} ${ui.ghost?.moving} ${ui.aim} ${ui.cardsOpen} ${game.pending.length} ${chosen.length === 1 && isSure(game, chosen[0])}`;
     if (key !== slowKey || ui.now - slowAt > 100) {
       slowKey = key;
       slowAt = ui.now;
       updateBar();
       updateEmpires();
+      updateAge();
       updateGoals();
       updateHero();
       updateCard(chosen);

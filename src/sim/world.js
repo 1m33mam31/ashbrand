@@ -1,4 +1,4 @@
-import { HOUSES, START, TICKS, UNITS, trainsAt } from './data.js';
+import { HOUSES, START, TICKS, TRADE, UNITS, trainsAt } from './data.js';
 import { generateMap } from './map.js';
 import { isClosed, sendTo, sizeOf, tileOf } from './path.js';
 import { SIGHT_EVERY, canSee, updateSight } from './sight.js';
@@ -7,6 +7,9 @@ import {
   gatherRefusal, rebuild, rebuildRefusal, relocate, relocateRefusal, repair, repairRefusal, reroute, train, trainRefusal,
   updateEconomy, updatePopCap, upgradeRefusal, upgradeTower,
 } from './economy.js';
+import {
+  advance, advanceRefusal, cancelStudy, cardRefusal, postGives, postRefusal, sendCard, study, studyRefusal, trade, tradeRefusal,
+} from './progress.js';
 import { abilityRefusal, attackMove, fight, recoverHero, recoverRefusal, speedOf, useAbility } from './combat.js';
 
 // The player leads `house`; the other three empires get the other houses in order.
@@ -16,12 +19,16 @@ export function createWorld(seed, house = 0) {
   const map = generateMap(seed);
   const state = {
     tick: 0, map, blocked: Uint8Array.from(map.blocked), empires: [], entities: new Map(), nextId: 1,
-    shots: [], fires: [], beams: [], rubble: [], events: [], alarms: [], winner: null, ai: houses.map(() => ({})),
+    shots: [], fires: [], beams: [], rubble: [], events: [], alarms: [], stones: [], treasures: [], winner: null, ai: houses.map(() => ({})),
     sight: houses.map(() => new Uint8Array(map.size * map.size)),
   };
   map.starts.forEach((start, id) => {
     const { food, wood, silver } = START;
-    state.empires.push({ id, house: houses[id], alive: true, food, wood, silver, popUsed: 0, popCap: 0, lost: 0, kills: 0 });
+    state.empires.push({
+      id, house: houses[id], alive: true, food, wood, silver, popUsed: 0, popCap: 0, lost: 0, kills: 0,
+      age: 0, aging: null, boosts: {}, upgrades: [], xp: 0, cards: [], cardsReady: 0, arriving: [],
+      rates: { food: TRADE.start, wood: TRADE.start, silver: TRADE.start },
+    });
     addBuilding(state, 'keep', id, start.x - 2, start.y - 2, 1);
     updatePopCap(state, id);
     for (let i = 0; i < START.villagers; i++) addUnit(state, 'villager', id, start.x - 3 + i, start.y + 3);
@@ -32,6 +39,8 @@ export function createWorld(seed, house = 0) {
     state.entities.set(id, { id, kind: 'resource', type, x, y, amount });
     state.blocked[y * map.size + x] = 1;
   }
+  state.stones = map.stones.map((s) => ({ id: state.nextId++, ...s }));
+  state.treasures = map.treasures.map((t) => ({ id: state.nextId++, ...t, gives: { ...t.gives }, opening: 0 }));
   updateSight(state);
   return state;
 }
@@ -112,6 +121,9 @@ const ORDERS = {
   },
   ability: { check: abilityRefusal, run: useAbility },
   recoverHero: { check: recoverRefusal, run: recoverHero },
+  advance: { check: advanceRefusal, run: advance },
+  sendCard: { check: cardRefusal, run: sendCard },
+  trade: { check: tradeRefusal, run: trade },
 
   relocate: {
     needs: 'building',
@@ -129,6 +141,9 @@ const ORDERS = {
     check: (state, empire, building, c) => trainRefusal(state, empire, building, c.unit),
     run: (state, empire, building, c) => train(state, empire, building, c.unit),
   },
+  study: { needs: 'building', check: studyRefusal, run: study },
+  cancelStudy: { needs: 'building', check: (state, empire, building) => (building.study ? null : 'Nothing is being studied'), run: cancelStudy },
+  postGives: { needs: 'building', check: postRefusal, run: postGives },
   cancelTrain: { needs: 'building', check: (state, empire, building) => (building.queue.length ? null : 'Nothing is being trained'), run: cancelTrain },
   rally: {
     needs: 'building',

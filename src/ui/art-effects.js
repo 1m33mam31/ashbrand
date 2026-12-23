@@ -87,6 +87,22 @@ export function drawShot(ctx, shot, tick, house, from0, scale) {
     }
     return;
   }
+  if (shot.type === 'spark') { // a live coal thrown from a staff, shedding light as it goes
+    const [low, mid, hot] = FLAMES[house === 3 ? 3 : 1];
+    for (let i = 6; i > 0; i--) {
+      const k = t - i * 0.05;
+      if (k < 0) continue;
+      const [sx, sy] = at(k), a = tick * 0.9 + i * 1.7;
+      ctx.globalAlpha = 0.75 - i * 0.1;
+      blob(ctx, sx + Math.cos(a) * i * 0.7, sy + Math.sin(a) * i * 0.6, 5.4 - i * 0.65, 5 - i * 0.6, i % 2 ? low : mid);
+    }
+    ctx.globalAlpha = 1;
+    glow(ctx, x, y, 19, house === 3 ? '176,110,255' : '255,200,90', 0.75);
+    blob(ctx, x, y, 6.4, 6, INK);
+    blob(ctx, x, y, 5, 4.7, mid);
+    blob(ctx, x, y, 2.7, 2.5, hot);
+    return;
+  }
   // its shadow on the ground keeps the height readable
   ctx.globalAlpha = 0.3;
   blob(ctx, ax + (bx - ax) * t, ay + (by - ay) * t, shot.type === 'arrow' ? 5 : 10, shot.type === 'arrow' ? 1.6 : 4, INK, turn);
@@ -127,6 +143,11 @@ export function drawImpact(ctx, hit, t, scale) {
     hoop(ctx, x, y, 90 * ease(t), '#ffd9a0', 5 * (1 - t), 1 - t);
     for (let i = 0; i < 9; i++) { const a = i * 0.7 + hit.id; ctx.globalAlpha = 0.85 * (1 - t); put(ctx, puff(i % 3, i % 2 ? 'dust' : 'dark', scale), x + Math.cos(a) * 62 * ease(t), y + Math.sin(a) * 30 * ease(t) - t * 26, 0.8 + t * 1.6); }
     spray(ctx, x, y, t, 18, 96, ['#4a4038', '#8d7a64', '#ff9a48'], hit.id, 5, 40);
+  } else if (hit.type === 'spark') {
+    const kind = hit.house === 3 ? 3 : 1;
+    if (t < 0.3) { ctx.globalAlpha = 1 - t * 3.2; put(ctx, flame(kind, Math.floor(t * 24) % 8, scale), x, y + 2, 0.9 + t * 1.6); }
+    hoop(ctx, x, y, 50 * ease(Math.min(1, t * 1.6)), FLAMES[kind][1], 4 * (1 - t), (1 - t) * 0.9);
+    spray(ctx, x, y - 10, t, 9, 42, FLAMES[kind], hit.id, 3, 22);
   } else if (hit.type === 'swarm') spray(ctx, x, y - 14, t, 12, 34, ['#d9e06a', INK], hit.id, 2.4, -10);
   else spray(ctx, x, y - 12, t, hit.type === 'bolt' ? 10 : 4, hit.type === 'bolt' ? 34 : 15, ['#fff3d0', '#b98f62'], hit.id, 2.2);
 }
@@ -150,8 +171,28 @@ export function drawFire(ctx, f, tick, house, now, scale) {
 }
 
 // A steady ray from a tower to whoever it holds. `heat` 0..1 is how long it has held them.
-export function drawBeam(ctx, type, a, b, heat, now, still) {
+const MEND = [['#e88a3a', '255,190,110', '#ffe6bd'], ['#e2a640', '255,214,120', '#fff6d6'], ['#8fae36', '196,220,90', '#f6ffc4'], ['#8f55d8', '176,110,255', '#f3e4ff']];
+export function drawBeam(ctx, type, a, b, heat, now, still, house = 0) {
   const [x0, y0] = a, [x1, y1] = b;
+  if (type === 'mend') { // a thread of light in a high arc, and small crosses travelling along it
+    const [deep, rgb, hot] = MEND[house], far = Math.hypot(x1 - x0, y1 - y0), high = 12 + far * 0.2;
+    const at = (t) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * high];
+    const line = Array.from({ length: 13 }, (_, i) => at(i / 12));
+    for (const [w, c, alpha] of [[6.5, deep, 0.3], [2.6, deep, 0.85], [1.1, hot, 1]]) { ctx.globalAlpha = alpha; limb(ctx, line, w, c); }
+    ctx.globalAlpha = 1;
+    glow(ctx, x1, y1, 22, rgb, 0.55);
+    for (let i = 0; i < 3; i++) {
+      const t = ((still ? 0.2 : now / 900) + i / 3) % 1, [x, y] = at(t), k = 2 + Math.sin(t * Math.PI) * 1.6;
+      for (const [w, c] of [[k + 1.6, INK], [k * 0.8, hot]]) { limb(ctx, [[x - k, y], [x + k, y]], w, c); limb(ctx, [[x, y - k], [x, y + k]], w, c); }
+    }
+    for (let i = 0; i < 4; i++) { // and rising off the one it mends
+      const t = ((still ? 0.4 : now / 1100) + i / 4) % 1;
+      ctx.globalAlpha = 1 - t;
+      blob(ctx, x1 + Math.sin(i * 2.4 + t * 4) * 11, y1 + 12 - t * 40, 1.9, 1.9, hot);
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
   const nx = -(y1 - y0), ny = x1 - x0, len = Math.hypot(nx, ny) || 1;
   const strand = (amp, phase, w, c, alpha) => {
     const pts = [];

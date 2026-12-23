@@ -27,11 +27,20 @@ const locks = (g, from, ends, w, colours) => {
   });
 };
 
-// A soft open face with two bright eyes, for those who wear no helm.
-const fair = (g, x, y, skin, iris) => {
-  edged(g, [[x - 3.8, y - 4], [x + 5, y - 4], [x + 5, y + 1.4], [x + 3, y + 4.6], [x + 1.4, y + 5.4], [x - 1.6, y + 3.8], [x - 3.8, y + 1]], skin, 0.9);
-  for (const ex of [-0.6, 3.4]) { blob(g, x + ex, y, 0.95, 1.6, iris); limb(g, [[x + ex - 1.2, y - 1.2], [x + ex + 1.2, y - 1.4]], 1, INK); }
+// A plain open face, for those who wear no helm.
+const bare = (g, x, y, [skin, shade], iris) => {
+  edged(g, [[x - 4, y - 4.4], [x + 5, y - 4.4], [x + 5, y + 2], [x + 3.2, y + 5], [x + 0.8, y + 6], [x - 1.8, y + 5], [x - 4, y + 2]], skin, 1);
+  fill(g, [[x + 3, y - 4], [x + 4.8, y - 4], [x + 4.8, y + 2], [x + 3, y + 4.6], [x + 1, y + 5.6], [x + 2.6, y + 2]], shade);
+  for (const ex of [-1.4, 2.6]) { limb(g, [[x + ex - 1, y - 0.6], [x + ex + 1, y - 0.7]], 1.3, INK); blob(g, x + ex, y + 0.2, 0.7, 0.7, iris); }
+  limb(g, [[x - 0.4, y + 3.4], [x + 1.8, y + 3.4]], 0.8, '#8d4a3e');
 };
+// Hair parted in the middle and drawn back to both temples.
+const parting = (g, hx, hy, [base, light, deep]) => {
+  edged(g, [[hx + 0.8, hy - 8.8], [hx - 4.6, hy - 6.6], [hx - 6.2, hy - 1], [hx - 5.4, hy + 4.4], [hx - 3.4, hy + 2], [hx - 2.8, hy - 2.4], [hx + 0.9, hy - 4.8]], base, 0.9);
+  edged(g, [[hx + 0.8, hy - 8.8], [hx + 5, hy - 6.4], [hx + 6.4, hy - 1], [hx + 5.8, hy + 4], [hx + 4.8, hy + 1], [hx + 4.4, hy - 2.6], [hx + 0.9, hy - 4.8]], deep, 0.9);
+  limb(g, [[hx - 4.6, hy - 2.6], [hx - 2.6, hy - 5.8]], 1.2, light);
+};
+const FAIR = ['#e8bd9b', '#c08c6c'], ELF = ['#dfc0ae', '#ab8680'];
 
 const HEROES = [
   function brannoch(g, back, anim, t, c) {
@@ -140,12 +149,12 @@ const HEROES = [
     if (!back) { slung(); wings(); }
     p.leg(2, '#7f8d9c', '#8f9cab');
     p.leg(0, '#aab8c4', '#c2ced8');
-    // white mantle over silver, blue where the light leaves it
+    // pale-blue mantle over plain steel
     const mantle = [[nx - 6, ny + 1], [nx + 6, ny + 1], [7.4, p.hip[1]], [9 - flow * 0.4, hem - 2], [3 - flow * 0.6, hem], [-3 - flow, hem - 1], [-9 - flow * 1.3, hem + 1], [-14 - flow * 1.8, hem - 3], [-8, p.hip[1] - 1]];
-    p.arm(1, back ? hand : lamp, '#b9c9de', back ? STEEL : SKINS[1], 1.35);
-    edged(g, mantle, '#f4f2f4', 1.4);
-    fill(g, [[nx + 1.6, ny + 2], [nx + 5.4, ny + 2], [6.8, p.hip[1]], [8 - flow * 0.4, hem - 2.6], [3 - flow * 0.6, hem - 0.8], [1, p.hip[1] + 2]], '#a9c0de');
-    for (const [x, tone] of [[-9, '#8fb0d8'], [-4.6, '#b8cce6'], [0, '#8fb0d8']]) limb(g, [[x * 0.5, p.hip[1] + 1], [x - flow, hem - 2]], 1.3, tone);
+    p.arm(1, back ? hand : lamp, '#8f9cab', back ? STEEL : FAIR[0], 1.35);
+    edged(g, mantle, '#a9c4db', 1.4);
+    fill(g, [[nx + 1.6, ny + 2], [nx + 5.4, ny + 2], [6.8, p.hip[1]], [8 - flow * 0.4, hem - 2.6], [3 - flow * 0.6, hem - 0.8], [1, p.hip[1] + 2]], '#7898b6');
+    for (const [x, tone] of [[-9, '#d3e3f0'], [-3, '#5d7d9c']]) limb(g, [[x * 0.5, p.hip[1] + 1], [x - flow, hem - 2]], 1.3, tone);
     if (!back) {
       edged(g, [[nx - 1.4, ny + 2.4], [nx + 5.2, ny + 2.4], [5.6, p.hip[1] - 2], [0.4, p.hip[1] - 2]], '#cfdae4', 1);
       fill(g, [[nx + 2.6, ny + 2.8], [nx + 5, ny + 2.8], [5.4, p.hip[1] - 2.4], [3, p.hip[1] - 2.4]], '#8496ab');
@@ -161,23 +170,22 @@ const HEROES = [
     }
     if (back) { wings(); slung(); }
     const lit = calm ? [lamp[0] + side * 0.6, lamp[1] - 2] : [-7, p.hip[1] + 9];
-    if (!calm || back) { if (calm) p.arm(-1, lamp, '#f4f2f4', SKINS[1], 1.35); else limb(g, [[-4.8, p.hip[1] - 1], [lit[0], lit[1] - 8]], 1.4, INK); }
+    if (!calm || back) { if (calm) p.arm(-1, lamp, '#c2ced8', FAIR[0], 1.35); else limb(g, [[-4.8, p.hip[1] - 1], [lit[0], lit[1] - 8]], 1.4, INK); }
     edged(g, [[-3.4, 0], [-3.2, -7], [0, -10.4], [3.2, -7], [3.4, 0]].map(([x, y]) => [lit[0] + x, lit[1] + y]), '#ffc04f', 1.4);
     fill(g, [[-1.3, -1.4], [-1.2, -6], [1.2, -6], [1.3, -1.4]].map(([x, y]) => [lit[0] + x, lit[1] + y]), '#fffbe0');
-    if (calm) blob(g, lamp[0], lamp[1], 2, 1.6, SKINS[1]);
+    if (calm) blob(g, lamp[0], lamp[1], 2, 1.6, FAIR[0]);
 
-    const [hx, hy] = [nx + (back ? 0 : 1.2) + (down ? 2 : 0), ny - 5.4 + (down ? 2 : 0)], honey = ['#c08d58', '#d8ab72', '#9a6842'];
+    const [hx, hy] = [nx + (back ? 0 : 1.2) + (down ? 2 : 0), ny - 5.4 + (down ? 2 : 0)], honey = ['#b98549', '#d9ae72', '#8d5d33'];
     for (const [w, tone] of [[2.8, INK], [1.4, '#ffdc7c']]) for (const [from, to] of [[-2.9, -1.5], [-1.2, 0.1]]) { g.strokeStyle = tone; g.lineWidth = w; g.beginPath(); g.ellipse(hx, hy - 4, 10.4, 9.6, -0.1, from, to); g.stroke(); } // the cracked halo
     edged(g, [[hx - 6.6, hy + 5], [hx - 7, hy - 3], [hx - 3.4, hy - 8.4], [hx + 1, hy - 9.4], [hx + 5.4, hy - 7], [hx + 6.6, hy - 1], [hx + 5.6, hy + 5]], honey[0], 1.3);
     if (!back) {
-      fair(g, hx + 0.6, hy + 0.6, '#ffe6d4', '#3f7fc4');
-      for (const [x, y] of [[-3.4, 2], [-0.6, -1.6], [2.2, -1.8], [5.8, 1.6]]) brush(g, [[hx + 0.8, hy - 8], [hx + x * 0.8, hy - 4], [hx + x, hy + y]], 3, honey[x > 5 ? 2 : 0], 0.4);
-      limb(g, [[hx - 5, hy - 3], [hx - 2.4, hy - 6.4]], 1.3, '#f7dcae');
+      bare(g, hx + 0.4, hy + 0.6, FAIR, '#5f86a8');
+      parting(g, hx, hy, honey);
     }
     const from = back ? [hx, hy + 1] : [hx - 5, hy + 3], to = back ? [nx - 1 - flow * 0.4, ny + 21] : [nx - 7.6 - flow * 0.5, ny + 19];
     for (let i = 0; i < 6; i++) { const k = i / 5, x = lerp(from[0], to[0], k) + (i % 2 ? 0.8 : -0.8), y = lerp(from[1], to[1], k), r = 3.2 - k * 1.1; blob(g, x, y, r + 1.1, r + 0.9, INK); blob(g, x, y, r, r - 0.2, honey[i % 2]); }
     if (p.struck) arc(g, nx + 2, ny + 6, 44, -0.9, 1.95, 13, '#ffedc0');
-    if (!calm) { held(g, ...hand, angle, hammer); p.arm(-1, hand, '#f4f2f4', STEEL, 1.25); }
+    if (!calm) { held(g, ...hand, angle, hammer); p.arm(-1, hand, '#c2ced8', STEEL, 1.25); }
     p.shoulder(-1, '#d5dfe8', 4.6);
   },
 
@@ -187,51 +195,54 @@ const HEROES = [
     const [nx, ny] = p.neck, strike = anim === 'strike', down = anim === 'down';
     const near = strike ? [nx + lerp(14, -9, p.r), ny + lerp(6, -8, p.r)] : down ? [nx - 9, ny + 16] : [nx - 12, ny + 11 - (anim === 'walk' ? p.w * 2 : 0)];
     const off = strike ? [nx + lerp(4, 13, p.r), ny + lerp(15, 3, p.r)] : down ? [nx + 9, ny + 16] : [nx + 12, ny + 10 + (anim === 'walk' ? p.w * 2 : 0)];
-    const hook = (s) => (h) => { // bright marsh-light along the inner edge
-      shaft(h, 6, -3, '#5b2a2c', 2.6);
+    const hook = (s) => (h) => { // steel, bright along the inner edge
+      shaft(h, 6, -3, '#4a3a30', 2.6);
       const at = (pts) => pts.map(([a, b]) => [a * s, b]);
-      edged(h, at([[-1.8, -2], [2, -2], [2.6, -15], [5.6, -22], [11, -25.6], [17, -23], [18.6, -18], [20.6, -25], [14, -31.4], [6, -30], [-0.4, -23], [-2.4, -13]]), '#a5cfd6', 1.3);
-      fill(h, at([[0.2, -3], [1.8, -3], [2.6, -15], [5.6, -22], [11, -25.6], [17, -23], [18.4, -19], [19, -25], [12, -28], [5, -26], [0.8, -17]]), '#3fdcc6');
-      limb(h, at([[2, -5], [2.6, -15], [5.6, -21.6], [11, -25], [16.6, -22.8]]), 1.1, '#eafffa');
+      edged(h, at([[-1.8, -2], [2, -2], [2.6, -15], [5.6, -22], [11, -25.6], [17, -23], [18.6, -18], [20.6, -25], [14, -31.4], [6, -30], [-0.4, -23], [-2.4, -13]]), '#8d989e', 1.3);
+      fill(h, at([[0.2, -3], [1.8, -3], [2.6, -15], [5.6, -22], [11, -25.6], [17, -23], [18.4, -19], [19, -25], [12, -28], [5, -26], [0.8, -17]]), '#dfe5e4');
+      limb(h, at([[2, -5], [2.6, -15], [5.6, -21.6], [11, -25], [16.6, -22.8]]), 1.1, '#ffffff');
     };
     const flow = anim === 'walk' ? 6 + p.w * 2 : down ? -2 : 3 + p.w;
     const cloak = [[nx - 7, ny + 2], [nx + 6, ny + 2], [9, -14], [8 - flow * 0.3, -4], [2 - flow * 0.6, -6], [-3 - flow, -1], [-7 - flow, -5], [-12 - flow * 1.3, 0 + p.w], [-16 - flow * 1.7, -6], [-11 - flow * 0.6, -19]];
-    const cape = () => { edged(g, cloak, c, 1.4); fill(g, [[nx + 1, ny + 3], [nx + 5.4, ny + 3], [8.4, -14], [7 - flow * 0.3, -5], [2 - flow * 0.6, -7]], back ? dark(c, 0.4) : '#1c5862'); for (const x of [-5, -1]) limb(g, [[nx + x, ny + 8], [x * 1.6 - 4 - flow * 0.8, -6]], 1.3, dark(c, 0.5)); };
-    const silver = ['#e4e7f3', '#b9bedb', '#f8f9ff'], blown = anim === 'walk' ? 4 + p.w * 2 : p.w * 1.6;
+    const cape = () => { edged(g, cloak, c, 1.4); fill(g, [[nx + 1, ny + 3], [nx + 5.4, ny + 3], [8.4, -14], [7 - flow * 0.3, -5], [2 - flow * 0.6, -7]], dark(c, 0.4)); for (const x of [-5, -1]) limb(g, [[nx + x, ny + 8], [x * 1.6 - 4 - flow * 0.8, -6]], 1.3, dark(c, 0.5)); };
+    const silver = ['#c3c7d1', '#e9ebef', '#8f94a5'], blown = anim === 'walk' ? 3 + p.w * 1.5 : p.w;
     const [hx, hy] = [nx + (back ? 0.2 : 1) + (down ? 1.4 : 0), ny - 5 + (down ? 2 : 0)];
-    const mane = () => locks(g, [hx - 2, hy - 2], [[-17 - blown, -5], [-25 - blown * 1.4, 0 + p.w], [-27 - blown * 1.2, 8 - p.w], [-21 - blown, 14 + p.w], [-14 - blown * 0.6, 19], [-7, 20]].map(([x, y]) => [hx + x + (down ? 6 : 0), hy + y]), 5.4, silver);
-    const second = () => { held(g, ...off, strike ? lerp(2.2, 0.4, p.r) : down ? 1.5 : 0.66, hook(1)); p.arm(1, off, '#1f4a55', '#efd9d6', 1.06); };
+    const mane = () => { // straight, to the small of the back
+      edged(g, [[hx - 6.6, hy - 1], [hx - 3.4, hy - 8], [hx + 0.6, hy - 9.2], [hx + 4.8, hy - 7], [hx + 6.4, hy - 1], [hx + 5.8 - blown * 0.4, hy + 13], [hx + 1 - blown * 0.7, hy + 19], [hx - 4 - blown, hy + 20], [hx - 9 - blown, hy + 17], [hx - 7.4 - blown * 0.4, hy + 6]], silver[2], 1.3);
+      for (const [x, tone] of [[-6.4, silver[0]], [-3, silver[1]], [0.4, silver[0]]]) limb(g, [[hx + x * 0.6, hy - 6], [hx + x - blown * 0.3, hy + 5], [hx + x - 0.6 - blown * 0.8, hy + 16]], 1.8, tone);
+    };
+    const second = () => { held(g, ...off, strike ? lerp(2.2, 0.4, p.r) : down ? 1.5 : 0.66, hook(1)); p.arm(1, off, '#3a2b24', ELF[1], 1.06); };
     if (!back) { mane(); cape(); second(); }
-    p.leg(2, '#1c3f4a', '#2a2430');
-    p.leg(0, '#2a5a66', '#43303a');
+    p.leg(2, '#2f2420', '#2a2430');
+    p.leg(0, '#5a4438', '#43303a');
     if (back) second();
-    p.coat(dark(c, 0.2), -9, GOLD);
+    p.coat('#4b382e', -9);
     if (back) { cape(); mane(); }
     else {
-      edged(g, [[nx - 4.8, ny + 3], [nx + 5, ny + 3], [4.8, p.hip[1] - 3], [-4.2, p.hip[1] - 3]], '#2f7580', 1);
-      fill(g, [[nx + 1.8, ny + 3.4], [nx + 4.6, ny + 3.4], [4.4, p.hip[1] - 3.4], [2, p.hip[1] - 3.4]], '#17343f');
-      for (let i = 0; i < 3; i++) for (const x of [-2.6, 0.2]) limb(g, [[nx + x - 0.8, ny + 6 + i * 3], [nx + x + 0.8, ny + 6 + i * 3]], 1, '#8fd6d2');
+      edged(g, [[nx - 4.8, ny + 3], [nx + 5, ny + 3], [4.8, p.hip[1] - 3], [-4.2, p.hip[1] - 3]], '#6d5243', 1);
+      fill(g, [[nx + 1.8, ny + 3.4], [nx + 4.6, ny + 3.4], [4.4, p.hip[1] - 3.4], [2, p.hip[1] - 3.4]], '#3a2b24');
+      for (let i = 0; i < 3; i++) limb(g, [[nx - 2, ny + 7 + i * 3], [nx + 2, ny + 7 + i * 3]], 1.1, '#cfc6b4');
     }
     edged(g, [[nx - 5.4, ny - 2], [nx + 0.4, ny + 3.6], [nx + 5.8, ny - 2], [nx + 5.6, ny + 3.4], [nx + 0.4, ny + 6], [nx - 5.4, ny + 3.4]], dark(c, 0.3), 1.1); // high collar
     for (const s of back ? [-1, 1] : [1, -1]) { // ears, long and slender
       const at = (pts) => pts.map(([x, y]) => [hx + s * x, hy + y]);
-      edged(g, at([[4, 2], [5, -2], [11, -4.6], [18, -9], [13, -0.6], [7, 3.4]]), s < 0 ? '#ffece6' : '#d9b9c4', 1.2);
+      edged(g, at([[4, 3.4], [5, -0.6], [10, -3], [16, -6.4], [12, 1], [7, 4.6]]), s < 0 ? ELF[0] : ELF[1], 1.2);
     }
     edged(g, [[hx - 6.2, hy + 5], [hx - 6.8, hy - 3], [hx - 3.4, hy - 8.4], [hx + 1, hy - 9.4], [hx + 5.4, hy - 7], [hx + 6.6, hy - 1], [hx + 5.4, hy + 5]], back ? silver[0] : silver[1], 1.3);
     if (!back) {
-      fair(g, hx + 0.4, hy + 0.8, '#f9e6e4', '#1f9c94');
-      limb(g, [[hx - 1.6, hy + 3.2], [hx + 0.6, hy + 3.4]], 0.9, '#d0252c'); limb(g, [[hx + 3.2, hy + 3.4], [hx + 5, hy + 3]], 0.9, '#d0252c');
-      for (const [x, y] of [[-3.6, 2.4], [-1, -0.8], [1.6, 0.4], [3.6, -1], [5.8, 2]]) brush(g, [[hx + 0.6, hy - 8.4], [hx + x * 0.8, hy - 4], [hx + x, hy + y]], 3, silver[x > 3 ? 1 : 0], 0.4);
-      locks(g, [hx - 4.8, hy + 1], [[hx - 6.4, hy + 15]], 2.8, silver);
-    } else { mane(); limb(g, [[hx - 4, hy - 4], [hx - 0.6, hy - 6.6]], 1.6, '#fff'); }
+      bare(g, hx + 0.4, hy + 0.6, ELF, '#5f9488');
+      limb(g, [[hx - 2.4, hy + 2.6], [hx + 4.2, hy + 2.6]], 1.1, '#a3262a');
+      parting(g, hx, hy, silver);
+      locks(g, [hx - 5, hy + 2], [[hx - 6.4, hy + 17]], 3.4, silver);
+    } else mane();
     // the wolf's skull on her shoulder, in its own fur
     const [sx, sy] = [nx + (back ? -7.4 : 7.6), ny + 3.4];
     tufts(g, sx - 4.6, sx + 4.8, sy + 0.6, 5, 7.4, ['#f4f0f4', '#cfc9d8', '#e2dde8']);
     edged(g, [[-4, -3.4], [0, -5.4], [4.2, -3.2], [3.6, 0.6], [2, 5], [-1, 5], [-3.4, 0.6]].map(([x, y]) => [sx + x, sy + y]), '#f3ead9', 1.2);
     for (const x of [-1.8, 1.9]) blob(g, sx + x, sy - 1, 1.1, 1, INK);
-    if (p.struck) { arc(g, nx + 2, ny + 5, 42, -0.8, 1.9, 9, '#c9fff4'); arc(g, nx - 1, ny + 12, 36, 0.4, 2.5, 7, '#c9fff4'); }
+    if (p.struck) { arc(g, nx + 2, ny + 5, 42, -0.8, 1.9, 9, '#f0efe8'); arc(g, nx - 1, ny + 12, 36, 0.4, 2.5, 7, '#f0efe8'); }
     held(g, ...near, strike ? lerp(1.9, -1, p.r) : down ? -1.5 : -0.62, hook(strike ? 1 : -1));
-    p.arm(-1, near, '#2a5a66', '#f9e6e4', 1.1);
+    p.arm(-1, near, '#6d5243', '#7d5a44', 1.1);
   },
 
   function lucen(g, back, anim, t, c) {
@@ -307,5 +318,4 @@ export function hero(g, house, view, anim, t) {
 export function heroGlow(g, house, view, anim) {
   const calm = anim === 'idle' || anim === 'walk', side = view === 'back' ? -1 : 1;
   if (house === 1) glow(g, calm ? side * 22 : -10, calm ? -51 : -15, calm ? 24 : 17, '255,190,90', 0.6);
-  if (house === 2 && calm) for (const s of [-1, 1]) glow(g, s * 36, -46, 20, '70,240,215', 0.4);
 }

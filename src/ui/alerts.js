@@ -1,6 +1,6 @@
-import { TICKS } from '../sim/data.js';
+import { CARDS, GIFTS, TICKS, UPGRADES } from '../sim/data.js';
 import { ME, centreOf, centreOn, houseOf, mine, raceOf, rebuild } from './input.js';
-import { spoken } from './names.js';
+import { effectOf, spoken } from './names.js';
 
 const SHOWN = 3;
 const LASTS = 8000, OFFER_LASTS = 20000; // an offer to rebuild waits longer
@@ -24,7 +24,7 @@ export function warNews(root, game) {
     li.remove();
     entries = entries.filter((e) => e.li !== li);
   }
-  function raise({ text, at, offer, tone = 'alarm' }) {
+  function raise({ text, at, offer, label = 'Rebuild it', tone = 'alarm' }) {
     const li = document.createElement('li');
     li.className = tone;
     li.append(Object.assign(document.createElement('span'), { textContent: text }));
@@ -33,7 +33,7 @@ export function warNews(root, game) {
       b.addEventListener('click', run);
       li.append(b);
     };
-    if (offer) button('Rebuild it', () => { offer(); drop(li); });
+    if (offer) button(label, () => { offer(); drop(li); });
     if (at) {
       last = { x: at.x, y: at.y };
       pings.push({ ...last, at: game.ui.now });
@@ -79,6 +79,17 @@ export function warNews(root, game) {
       const name = spoken(heap.type, raceOf(game));
       raise({ text: `You lost your ${name}`, at: centreOf({ ...heap, kind: 'rubble' }), offer: () => rebuild(game, heap) });
     },
+    age(e) {
+      const house = houseOf(game, e.empire);
+      raise({ text: `${e.empire === ME ? 'You have' : `The ${house.name} has`} reached the ${house.ages[e.age]} age`, tone: e.empire === ME ? 'good' : 'news' });
+    },
+    cardReady: (e) => e.empire === ME && raise({ text: 'You can send a card', tone: 'good', offer: () => { game.ui.cardsOpen = true; }, label: 'Cards <kbd>D</kbd>' }),
+    arrived(e) {
+      const card = [...CARDS[raceOf(game)], ...GIFTS[raceOf(game)].flat()].find((c) => c?.name === e.name);
+      if (e.empire === ME && card) raise({ text: `${card.name}: ${effectOf(card, raceOf(game))}`, tone: 'good' });
+    },
+    studied: (e) => e.empire === ME && raise({ text: `${UPGRADES[e.upgrade].name}: ${effectOf(UPGRADES[e.upgrade])}`, tone: 'good' }),
+    treasure: (e) => e.empire === ME && raise({ text: `Treasure opened: ${effectOf(e)}`, tone: 'good' }),
     eliminated: (e) => e.empire !== ME && raise({ text: `${who(e.empire)} is no more${e.by === ME ? ', and by your hand' : ''}`, tone: 'good' }),
   };
 

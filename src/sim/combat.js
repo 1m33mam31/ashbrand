@@ -1,4 +1,4 @@
-import { BUILDINGS, HOUSES, RECOVER_COST, RUBBLE_TICKS, TICKS, UNITS } from './data.js';
+import { BUILDINGS, HOUSES, RECOVER_COST, RUBBLE_TICKS, TICKS, UNITS, boostOf } from './data.js';
 import { apart, findPath, isClosed, isLarge, landOf, passOf, searched, sendTo, sizeOf, tileOf, tilesAt } from './path.js';
 import { addUnit, maxHp, pay, putAside, removeBuilding, shortOf, takeUp } from './economy.js';
 
@@ -17,7 +17,7 @@ const SAFE_AT_KEEP = 7; // villagers this near their keep fight instead of runni
 const DOWN_TICKS = 5 * TICKS; // a fallen hero cannot be helped up sooner
 const HELP = { reach: 1.6, danger: 6 }; // tiles: how near a friend must be, and how near no enemy soldier
 const ALARM = { ticks: 10 * TICKS, range: 15 };
-const SHOT_SPEED = { arrow: 14, bolt: 24, ball: 12, swarm: 9 }; // tiles per second
+const SHOT_SPEED = { arrow: 14, bolt: 24, ball: 12, swarm: 9, spark: 11 }; // tiles per second
 const CONVERTS = 3;
 const BLOOD_HEAL = 80;
 const BURN_EVERY = 10;
@@ -57,12 +57,19 @@ function isTooClose(now, u) {
   }).length > 0;
 }
 
+// Whether a healer has got ahead of the soldiers it marches with; then it lets them pass.
+function leads(now, u) {
+  const friends = unitsNear(now, u, 6, (e) => e.empire === u.empire && e.type !== 'healer' && e.order?.type === 'attackMove');
+  return friends.length > 0 && !friends.some((e) => (e.x - u.x) * u.facing.x + (e.y - u.y) * u.facing.y > 1.5);
+}
+
 export function speedOf(state, now, u) {
   const { rooted, hunt, slowed } = u.buffs;
   if (isOn(state, rooted)) return 0;
   const { speed } = UNITS[u.type];
   const isMarching = u.order?.type === 'attackMove' && !u.foe && u.pace;
-  return (isMarching ? Math.min(speed, u.pace) : speed) * (isTooClose(now, u) ? 0.6 : 1) * (isOn(state, hunt) ? 1.5 : 1) * (isOn(state, slowed) ? 1 - BUILDINGS.bell.slow : 1);
+  const swift = 1 + boostOf(state.empires[u.empire], 'speed');
+  return (isMarching ? Math.min(speed, u.pace) : speed) * swift * (isMarching && u.type === 'healer' && leads(now, u) ? 0.6 : 1) * (isTooClose(now, u) ? 0.6 : 1) * (isOn(state, hunt) ? 1.5 : 1) * (isOn(state, slowed) ? 1 - BUILDINGS.bell.slow : 1);
 }
 
 // ---- what is where, made anew each tick ----
@@ -187,7 +194,7 @@ function rankOf(now, u, e) {
   let rank = gapTo(u, e);
   if (reachOf(u) <= HAND) rank += hands > 6 ? 6 : hands * 0.4;
   if (e.kind === 'building') return rank + (BUILDINGS[e.type].range ? 0 : 4);
-  return rank - (strong.includes(counts) ? 2 : 0) + (e.type === 'villager' ? 2 : 0);
+  return rank - (strong.includes(counts) ? 2 : 0) + (e.type === 'villager' ? 2 : e.type === 'healer' ? -2 : 0);
 }
 
 function pickFoe(state, now, u, { isRaider, onlyInReach }) {
@@ -305,6 +312,10 @@ function act(state, now, u) {
     if (u.foe) leaveFoe(u);
     return;
   }
+  if (u.type === 'healer') {
+    tend(state, now, u);
+    return;
+  }
   const isRaider = type === 'attackMove';
   let foe = entities.get(u.foe);
   if (u.wall && (foe?.id !== u.wall || (tick + u.id) % 40 === 0)) {
@@ -351,6 +362,54 @@ function act(state, now, u) {
   engage(state, now, u, foe);
 }
 
+// ---- healers ----
+
+const isHurt = (state, e) => e.hp < maxHp(state, e);
+
+// The most hurt friend, those in range first; several healers share out the hurt.
+function pickPatient(state, now, u) {
+  const isHolding = u.order?.type === 'hold';
+  const tended = new Map();
+  for (const e of unitsNear(now, u, NOTICE * 2, (h) => h !== u && h.empire === u.empire && h.tends)) tended.set(e.tends, (tended.get(e.tends) ?? 0) + 1);
+  const rank = (e) => e.hp / maxHp(state, e) + (gapTo(u, e) <= reachOf(u) ? 0 : 1) + (tended.get(e.id) ?? 0) * 0.2;
+  return unitsNear(now, u, isHolding ? reachOf(u) : NOTICE, (e) => e !== u && e.empire === u.empire && e.type !== 'ram' && isHurt(state, e)
+    && (isHolding || gapTo(u.post ?? u, e) <= LEASH))
+    .map((e) => ({ e, rank: rank(e) })).sort((a, b) => a.rank - b.rank || a.e.id - b.e.id)
+    .find(({ e }) => canReach(state, now, u, e))?.e ?? null;
+}
+
+// Healers never strike. They stand still to mend, keep close to friends who fight, and otherwise go where they were sent.
+function tend(state, now, u) {
+  if (u.order?.type === 'attack') u.order = { type: 'attackMove', ...(u.path.at(-1) ?? tileOf(u)) };
+  const isMarching = u.order?.type === 'attackMove';
+  const canStay = (e) => e?.empire === u.empire && e.hp > 0 && !e.down && gapTo(u, e) <= NOTICE;
+  let friend = state.entities.get(u.tends);
+  if (!canStay(friend) || !isHurt(state, friend)) friend = null;
+  if ((state.tick + u.id) % LOOK_EVERY === 0) friend = pickPatient(state, now, u);
+  u.tends = friend?.id ?? null;
+  if (!friend && isMarching) {
+    friend = state.entities.get(u.follows);
+    if (!canStay(friend) || !friend.foe) friend = null;
+    if ((state.tick + u.id) % LOOK_EVERY === 0) friend = nearest(unitsNear(now, u, NOTICE, (e) => e.empire === u.empire && e.foe), u);
+    u.follows = friend?.id ?? null;
+  }
+  if (!friend) {
+    carryOn(state, now, u);
+    return;
+  }
+  if (!isMarching) u.post ??= tileOf(u);
+  engage(state, now, u, friend);
+}
+
+function mendFriend(state, u, e) {
+  if (!isHurt(state, e)) return;
+  if (state.tick - u.hitAt >= UNITS.healer.reload) u.hitAt = state.tick;
+  u.facing = direction(u, e);
+  e.hp = Math.min(maxHp(state, e), e.hp + (UNITS.healer.mends * (1 + boostOf(state.empires[u.empire], 'mend'))) / TICKS);
+  state.beams.push({ type: 'mend', from: u.id, to: e.id, empire: u.empire });
+}
+
+// For healers `foe` is the friend they look after.
 function engage(state, now, u, foe) {
   const { size } = state.map;
   const here = tileOf(u);
@@ -359,7 +418,8 @@ function engage(state, now, u, foe) {
   const isTaken = now.crowd[i] - (endOf(state, u) === i ? 1 : 0) > 0;
   if (isInReach) {
     u.astray = true;
-    if (state.tick >= (u.readyAt ?? 0)) strike(state, now, u, foe);
+    if (u.type === 'healer') mendFriend(state, u, foe);
+    else if (state.tick >= (u.readyAt ?? 0)) strike(state, now, u, foe);
     // Stops on the middle of this tile, unless that is just out of reach or someone else's.
     if (gapTo(here, foe) <= reachOf(u)) {
       if (!isTaken) {
@@ -453,7 +513,11 @@ function stillInDanger(state, now, u) {
 
 function answerBlow(state, now, u, by) {
   const attacker = state.entities.get(by.id);
-  if (!attacker || attacker.empire === u.empire || u.down) return;
+  if (!attacker || attacker.empire === u.empire || u.down || u.type === 'healer') return;
+  if (u.type === 'hero' && u.order?.type === 'gather') {
+    u.order = u.job = null;
+    setPath(state, now, u, []);
+  }
   if (u.type !== 'villager') {
     // Someone struck from further away than soldiers look by themselves.
     if (!u.order && !u.foe && isFoe(state, u, attacker) && gapTo(u.post ?? u, attacker) <= LEASH && canReach(state, now, u, attacker)) u.foe = attacker.id;
@@ -486,7 +550,7 @@ function strike(state, now, u, foe) {
   const by = { id: u.id, empire: u.empire };
   const hit = (target) => now.blows.push({ target, by, amount: damageOf(u.type, target.type) * (isRaging ? 2 : 1), isClose: true });
   if (reachOf(u) > HAND) {
-    shoot(state, 'arrow', u, foe, { by, damage: damageOf(u.type, foe.type) });
+    shoot(state, UNITS[u.type].blast ? 'spark' : 'arrow', u, foe, { by, damage: damageOf(u.type, foe.type) });
     return;
   }
   hit(foe);
@@ -531,6 +595,11 @@ function updateShots(state, now) {
           u.buffs.stung = state.tick + BUILDINGS.hive.stingTicks;
           u.stungBy = by;
         }
+      } else if (type === 'spark') {
+        const isAlive = target && target.empire !== empire && !target.down;
+        if (isAlive) now.blows.push({ target, by, amount: damage });
+        for (const u of unitsNear(now, isAlive ? middleOf(target) : to, UNITS.mage.blast, (e) => isEnemy(e) && e !== target))
+          now.blows.push({ target: u, by, amount: damageOf('mage', u.type) / 2 });
       } else if (target && target.empire !== empire && !target.down) now.blows.push({ target, by, amount: damage, isArrow: true });
     }
     if (state.tick < lands) flying.push(shot);
@@ -561,7 +630,6 @@ function updateBurns(state, now) {
 // ---- towers ----
 
 function updateTowers(state, now) {
-  state.beams = [];
   for (const b of now.buildings) {
     const { range, minRange = 0, reload, damage, shot, fire, beam } = BUILDINGS[b.type];
     if (!range || b.progress < 1 || b.upgrade || b.hp <= 0) continue;
@@ -620,8 +688,8 @@ function shine(state, now, b, inRange, by) {
   const amount = (perSecond + (heat ? (fullPerSecond - perSecond) * heat : 0)) / 4;
   now.blows.push({ target: foe, by, amount });
   if (!heals) return;
-  const hurt = unitsNear(now, middleOf(b), heals + 1, (u) => u.empire === b.empire && u.type !== 'villager' && u.type !== 'ram' && u.hp < UNITS[u.type].hp);
-  for (const u of hurt) u.hp = Math.min(UNITS[u.type].hp, u.hp + amount / hurt.length);
+  const hurt = unitsNear(now, middleOf(b), heals + 1, (u) => u.empire === b.empire && u.type !== 'villager' && u.type !== 'ram' && isHurt(state, u));
+  for (const u of hurt) u.hp = Math.min(maxHp(state, u), u.hp + amount / hurt.length);
 }
 
 // ---- wounds and death ----
@@ -640,8 +708,9 @@ function alarm(state, e) {
 
 function wound(state, now, { target, by, amount, isArrow, isClose }) {
   if (target.hp <= 0 || target.down || !state.empires[by.empire].alive) return;
-  let through = amount;
+  let through = amount * (1 + boostOf(state.empires[by.empire], 'attack'));
   if (target.kind === 'unit') {
+    through *= 1 - boostOf(state.empires[target.empire], 'armour');
     if (by.isTower && target.type === 'ram') through *= TOWER_ON_RAM;
     if (isOn(state, target.buffs.vow)) through *= 0.4;
     const isCovered = () => target.type === 'oathshield' || unitsNear(now, target, 1.6, (u) => u.type === 'oathshield' && u.empire === target.empire).length;
@@ -669,14 +738,14 @@ function die(state, now, e, by) {
   const owner = state.empires[e.empire];
   if (e.type === 'hollowed' && !e.risen) {
     e.risen = true;
-    e.hp = UNITS.hollowed.hp / 2;
+    e.hp = maxHp(state, e) / 2;
     tell(state, 'recovered', e, { unit: e.type });
     return;
   }
   const killer = state.empires[by.empire];
   if (by.empire !== e.empire) killer.kills++;
   const rider = state.entities.get(by.id);
-  if (rider?.type === 'bloodrider' && rider.hp > 0) rider.hp = Math.min(UNITS.bloodrider.hp, rider.hp + BLOOD_HEAL);
+  if (rider?.type === 'bloodrider' && rider.hp > 0) rider.hp = Math.min(maxHp(state, rider), rider.hp + BLOOD_HEAL);
   if (e.type === 'hero') {
     Object.assign(e, { hp: 0, down: true, downAt: state.tick, order: null, job: null, path: [], buffs: {}, resume: null, post: null });
     leaveFoe(e);
@@ -818,6 +887,7 @@ function helpHeroes(state, now) {
 
 // Everyone acts on the same picture, and all blows land together, so nobody gains by coming first in the list.
 export function fight(state, moveAll) {
+  state.beams = [];
   const now = survey(state);
   // Whoever is first gets a path first when many want one, so everyone takes a turn.
   const first = now.units.length ? (state.tick * 37) % now.units.length : 0;

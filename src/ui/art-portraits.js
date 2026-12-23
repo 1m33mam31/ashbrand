@@ -1,10 +1,10 @@
 // The four heroes, half length, on a field 300 wide and 380 high. Light falls from the left.
 // The choice screen crops the sides, so everything that matters stays between x = 55 and x = 245.
 import { makeRng } from '../sim/map.js';
-import { EMPIRES, INK, blob, dark, fill, glow, limb, mix, newCanvas, pale, symbol } from './art.js';
+import { EMPIRES, INK, blob, dark, fill, glow, limb, mix, newCanvas, pale } from './art.js';
 import { brush, curve, form, within } from './art-rig.js';
 
-const { abs, sqrt, sin, cos, exp, max, min, hypot, atan2, PI } = Math;
+const { abs, sin, cos, exp, max, min, hypot, atan2 } = Math;
 const clamp = (v, a = 0, b = 1) => max(a, min(b, v));
 const move = (pts, dx, dy, k = 1) => pts.map(([x, y, c]) => [x * k + dx, y * k + dy, c]);
 function fillCurve(g, pts, c) { curve(g, pts); g.fillStyle = c; g.fill(); }
@@ -138,7 +138,7 @@ function eye(g, rng, x, y, side, o) {
   brush(g, [[x + out * 0.6, y - 2.6 * e], [x + out * 1.05, y - up], [x + out * 1.3, y - up - (o.wing ?? 1.4)]], 1.7, INK, 0.4);
   brush(g, [[x + out * 0.95, y - up + 1], ...low, [x - out * 0.7, y + 1.8]], 1, o.deep, 0.3);
   brush(g, [[x - out * 0.85, y - 2.6 * e], [x - out * 0.1, y - 6.6 * e - 0.6], [x + out * 1.05, y - 3.6 * e - up]], 1.1, side < 0 ? dark(o.deep, 0.2) : INK, 0.5);
-  if (!o.soft) brush(g, [[x - out * 0.7, y + 5], [x + out * 0.1, y + 6.8], [x + out * 0.8, y + 5]], 0.8, o.deep, 0.5);
+  brush(g, [[x - out * 0.7, y + 5], [x + out * 0.1, y + 6.8], [x + out * 0.8, y + 5]], 0.8, o.deep, 0.5);
   // the brow, hair by hair
   const b = o.brow ?? 0, h = o.lift ?? 0;
   const st = o.stern ?? 0;
@@ -169,13 +169,12 @@ function visage(g, rng, o) {
     pool(g, cx, 57 + len, 20, 8, rgb, 0.6);
     pool(g, -13, -34, 21, 15, '255,250,235', 0.55);
     pool(g, cx - 17, 12, 13, 9, '255,248,230', 0.6, 0.3);
-    if (o.flush) { pool(g, cx - 17, 14, 17, 10, o.flush, 0.62, 0.2); pool(g, cx + 18, 14, 15, 10, o.flush, 0.6, -0.2); pool(g, cx, 12, 13, 8, o.flush, 0.45); }
     pool(g, -4, 47 + len, 8, 5, '255,248,230', 0.45);
     o.skinned?.(g);
     // hatching that turns with the cheek
-    round(g, rng, right, [o.soft ? -8 : -13, 3], [-1, 3], o.soft ? 38 : 46, o.soft ? 0.7 : 1, o.soft ? dark(deep, 0.15) : INK);
-    round(g, rng, [[21, -46], [27, -12], [22, 12], [16, 34], [7, 50 + len]], [-9, 5], [0, 3], o.soft ? 0 : 30, 0.7, dark(deep, 0.25));
-    round(g, rng, [[-30, 14], [-22 * j, 36], [-11 * j, 50 + len]], [8, 3], [0, 3], o.soft ? 0 : 13, 0.7, deep);
+    round(g, rng, right, [-13, 3], [-1, 3], 46, 1);
+    round(g, rng, [[21, -46], [27, -12], [22, 12], [16, 34], [7, 50 + len]], [-9, 5], [0, 3], 30, 0.7, dark(deep, 0.25));
+    round(g, rng, [[-30, 14], [-22 * j, 36], [-11 * j, 50 + len]], [8, 3], [0, 3], 13, 0.7, deep);
     round(g, rng, [[-22, -52], [0, -59], [22, -52]], [2, 9], [0, 0], 16, 0.7, deep);
   });
   // nose: a lit ridge, a side in shade, wings and nostrils
@@ -204,168 +203,6 @@ function bone(g, a, b, w, c = '#e2d8c0') {
   }
   const nx = -(b[1] - a[1]), ny = b[0] - a[0], l = hypot(nx, ny) || 1, s = nx > 0 ? 1 : -1;
   brush(g, [[a[0] + s * nx / l * w * 0.3, a[1] + s * ny / l * w * 0.3], [b[0] + s * nx / l * w * 0.3, b[1] + s * ny / l * w * 0.3]], w * 0.34, dark(c, 0.45));
-}
-
-// ---- cel painting: flat tones inside drawn curves -----------------------
-// Isolde and Maren are drawn on their own field, about 120 units from brow to chin, and scaled down in place.
-const shape = (g, d, c) => { g.fillStyle = c; g.fill(new Path2D(d)); };
-const line = (g, d, w, c = INK) => { g.strokeStyle = c; g.lineWidth = w; g.stroke(new Path2D(d)); };
-// A shape, its darker parts (clipped to it) and its outline.
-function cel(g, d, c, parts = [], w = 1.4, edge = INK) {
-  const p = new Path2D(d);
-  g.fillStyle = c;
-  g.fill(p);
-  if (parts.length) { g.save(); g.clip(p); for (const [q, tone] of parts) { g.fillStyle = tone; g.fill(new Path2D(q)); } g.restore(); }
-  if (w) { g.strokeStyle = edge; g.lineWidth = w; g.stroke(p); }
-}
-const inside = (g, d, draw) => { g.save(); g.clip(new Path2D(d)); draw(); g.restore(); };
-function ramp(g, x0, y0, x1, y1, ...stops) {
-  const f = g.createLinearGradient(x0, y0, x1, y1);
-  stops.forEach((c, i) => f.addColorStop(i / (stops.length - 1), c));
-  return f;
-}
-// One lock of hair: outline, body, a shaded belly and a thin light.
-function lock(g, pts, w, [light, base, deep, edge], peak = 0.35) {
-  brush(g, pts, w + (w > 4 ? 1.5 : 1), edge, peak);
-  brush(g, pts, w, base, peak);
-  if (w > 5.5) {
-    brush(g, pts.map(([x, y]) => [x + w * 0.16, y + w * 0.1]), w * 0.42, deep, peak);
-    brush(g, pts.map(([x, y]) => [x - w * 0.2, y - w * 0.1]), w * 0.16, light, peak);
-  }
-}
-
-// A grown woman's face in three-quarter view, turned to the right. Eyes on y = 6, chin near (12, 68).
-// `long` stretches the lower face, `slim` narrows the chin.
-function fairFace(g, o) {
-  const { skin, shade, blush, ink: edge, long = 1, slim = 0, lid = 0, slant = 0 } = o, L = (y) => 8 + (y - 8) * long;
-  const face = `M37,-54 C41,-36 41.4,-22 40,-12 C38.4,-5 38.2,0 39.4,6 C${42 - slim * 0.4},${L(14)} ${41 - slim},${L(24)} ${38 - slim},${L(33)} C${34 - slim},${L(46)} ${26 - slim * 0.6},${L(57)} 18.4,${L(64)} C14,${L(68)} 9,${L(68.4)} 3.6,${L(65.4)} C-12,${L(58)} -32,${L(46)} -39.4,${L(28)} C-46,8 -50,-30 -46,-54 Z`;
-  shape(g, face, skin);
-  inside(g, face, () => {
-    shape(g, `M-60,14 C-40,18 -33,${L(38)} -12,${L(52)} C-2,${L(59)} 4,${L(63)} 8,${L(75)} L-60,${L(75)} Z`, shade);
-    pool(g, -19, 27, 16, 8, blush, 0.3, 0.1);
-    pool(g, 33, 26, 9, 7, blush, 0.3, -0.2);
-  });
-  o.fringe(g, face);
-  brush(g, [[37, -54], [40.8, -26], [39.6, -10], [38.6, 1], [40.8 - slim * 0.4, L(14)], [38 - slim, L(33)], [29 - slim * 0.7, L(52)], [18, L(64.4)], [10, L(67.6)], [3, L(65)]], 1.4, edge, 0.7);
-  brush(g, [[10, L(67.6)], [-3, L(62.4)], [-22, L(50.6)], [-36, L(34)], [-42, 14]], 1.4, edge, 0.3);
-
-  for (const [cx, w, s] of [[-13.4, 13, -1], [26.8, 8.8, 1]]) {
-    const X = (k) => cx + s * k * w, y = 6, up = (k) => (k + 1) * -slant, top = y - 9.6 + lid, bot = y + 8.6;
-    const lidLine = `M${X(-1)},${y + 2.4} C${X(-0.72)},${top + 1.8} ${X(-0.2)},${top - 0.4} ${X(0.3)},${top + 0.2 + up(0.3)} C${X(0.72)},${top + 1 + up(0.7)} ${X(0.96)},${y - 3.6 + up(1)} ${X(1.02)},${y + 0.6 + up(1)}`;
-    const white = `${lidLine} C${X(0.9)},${y + 5.4 + up(0.4)} ${X(0.5)},${bot} ${X(0.02)},${bot} C${X(-0.5)},${bot} ${X(-0.86)},${y + 6} ${X(-1)},${y + 2.4} Z`;
-    shape(g, white, '#fbfafd');
-    inside(g, white, () => {
-      const ix = cx - s * w * 0.02 + (o.look ?? 0) * w, iy = y - 0.4, rx = w * 0.56, ry = 10;
-      blob(g, ix, iy, rx + 0.7, ry + 0.7, o.rim);
-      g.fillStyle = ramp(g, 0, iy - ry, 0, iy + ry, o.iris[0], o.iris[0], o.iris[1], o.iris[2]);
-      g.beginPath(); g.ellipse(ix, iy, rx, ry, 0, 0, 7); g.fill();
-      pool(g, ix, iy + 6.4, rx * 0.9, 4.6, o.spark, 0.75);
-      blob(g, ix, iy + 0.6, rx * 0.4, ry * 0.42, o.rim);
-      g.save(); g.translate(0, 3.4); line(g, lidLine, 5.6, 'rgba(52,36,78,0.34)'); g.restore(); // the lid's shadow
-      blob(g, ix - rx * 0.36, iy - 3.4, rx * 0.3, 2.5, '#fff', -0.3);
-      blob(g, ix + rx * 0.42, iy + 4.4, rx * 0.15, 1.2, 'rgba(255,255,255,0.85)');
-    });
-    const lash = [[X(-1.04), y + 3], [X(-0.72), top + 3], [X(-0.2), top + 0.2], [X(0.34), top - 0.2 + up(0.3)], [X(0.8), top + 2.8 + up(0.8)], [X(1.06), y - 0.4 + up(1)], [X(1.26), y - 2.6 + up(1.2)]];
-    brush(g, lash, 3.1, o.lash, 0.7);
-    brush(g, [[X(0.86), top + 4 + up(0.9)], [X(1.08), top + 2.6 + up(1.1)], [X(1.2), top + 0.6 + up(1.2)]], 1.3, o.lash, 0.1);
-    brush(g, [[X(0.98), y + 3.4 + up(0.6)], [X(0.68), y + 7.6], [X(0.16), bot + 0.4]], 0.9, o.lash, 0.2);
-    brush(g, [[X(-0.66), top - 1.6], [X(0), top - 3.8], [X(0.6), top - 3.4 + up(0.6)], [X(1), top - 0.6 + up(1)]], 0.7, edge, 0.5); // the fold above
-  }
-  const [bi, bm, bo] = o.brow; // inner end, arch, outer end
-  brush(g, [[-1.4, -11.6 + bi], [-13, -15.4 + bm], [-25, -14.6 + bo * 0.6], [-32, -9.6 + bo]], 2.1, o.hair, 0.3);
-  brush(g, [[18.2, -11.8 + bi], [25.6, -15 + bm], [32.4, -13.6 + bo * 0.6], [36.6, -9.8 + bo]], 1.9, o.hair, 0.3);
-  // nose: a short bridge line, the shadow under it and one nostril
-  const n = L(31);
-  shape(g, `M19.6,${n + 1.6} C22,${n + 0.6} 25,${n + 1} 25.8,${n + 0.2} C26,${n + 3} 23.4,${n + 4} 20.4,${n + 3.2} Z`, shade);
-  brush(g, [[23.4, n - 8], [25, n - 3], [26, n - 0.2], [24.2, n + 2]], 1, edge, 0.75);
-  brush(g, [[19.6, n + 1.4], [20.8, n + 2.4], [22, n + 2]], 0.8, edge, 0.5);
-  // mouth: an upper lip with its bow, a fuller lower lip, and the line between
-  const m = L(48.4), c = o.mouth;
-  shape(g, `M8.6,${m - c} C12,${m - 1.6} 15,${m - 2.2} 17,${m - 2} C18.4,${m - 1.5} 19.2,${m - 1.6} 20.4,${m - 2} C22.6,${m - 1.9} 24.4,${m - 1.4} 26,${m - c} C22,${m + 1} 13,${m + 1.2} 8.6,${m - c} Z`, mix(o.lips, edge, 0.16));
-  shape(g, `M10.4,${m - c * 0.5} C14,${m + 0.8} 22,${m + 0.8} 25,${m - c * 0.5} C23.4,${m + 3.2} 20.6,${m + 4.1} 17.8,${m + 4} C14.6,${m + 3.9} 12,${m + 2.6} 10.4,${m - c * 0.5} Z`, o.lips);
-  brush(g, [[5.6, m - c * 1.25], [11, m + 0.1], [18, m + 0.7], [23.4, m], [27.6, m - c * 1.25]], 1, o.lash, 0.5);
-  brush(g, [[15.6, m + 3], [18.2, m + 3.4], [20.8, m + 2.9]], 0.9, 'rgba(255,255,255,0.55)', 0.5);
-  brush(g, [[14.4, m + 7.4], [17.4, m + 8], [20.2, m + 7.3]], 0.9, shade, 0.5);
-}
-// Hair as many tapering locks that share one flow. `guides` run from root to tip, side by side.
-function tress(g, rng, guides, [light, base, deep, edge], { n = 24, w = 9, lines = 14, shine = 0, uneven = 0.2, at = 0.22, peak = 0.35, sheetFill = 0.8, tone } = {}) {
-  const flow = sheet(guides), locks = [];
-  for (let i = 0; i < n; i++) {
-    const u = (i + 0.5) / n, end = 1 - rng() * uneven, wide = w * (0.8 + rng() * 0.4);
-    locks.push([u, end, wide, Array.from({ length: 9 }, (_, j) => flow(u, (j / 8) * end))]);
-  }
-  const a = [], b = [];
-  for (let j = 0; j <= 10; j++) { a.push(flow(0, (j / 10) * sheetFill)); b.unshift(flow(1, (j / 10) * sheetFill)); }
-  const body = (c, more) => {
-    if (sheetFill) { curve(g, [...a, ...b].map(([x, y], i) => (i === 0 || i === 10 || i === 11 || i === 21 ? [x, y, 1] : [x, y])));
-    g.fillStyle = g.strokeStyle = c; g.lineWidth = more; g.fill(); if (more) g.stroke(); }
-    for (const [, , wide, p] of locks) brush(g, p, wide + more, c, peak);
-  };
-  if (tone) return body(tone, 0);
-  body(edge, 2.4);
-  body(base, 0);
-  locks.forEach(([u, , wide, p], i) => { if ((i * 7) % 5 < 2) brush(g, p.map(([x, y], j) => [x + wide * 0.1, y + wide * 0.12 * (j / 8)]), wide * 0.62, mix(base, deep, 0.55 + 0.4 * u), 0.6); });
-  if (shine) locks.forEach(([u], i) => { // one broken band of light where the head turns toward it
-    const long = shine * (0.45 + 0.55 * abs(sin(i * 0.9 + 0.6))), v = at + (shine - long) * 0.5, p = [0, 0.5, 1].map((t) => flow(u, v + t * long));
-    brush(g, p, w * 0.5, mix(base, light, 0.62), 0.5);
-  });
-  for (let i = 0; i < lines; i++) {
-    const u = (i + 0.3 + rng() * 0.4) / lines, from = rng() * 0.25, to = 0.55 + rng() * 0.42;
-    brush(g, Array.from({ length: 8 }, (_, j) => flow(u, from + (to - from) * (j / 7))), 0.6 + rng() * 0.7, mix(edge, deep, 0.35), 0.4);
-  }
-}
-// Fine lines laid along a fold, only inside `d`. From one edge curve to another, both given as two points.
-function shadeLines(g, rng, d, [ax, ay], [bx, by], [dx, dy], n, c = INK, w = 0.7) {
-  inside(g, d, () => { for (let i = 0; i < n; i++) { const t = (i + rng() * 0.7) / n, k = 0.5 + rng() * 0.6, x = ax + (bx - ax) * t, y = ay + (by - ay) * t; brush(g, [[x, y], [x + dx * k * 0.5 + 1, y + dy * k * 0.5], [x + dx * k, y + dy * k]], w, c, 0.15); } });
-}
-// A finger: even in width with a round tip.
-function finger(g, pts, w, skin, edge) {
-  g.lineCap = g.lineJoin = 'round';
-  for (const [c, k] of [[edge, w + 1.9], [skin, w]]) { curve(g, pts, false); g.strokeStyle = c; g.lineWidth = k; g.stroke(); }
-}
-
-const HONEY = ['#f4d9a8', '#c4935c', '#96633f', '#54301f'], SILVER = ['#ffffff', '#d9ddec', '#a3a9ca', '#4b4a78'];
-const DAWN = { skin: '#ffe9da', shade: '#efbfad', blush: '255,120,110', ink: '#7a3f35', rim: '#1c3560', iris: ['#2a5694', '#4b8fcc', '#9ad6ee'], spark: '200,240,255', lash: '#3b2422', hair: '#8a5a32', lips: '#d9807c', mouth: 2.2, brow: [-0.6, 0, 0.6], lid: 1.2 };
-const NIGHT = { skin: '#f6e8ec', shade: '#bba9cf', blush: '225,110,130', ink: '#4a3558', rim: '#123640', iris: ['#1d6068', '#36a8a4', '#a6efe0'], spark: '190,255,240', lash: '#251d33', hair: '#767c9e', lips: '#b9606f', mouth: 0.4, brow: [3, 0.6, -1.4], lid: 3, slant: 0.9, long: 1.07, slim: 1.8 };
-
-// Heads in the face's own units, the parting near (18, -78).
-function braidedHead(g, rng) {
-  const [, , deep, edge] = HONEY;
-  cel(g, 'M8,-93 C38,-90 56,-58 52,-20 C54,4 54,22 46,40 C40,20 30,0 0,0 C-30,10 -36,46 -46,66 C-66,56 -82,18 -80,-20 C-76,-62 -40,-94 8,-93 Z', deep, [], 1.2, edge);
-  const left = [[[18, -74], [9, -58], [-1, -40], [-9, -24]], [[17, -78], [-6, -62], [-22, -40], [-27, -14]], [[15, -81], [-18, -68], [-38, -38], [-42, 14]]];
-  const right = [[[19, -74], [23, -58], [28, -42], [34, -25]], [[20, -78], [33, -62], [42, -36], [43, -2]], [[20, -82], [44, -66], [51, -34], [49, 16]]];
-  const fringe = (tone) => { tress(g, makeRng(5), left, HONEY, { n: 5, w: 18, lines: 6, uneven: 0.12, tone, sheetFill: 0.62 }); tress(g, makeRng(6), right, HONEY, { n: 4, w: 13, lines: 4, uneven: 0.12, tone, sheetFill: 0.6 }); };
-  fairFace(g, { ...DAWN, fringe: (k, face) => inside(k, face, () => { k.translate(-2, 7); fringe(DAWN.shade); }) });
-  // far side, then the near side swept back to the nape
-  tress(g, rng, [[[19, -70], [35, -54], [45, -24], [47, 6], [46, 34]], [[15, -84], [37, -74], [51, -38], [51, 4], [47, 40]], [[8, -93], [38, -88], [57, -52], [55, 0], [49, 44]]], HONEY, { n: 10, w: 9, lines: 5, uneven: 0.1 });
-  tress(g, rng, [[[18, -68], [-8, -52], [-34, -30], [-46, 2], [-49, 32], [-54, 60]], [[16, -78], [-20, -68], [-52, -42], [-64, -4], [-62, 30], [-56, 62]], [[13, -86], [-28, -86], [-64, -58], [-78, -12], [-72, 32], [-58, 66]], [[16, -93], [-30, -99], [-75, -67], [-86, -12], [-78, 36], [-60, 70]]], HONEY, { n: 22, w: 10, lines: 13, shine: 0.13, at: 0.27, uneven: 0.05 });
-  fringe();
-  // a loose lock before each ear
-  tress(g, rng, [[[-38, -26], [-49, 4], [-45, 36], [-50, 64], [-62, 84]], [[-34, -26], [-42, 6], [-38, 36], [-42, 62], [-56, 86]]], HONEY, { n: 3, w: 9, lines: 2, uneven: 0.15, sheetFill: 0 });
-  tress(g, rng, [[[46, -24], [49, 8], [47, 34], [52, 54]], [[49, -24], [53, 8], [51, 32], [59, 56]]], HONEY, { n: 2, w: 7, lines: 1, sheetFill: 0 });
-}
-function elfEar(g) {
-  cel(g, 'M-38,2 C-46,-8 -62,-15 -78,-21 C-94,-27 -106,-35 -118,-46 C-115,-26 -102,-5 -82,9 C-68,19 -54,29 -44,27 C-39,22 -37,12 -38,2 Z', NIGHT.skin,
-    [['M-42,6 C-52,-3 -68,-9 -84,-16 C-98,-22 -108,-30 -115,-40 C-108,-22 -96,-8 -80,2 C-66,9 -54,14 -50,25 L-38,28 Z', NIGHT.shade], ['M-100,-60 L-125,-60 L-104,-24 Z', '#e3a8b6']], 1.4, NIGHT.ink);
-  brush(g, [[-47, 9], [-60, 1], [-80, -7], [-98, -19]], 1.2, NIGHT.ink, 0.3);
-  brush(g, [[-47, 9], [-52, 15], [-48, 22]], 1, NIGHT.ink, 0.4);
-}
-function silverHead(g, rng) {
-  const [, , deep, edge] = SILVER;
-  cel(g, 'M8,-93 C38,-90 56,-58 51,-20 C52,2 52,22 46,38 C40,20 30,0 0,0 C-30,10 -36,30 -44,40 C-66,34 -84,18 -80,-20 C-76,-62 -40,-94 8,-93 Z', deep, [], 1.2, edge);
-  const left = [[[18, -76], [8, -52], [2, -28], [3, -3]], [[16, -78], [-4, -58], [-15, -32], [-13, -5]], [[15, -80], [-14, -64], [-29, -36], [-27, -2]], [[13, -82], [-20, -68], [-41, -36], [-41, 12]]];
-  const right = [[[19, -76], [18, -52], [17, -28], [20, -4]], [[20, -78], [28, -58], [32, -34], [31, -8]], [[20, -82], [42, -64], [49, -34], [46, 12]]];
-  const fringe = (tone) => { tress(g, makeRng(8), left, SILVER, { n: 7, w: 13, lines: 6, uneven: 0.24, tone, peak: 0.3, sheetFill: 0.5 }); tress(g, makeRng(9), right, SILVER, { n: 5, w: 11, lines: 4, uneven: 0.24, tone, peak: 0.3, sheetFill: 0.5 }); };
-  fairFace(g, { ...NIGHT, fringe: (k, face) => inside(k, face, () => { k.translate(-2, 6); fringe(NIGHT.shade); }) });
-  tress(g, rng, [[[19, -70], [36, -54], [45, -24], [47, 8], [45, 44]], [[15, -84], [37, -74], [51, -38], [51, 6], [48, 54]], [[8, -93], [38, -88], [57, -52], [55, 4], [50, 62]]], SILVER, { n: 10, w: 8, lines: 5, uneven: 0.2 });
-  tress(g, rng, [[[18, -68], [-8, -54], [-34, -36], [-50, -6], [-58, 30], [-70, 66]], [[16, -78], [-20, -70], [-54, -48], [-72, -12], [-82, 26], [-98, 58]], [[13, -86], [-28, -88], [-68, -64], [-88, -22], [-104, 14], [-128, 40]], [[16, -93], [-30, -101], [-79, -74], [-102, -32], [-124, -4], [-156, 12]]], SILVER, { n: 24, w: 11, lines: 14, shine: 0.13, at: 0.27, uneven: 0.12 });
-  elfEar(g);
-  fringe();
-  tress(g, rng, [[[-34, -40], [-46, -6], [-45, 34], [-46, 70], [-56, 112]], [[-30, -40], [-39, -4], [-36, 36], [-36, 72], [-44, 120]]], SILVER, { n: 3, w: 9, lines: 3, uneven: 0.2, sheetFill: 0 });
-}
-// a fine stroke of war paint under each eye
-function warPaint(g) {
-  for (const [p, w] of [[[[-3, 22.6], [-16, 24.4], [-31, 19]], 2.8], [[[21, 22.4], [29, 23.8], [39, 18.8]], 2.4]]) brush(g, p, w, '#c4242c', 0.4);
 }
 
 // ---- Brannoch Vael, the Gravedigger ------------------------------------
@@ -527,262 +364,216 @@ function brannoch(g, rng) {
   for (const pts of [[[62, 104], [56, 94], [62, 84], [58, 74]], [[78, 94], [74, 84], [80, 76]]]) { brush(g, pts, 4, '#f4f1e9'); brush(g, move(pts, 1.6, 0.6), 0.9, '#6b665d'); }
 }
 
-// ---- Isolde Marrow, the Lantern Saint -------------------------------------
-// A quill with a round tip, lying along +x.
-function plume(g, x, y, turn, len, w, [light, base, deep, edge]) {
-  placed(g, x, y, turn, 1, () => {
-    cel(g, `M0,${-w * 0.3} C${len * 0.3},${-w * 0.52} ${len * 0.8},${-w * 0.56} ${len * 0.95},${-w * 0.22} C${len * 1.01},${w * 0.02} ${len * 0.97},${w * 0.26} ${len * 0.88},${w * 0.36} C${len * 0.6},${w * 0.54} ${len * 0.25},${w * 0.46} 0,${w * 0.3} Z`, base,
-      [[`M0,${w * 0.06} C${len * 0.4},${w * 0.1} ${len * 0.8},0 ${len},0 L${len},${w} L0,${w} Z`, deep], [`M${len * 0.5},${-w * 0.42} C${len * 0.7},${-w * 0.5} ${len * 0.86},${-w * 0.44} ${len * 0.93},${-w * 0.2} C${len * 0.8},${-w * 0.3} ${len * 0.7},${-w * 0.3} ${len * 0.5},${-w * 0.42} Z`, light]], 1, edge);
-    line(g, `M${len * 0.1},${w * 0.04} C${len * 0.4},${w * 0.08} ${len * 0.7},0 ${len * 0.92},${w * 0.02}`, 0.6, edge);
+// ---- Isolde and Maren: the same ink over a few plain shapes --------------
+const line = (g, d, w, c = INK) => { g.strokeStyle = c; g.lineWidth = w; g.stroke(new Path2D(d)); };
+// A shape with its darker parts clipped to it, inked heavier on the side away from the light.
+function inked(g, d, c, parts = [], w = 2.2) {
+  const p = new Path2D(d);
+  g.save();
+  g.translate(w * 0.4, w * 0.35);
+  g.lineWidth = w; g.fillStyle = g.strokeStyle = INK;
+  g.fill(p); g.stroke(p);
+  g.restore();
+  g.fillStyle = c;
+  g.fill(p);
+  g.save();
+  g.clip(p);
+  for (const [q, tone] of parts) { g.fillStyle = tone; g.fill(new Path2D(q)); }
+  g.restore();
+  g.strokeStyle = INK; g.lineWidth = w;
+  g.stroke(p);
+}
+const sides = (g, draw) => { for (const s of [-1, 1]) { g.save(); g.scale(s, 1); draw(s); g.restore(); } };
+
+// A calm face from the front. Origin between the eyes, 60 up to the crown and 58 down to the chin.
+function calmFace(g, o) {
+  const { skin, shade, deep } = o, half = 'C24,-60 38,-42 38,-14 C38,-2 38,8 36.4,18 C34,31 26.4,43 16,51.6 C10.4,56.4 5.4,58 0,58', rgb = o.rgb;
+  const head = `M0,-60 ${half} C-5.4,58 -10.4,56.4 -16,51.6 C-26.4,43 -34,31 -36.4,18 C-38,8 -38,-2 -38,-14 C-38,-42 -24,-60 0,-60 Z`;
+  inked(g, head, skin, [['M22,-60 C28,-40 29,-20 30,-4 C31,6 27,14 27,22 C26,33 20,43 9,50 C5,53 4,56 2,62 L50,62 L50,-60 Z', shade]]);
+  g.save();
+  g.clip(new Path2D(head));
+  pool(g, 0, -50, 50, 22, rgb, 0.75); // under the hair
+  for (const s of [-1, 1]) { pool(g, s * 15.5, -5, 13, 8, rgb, s < 0 ? 0.3 : 0.42); pool(g, s * 23, 18, 12, 9, o.flush, 0.2); }
+  g.restore();
+  // nose: one side in shade, its base, two nostrils
+  g.fillStyle = shade;
+  g.fill(new Path2D('M2.6,-5 C3.4,5 4.4,13 7.6,18.6 C8.6,22 6,24.4 0.6,25 C2.6,20 2.4,8 1.4,-3 Z'));
+  pool(g, -1, 17, 3.2, 5, '255,250,240', 0.45);
+  brush(g, [[-5.8, 17.4], [-7.6, 20.6], [-5.4, 23.2]], 1.1, deep);
+  brush(g, [[5.8, 17.4], [7.8, 20.6], [5.4, 23.2]], 1.3, deep);
+  brush(g, [[-5, 23.2], [-2.6, 22.8], [0, 24], [2.6, 22.8], [5, 23.2]], 1.2, deep);
+  for (const x of [-3.4, 3.4]) blob(g, x, 22.9, 1.3, 0.65, INK, x * -0.06);
+  // mouth
+  g.fillStyle = mix(o.lips, deep, 0.35);
+  g.fill(new Path2D('M-11.6,36.2 C-7,34.8 -4,33.4 -2.2,33.4 C-1.2,33.4 -0.6,34 0,34 C0.6,34 1.2,33.4 2.2,33.4 C4,33.4 7,34.8 11.6,36.2 C5,38 -5,38 -11.6,36.2 Z'));
+  g.fillStyle = o.lips;
+  g.fill(new Path2D('M-10.2,36.8 C-5,37.8 5,37.8 10.2,36.8 C6.8,40.8 3.6,42 0,42 C-3.6,42 -6.8,40.8 -10.2,36.8 Z'));
+  brush(g, [[-12.6, 35.6], [-6, 37.2], [0, 37], [6, 37.2], [12.6, 35.6]], 1.2, INK, 0.5);
+  brush(g, [[-4.6, 45], [0, 45.8], [4.6, 45]], 1.1, deep, 0.5);
+  o.paint?.();
+  sides(g, (s) => {
+    g.translate(-1.4, 0.2); g.scale(1.09, 1.09);
+    const lid = 'M8.4,1.8 C11.4,-3 18.4,-5.6 24.4,-0.8', white = new Path2D(`${lid} C21,3.8 13.4,4.6 8.4,1.8 Z`);
+    g.fillStyle = s < 0 ? '#f4ede2' : '#d9cec4';
+    g.fill(white);
+    g.save();
+    g.clip(white);
+    blob(g, 16.4, -0.2, 4.5, 4.6, INK);
+    blob(g, 16.4, -0.2, 3.7, 3.8, o.iris);
+    blob(g, 16.4, -0.2, 1.8, 1.9, INK);
+    g.translate(0, 1.2);
+    line(g, lid, 2, 'rgba(24,16,18,0.45)');
+    g.restore();
+    blob(g, 16.4 - s * 1.5, -1.7, 0.9, 0.9, '#fff');
+    brush(g, [[8, 2.2], [12, -2], [17.4, -3.8], [22, -2.6], [25.8, 0]], 2.5, INK, 0.65);
+    brush(g, [[23.6, 0.8], [18, 3.6], [12, 3.5]], 0.9, deep, 0.3);
+    brush(g, [[9.6, -3.6], [15.6, -7.4], [21.6, -6.8], [26, -3.4]], 0.9, deep);
+    brush(g, [[6.6, -10.8], [13, -13], [20.6, -14.4], [28.4, -11.6]], 3, o.brow, 0.35);
   });
 }
-// A raised wing seen from the front: the arm climbs from the shoulder at the origin to the wrist, and the feathers hang from it.
-function wing(g, tones) {
-  const arm = [[4, 6], [-10, -46], [-22, -96], [-40, -134], [-66, -146], [-88, -128]], at = (t) => [0, 1].map((k) => along(arm, t, (p) => p[k]));
-  const row = (n, w, len, set, drop) => { for (let i = n - 1; i >= 0; i--) { const t = i / (n - 1), [x, y] = at(0.05 + t * 0.95); plume(g, x - drop * 0.2, y + drop, 1.62 + 0.62 * t ** 1.4, len(t), w, set); } };
-  row(15, 25, (t) => 96 + 150 * sin(min(1, t * 1.15) * 1.5), tones, 8);
-  row(14, 23, (t) => 62 + 84 * sin(min(1, t * 1.15) * 1.5), [tones[0], mix(tones[0], tones[1], 0.5), mix(tones[1], tones[2], 0.7), tones[3]], 5);
-  row(14, 20, (t) => 38 + 36 * t, [tones[0], tones[0], tones[1], tones[3]], 2);
-  // the arm itself, under small down
-  const down = (w, c) => { g.lineCap = g.lineJoin = 'round'; curve(g, arm, false); g.strokeStyle = c; g.lineWidth = w; g.stroke(); };
-  down(21, tones[3]); down(19, tones[0]);
-  for (let i = 0; i < 26; i++) { const [x, y] = at((i + 0.5) / 26), s = i % 2 ? 4 : -4; placed(g, x + s, y + 2, 0.2, 1, () => line(g, 'M-4,-2 C-4,3 4,3 4,-2', 0.9, tones[2])); }
+// Hair on one side of a middle parting: lines from the parting to the tips, inner edge first.
+function curtain(g, rng, s, guides, [light, base, deep, edge]) {
+  const at = sheet(guides.map((l) => l.map(([x, y]) => [s * x, y])));
+  const run = (u, a, b) => Array.from({ length: 8 }, (_, j) => at(u, a + (b - a) * j / 7));
+  const out = [...run(0, 0, 1), ...run(1, 0, 1).reverse()].map(([x, y], i) => [x, y, i % 8 === 0 || i % 8 === 7 ? 1 : 0]); // corners at both ends
+  const open = [...out.slice(8).reverse(), ...out.slice(0, 8).reverse()].map(([x, y, c], i) => [x, y, c && i % 15 ? 1 : 0]); // the outline leaves the parting free
+  curve(g, open, false);
+  g.lineCap = 'butt';
+  g.strokeStyle = INK; g.lineWidth = 4.4;
+  g.stroke();
+  g.lineCap = 'round';
+  fillCurve(g, out, base);
+  within(g, out, () => {
+    for (const [u, w] of s < 0 ? [[0.04, 5], [0.62, 4]] : [[0.04, 7], [0.42, 4], [0.86, 11]]) brush(g, run(u, 0.12, 1.02), w, deep, 0.6);
+    for (const [u, a, b, w] of [[0.3, 0.1, 0.42, 4], [0.5, 0.14, 0.36, 3], [0.8, 0.12, 0.46, 4.4]]) brush(g, run(u, a, b), s < 0 ? w : w * 0.7, light, 0.5);
+    for (let i = 1; i < 8; i++) brush(g, run(i / 8 + (rng() - 0.5) * 0.05, 0.05 + rng() * 0.2, 0.7 + rng() * 0.3), 1 + rng() * 0.6, i % 3 ? edge : INK, 0.4);
+    brush(g, run(0, 0, 0.8), 3, INK, 0.3);
+  });
+}
+// One side of a cloak, from the shoulder to the ground.
+function cloakSide(g, rng, s, tones) {
+  const guides = [[[36, 190], [44, 226], [52, 282], [48, 340], [54, 404]], [[56, 184], [70, 224], [76, 290], [72, 344], [80, 404]], [[76, 188], [98, 222], [106, 290], [104, 346], [112, 404]], [[96, 204], [134, 226], [146, 296], [150, 350], [160, 404]]];
+  drape(g, rng, guides.map((l) => l.map(([x, y]) => [150 + s * x, y])), pleats([[0.1, 0.07, 0.7], [0.36, 0.07, 0.75, s * 0.03], [0.62, 0.08, 0.7, -0.03], [0.9, 0.08, 0.7]], s < 0 ? 0.24 : 0.46), tones, { strips: 90, lines: 210, w: 1.15, light: 0.2, edge: 3.2 });
+}
+
+// ---- Isolde Marrow, the Lantern Saint -------------------------------------
+const HONEY = ['#d9ae72', '#b98549', '#8d5d33', '#573620'];
+// A raised wing: three rows of broad feathers fanned up from the shoulder.
+function wing(g, s) {
+  const tones = s < 0 ? ['#cfced2', '#e3e1e0', '#f6f4f0'] : ['#a3a3ae', '#bbbbc4', '#d2d1d6'];
+  g.save(); g.translate(150, 0); g.scale(s, 1);
+  for (const [r, n, len, w] of [[0, 8, 232, 19], [1, 7, 164, 17], [2, 6, 100, 15]]) for (let i = n - 1; i >= 0; i--) {
+    const t = i / (n - 1), l = len * (0.86 + 0.5 * t - 0.8 * t * t);
+    placed(g, 46 + t * 34, 216 + t * 12, -1.36 + r * 0.05 + t * 1.15, 1, () => {
+      inked(g, `M0,-5 C${l * 0.4},${-w} ${l * 0.98},${-w * 1.5} ${l},0 C${l},${w * 1.1} ${l * 0.5},${w} 0,5 Z`, tones[r], [[`M0,2 C${l * 0.5},${w * 0.3} ${l * 0.8},${w * 0.2} ${l},0 L${l},${w * 2} L0,${w * 2} Z`, dark(tones[r], 0.14)]]);
+      brush(g, [[l * 0.2, 0], [l * 0.6, 0.6], [l * 0.93, 0]], 1.2, '#6d6a76');
+    });
+  }
+  g.restore();
 }
 function lantern(g) { // hangs from the origin
-  glow(g, 0, 32, 78, '255,196,96', 0.9);
-  g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc(0, 4, 5.4, 0, 7); g.stroke(); g.strokeStyle = '#e2b863'; g.lineWidth = 1.5; g.stroke();
-  cel(g, 'M-9,21 L9,21 L11,53 L-11,53 Z', ramp(g, 0, 21, 0, 53, '#ffb03e', '#fff0b8', '#ffc65c'), [], 1.2);
-  shape(g, 'M0,27 C4,34 5,39 3,46 L-3,46 C-5,39 -3,34 0,27 Z', '#fffdf0');
-  for (const x of [-4.4, 4.4]) line(g, `M${x * 0.85},21 L${x * 1.1},53`, 1.1);
-  cel(g, 'M-13,53 L13,53 L11,58 L-11,58 Z', '#c89a48', [['M2,52 L14,52 L14,59 L2,59 Z', '#7e5a2a']], 1.2);
-  cel(g, 'M-12,21 L12,21 C9,14 4,13 3,9 L-3,9 C-4,13 -9,14 -12,21 Z', '#c89a48', [['M3,8 L14,22 L2,22 Z', '#7e5a2a']], 1.2);
-}
-// The dress of rings under her plate, seen in rows.
-function mail(g, rng, shape, c, step = 5) {
-  form(g, shape, dark(c, 0.45), [], 2.2);
-  const xs = shape.map((p) => p[0]), ys = shape.map((p) => p[1]), x0 = min(...xs), x1 = max(...xs), y1 = max(...ys);
-  within(g, shape, () => {
-    for (let y = min(...ys), r = 0; y < y1 + step; y += step * 0.72, r++) for (let x = x0 + (r % 2) * step / 2; x < x1 + step; x += step) {
-      const t = (x - x0) / (x1 - x0);
-      g.beginPath(); g.arc(x, y, step * 0.5, 0.2, 2.94);
-      g.strokeStyle = INK; g.lineWidth = 1.7; g.stroke();
-      g.strokeStyle = mix(pale(c, 0.45), dark(c, 0.3), clamp(t * 1.1)); g.lineWidth = 0.9; g.stroke();
-    }
-  });
+  glow(g, 0, 32, 70, '255,190,90', 0.7);
+  g.lineWidth = 5; g.strokeStyle = INK; g.beginPath(); g.arc(0, 4, 6, 0, 7); g.stroke();
+  g.lineWidth = 2.4; g.strokeStyle = '#e0b355'; g.stroke();
+  inked(g, 'M-14,24 L14,24 L16,54 L-16,54 Z', '#ffc95e', [['M-7,24 L7,24 L8,54 L-8,54 Z', '#ffe9a8']]);
+  inked(g, 'M0,30 C6,38 6,48 0,50 C-6,48 -6,38 0,30 Z', '#fffdf0', [], 0.8);
+  line(g, 'M-7,24 L-8,54 M7,24 L8,54', 2.4);
+  inked(g, 'M-19,25 L-8,11 L8,11 L19,25 Z', '#d9a545', [['M3,8 L30,8 L30,30 L8,30 Z', '#8c6227']]);
+  inked(g, 'M-19,53 L19,53 L17,61 L-17,61 Z', '#d9a545', [['M4,50 L30,50 L30,64 L4,64 Z', '#8c6227']]);
 }
 function isolde(g, rng) {
-  // dawn through what is left of the window
-  g.fillStyle = ramp(g, 40, 0, 260, 380, '#7fa9d4', '#cfe0ea', '#ffe9c0', '#f3c98e', '#9db4cd');
-  g.fillRect(0, 0, 300, 380);
-  pool(g, 176, 110, 190, 190, '255,250,226', 1);
-  const glass = ['#6fa0d0', '#a9cbe4', '#f2c777', '#e8a86c', '#8fb7dc', '#f7e0a6'];
-  g.save();
-  g.globalAlpha = 0.6;
-  for (let r = 0; r < 4; r++) for (let i = 0, n = 10 + r * 5; i < n; i++) {
-    const a = 58 + r * 38, b = a + 34, t0 = (i / n) * 6.283 + r * 0.2, t1 = t0 + 6.283 / n - 0.03, at = (t, d) => [158 + cos(t) * d, 104 + sin(t) * d];
-    if (rng() < 0.42) { if (rng() < 0.6) fill(g, [at(t0, b), at(t0 + 0.12, b), at(t0 + 0.05, b - 14)], glass[i % 6]); continue; }
-    fill(g, [at(t0, a), at(t0, b), at((t0 + t1) / 2, b + 1), at(t1, b), at(t1, a)], glass[Math.floor(rng() * 6)]);
-  }
-  g.restore();
-  g.globalAlpha = 0.5;
-  for (const d of [56, 94, 132, 170]) { g.beginPath(); g.arc(158, 104, d, 0, 7); g.lineWidth = 1.6; g.strokeStyle = '#5c7390'; g.stroke(); }
-  for (let i = 0; i < 20; i++) if (i % 5) line(g, `M${158 + cos(i * 0.314) * 56},${104 + sin(i * 0.314) * 56} L${158 + cos(i * 0.314) * 208},${104 + sin(i * 0.314) * 208}`, 1.2, '#5c7390');
-  g.globalAlpha = 0.2;
-  for (let i = 0; i < 5; i++) fill(g, [[130 + i * 14, 60], [146 + i * 16, 60], [60 + i * 80, 400], [10 + i * 74, 400]], '#fffbe6');
-  g.globalAlpha = 1;
-
-  const ash = ['#fdfaf5', '#e3dedd', '#b9b4c0', '#676377'], far = ['#efedf0', '#cfcfda', '#a4a7bd', '#666a84'];
-  placed(g, 184, 196, 0, 1, () => { g.scale(-1, 1); wing(g, far); });
-  placed(g, 112, 198, 0, 1, () => wing(g, ash));
-  // a thin halo, cracked through
-  for (const [w, c] of [[4, '#a8762c'], [2.4, '#ffe08a']]) for (const [a, b] of [[-3.3, -1.72], [-1.62, -0.42], [-0.34, 0.3]]) { g.beginPath(); g.ellipse(150, 66, 60, 54, 0.1, a, b); g.strokeStyle = c; g.lineWidth = w; g.stroke(); }
-
-  g.save();
-  g.translate(0, -6);
-  const white = '#f8f6f8', cool = '#cbd9ec', blue = '#94b0d6', trim = '#6d9ccf', s = DAWN.skin, e = DAWN.ink;
-  // robe over the hips, then the breastplate
-  cel(g, 'M112,262 C100,310 92,350 84,402 L222,402 C216,350 208,306 194,262 Z', white, [['M176,262 C188,310 196,350 198,402 L230,402 L196,258 Z', cool], ['M140,270 C138,320 132,360 126,402 L144,402 C148,356 150,310 150,270 Z', cool], ['M166,270 C172,320 172,360 170,402 L180,402 C182,356 176,310 170,270 Z', blue]], 1.7);
-  const plate = 'M112,184 C104,206 104,236 112,258 C114,268 114,274 112,282 C136,294 172,294 196,282 C194,272 194,266 196,256 C204,234 204,206 192,184 C170,196 134,196 112,184 Z';
-  cel(g, plate, '#cfd9e2', [['M108,184 C116,204 116,236 122,258 C124,272 124,284 126,296 L100,290 L98,184 Z', '#f3f7f9'], ['M184,182 C190,206 188,234 180,258 C176,272 176,284 176,298 L204,292 L210,184 Z', '#8a9cb2']], 1.7);
-  line(g, 'M152,196 C154,216 153,240 152,262 M112,258 C136,270 172,270 196,257 M112,271 C136,283 172,283 196,271', 1.1, '#4d5d76');
-  shadeLines(g, rng, plate, [200, 196], [196, 284], [-16, 4], 22, '#34425a', 0.9);
-  placed(g, 171, 224, 0.05, 1, () => { symbol(g, 1, 0, 0, 19, '#d6a64e'); });
-  // neck and mail collar
-  cel(g, 'M133,130 C135,152 132,166 122,176 L178,176 C168,166 165,152 166,134 Z', s, [['M126,130 L170,134 L172,150 C160,150 146,158 140,178 L122,180 Z', DAWN.shade]], 1.2, e);
-  mail(g, rng, [[120, 168], [134, 175], [152, 178], [168, 175], [180, 168], [198, 188], [176, 199], [152, 202], [126, 199], [104, 188]], '#d6e0ea', 5);
-  line(g, 'M121,168 C134,180 166,181 180,168', 3, '#8a5f24'); line(g, 'M121,168 C134,180 166,181 180,168', 1.6, '#f0c76a');
-
-  // mantle over the far shoulder, and the raised arm in its wide sleeve
-  const upper = 'M180,182 C200,182 214,194 218,212 C222,236 220,262 214,288 C202,296 190,290 186,278 C190,250 190,214 180,182 Z';
-  cel(g, upper, white, [['M206,190 C212,220 208,256 200,296 L226,296 L226,200 Z', cool]], 1.6);
-  const sleeve = 'M190,284 C196,264 206,244 214,226 C220,224 228,226 231,231 C232,258 236,300 246,352 C228,366 204,366 186,352 C184,326 184,304 190,284 Z';
-  cel(g, sleeve, white, [['M224,232 C218,270 222,320 232,368 L252,360 L236,230 Z', cool], ['M200,262 C196,300 198,334 204,368 L214,368 C206,330 204,296 206,254 Z', cool], ['M214,240 C208,280 212,330 220,368 L227,368 C218,326 214,284 219,236 Z', blue]], 1.7);
-  shadeLines(g, rng, sleeve, [218, 246], [228, 356], [12, 3], 22, '#5f7fae');
-  line(g, 'M186,345 C204,359 228,359 245,345', 5.2, INK); line(g, 'M186,345 C204,359 228,359 245,345', 3.6, trim);
-  cel(g, 'M213,226 C218,221 228,222 232,231 C227,236 218,234 213,226 Z', '#6b84ad', [], 1.3);
-  // that hand: a loose fist, back towards us, with the lantern's ring over two fingers
-  cel(g, 'M214,230 C214,222 212,216 213,208 L231,207 C232,216 230,224 230,232 C226,235 218,234 214,230 Z', s, [['M224,204 C226,214 224,224 222,236 L236,236 L236,204 Z', DAWN.shade]], 1.2, e);
-  placed(g, 231, 206, 0.03, 0.88, () => lantern(g));
-  for (let i = 0; i < 4; i++) finger(g, [[215 + i * 0.6, 212 - i * 5], [226, 209.6 - i * 5], [235 - i * 1.1, 211 - i * 4.8]], 4.6, i < 1 ? DAWN.shade : s, e);
-  cel(g, 'M211,217 C208,208 209,199 214,194 C219,193 222,196 222,201 C222,208 222,214 220,219 Z', s, [], 0, e);
-  line(g, 'M212,220 C208,208 209,199 214,194.6', 1.2, e);
-  finger(g, [[215, 217], [219, 212], [223, 213]], 4.8, s, e);
-
-  // near arm: silver at the shoulder, sleeve to the elbow and back, the hand laid on her breastplate
-  const near = 'M88,196 C76,214 70,244 72,270 C74,288 84,298 98,296 C112,290 128,278 140,268 L131,250 C120,256 112,260 106,260 C108,238 114,216 116,200 Z';
-  const fall = 'M76,266 C76,300 70,336 60,372 C84,384 112,380 130,362 C136,332 140,300 145,272 C143,262 138,252 131,249 C116,260 98,268 76,266 Z';
-  cel(g, fall, white, [['M112,262 C116,300 112,344 102,386 L134,378 L146,270 L130,250 Z', cool], ['M90,268 C92,306 86,346 74,384 L86,384 C98,344 100,304 98,268 Z', cool], ['M122,262 C126,300 122,340 116,380 L126,376 C132,336 134,300 131,262 Z', blue]], 1.7);
-  shadeLines(g, rng, fall, [128, 270], [114, 366], [-12, 4], 26, '#5f7fae');
-  line(g, 'M62,364 C84,376 112,372 131,354', 5.2, INK); line(g, 'M62,364 C84,376 112,372 131,354', 3.6, trim);
-  cel(g, near, white, [['M112,200 C104,224 100,250 104,262 C116,262 126,256 134,250 L144,268 L100,300 C92,280 92,230 104,196 Z', cool]], 1.7);
-  line(g, 'M104,262 C96,266 88,266 80,262 M103,266 C98,274 92,278 84,280', 1.1, '#5f7fae');
-  inside(g, near, () => { for (let r = 0; r < 6; r++) for (let i = 0; i < 4; i++) { const x = 74 + i * 13 + (r % 2) * 6.5, y = 216 + r * 12; line(g, `M${x - 5},${y - 5} C${x - 5},${y + 4} ${x - 1},${y + 6} ${x},${y + 7} C${x + 1},${y + 6} ${x + 5},${y + 4} ${x + 5},${y - 5}`, 0.7, 'rgba(96,132,184,0.45)'); } });
-  cel(g, 'M131,249 C136,250 143,260 144,270 C139,270 132,260 131,249 Z', '#6b84ad', [], 1.2);
-  placed(g, 138, 259, -0.5, 1, () => {
-    for (const [y, l, c] of [[8, 25, DAWN.shade], [3.4, 30, s], [-1.4, 31, s], [-6, 28, s]]) finger(g, [[12, y * 0.8], [20, y - 0.6], [l, y + 1.6]], 4.4, c, e);
-    cel(g, 'M-3,-7 C3,-9 11,-10 17,-7.4 C19,-2 19,5 16,10 C10,12 3,10 -3,8 Z', s, [['M-3,3 C6,6 12,6 18,4 L16,14 L-3,12 Z', DAWN.shade]], 0, e);
-    line(g, 'M-3,-7 C3,-9 9,-10 15,-8.6 M-3,8 C3,10 10,12 15,10.4', 1.1, e);
-    finger(g, [[2, -7], [10, -13], [17, -15]], 4.8, s, e);
+  backdrop(g, rng, '#c9d6e0', '#8f97a0', ['#eef2f3', '#a9b8c6', '#f1dfb8'], 0.02);
+  pool(g, 146, 96, 170, 150, '255,246,216', 0.95);
+  for (const s of [1, -1]) wing(g, s);
+  for (const [w, c] of [[6.4, INK], [3.4, '#f0c65c']]) { g.beginPath(); g.arc(150, 78, 64, 0, 7); g.strokeStyle = c; g.lineWidth = w; g.stroke(); }
+  placed(g, 150, 116, 0, 1.12, () => inked(g, 'M0,-70 C36,-72 54,-46 52,-8 C52,24 50,52 42,82 L-42,82 C-50,52 -52,24 -52,-8 C-54,-46 -36,-72 0,-70 Z', HONEY[3]));
+  // breastplate, mantle and shoulder plates
+  inked(g, 'M96,196 L204,196 C212,240 206,300 200,400 L100,400 C94,300 88,240 96,196 Z', '#b3bcc4', [['M90,190 L116,190 C108,250 114,320 116,402 L84,402 Z', '#e8ebea'], ['M156,190 L214,190 L214,402 L162,402 C170,320 170,250 156,190 Z', '#626b78']], 2.4);
+  line(g, 'M150,206 L150,322 M98,318 C130,332 170,332 202,318', 2.2);
+  round(g, rng, [[202, 210], [204, 260], [200, 316]], [-26, 6], [0, 3], 22, 1.1);
+  for (const s of [-1, 1]) cloakSide(g, rng, s, ['#d3e3f0', '#a9c4db', '#7898b6', '#4a6684', '#26364c']);
+  g.save(); g.translate(150, 0);
+  sides(g, (s) => {
+    for (const d of [20, 0]) inked(g, `M36,${204 + d} C46,${184 + d} 82,${182 + d} 102,${206 + d} C112,${218 + d} 114,${232 + d} 110,${240 + d} C90,${222 + d} 62,${218 + d} 42,${226 + d} Z`, s < 0 ? '#c9d0d5' : '#828c99', [[`M36,${194 + d} C60,${182 + d} 90,${186 + d} 106,${206 + d} C80,${196 + d} 58,${198 + d} 38,${208 + d} Z`, s < 0 ? '#f6f6f2' : '#b4bcc5']], 2.4);
   });
-  for (const [d, k] of [[24, 0], [12, 0], [0, 1]]) cel(g, `M${74 - d * 0.18},${222 + d} C${69 - d * 0.1},${196 + d} 84,${178 + d} 104,${178 + d} C118,${178 + d} 126,${188 + d} 126,${204 + d} C110,${199 + d} 88,${206 + d} ${74 - d * 0.18},${222 + d} Z`, '#cdd8e2', [[`M${60},${230 + d} C68,${194 + d} 86,${182 + d} 106,${176 + d} L70,${176 + d} Z`, '#ffffff'], [`M112,${176 + d} C120,${188 + d} 118,${198 + d} 112,${204 + d} L132,${208 + d} L132,${176 + d} Z`, '#8fa2b8']], k ? 1.7 : 1.4);
-  line(g, 'M78,213 C90,201 108,196 122,199', 1.4, '#d6a64e');
   g.restore();
+  // neck and gorget
+  inked(g, 'M127,150 C128,176 124,186 112,198 L188,198 C176,186 172,176 173,150 Z', FAIR.skin, [['M120,146 L180,146 L190,202 L164,202 C168,186 150,186 128,172 Z', FAIR.shade]]);
+  inked(g, 'M112,188 C130,202 170,202 188,188 L198,212 C172,230 128,230 102,212 Z', '#c3cad0', [['M156,190 L200,184 L204,232 L160,232 Z', '#6d7683'], ['M108,186 L122,192 L118,226 L98,218 Z', '#f2f3f0']], 2.4);
+  // the lantern on its chain
+  for (const [w, c] of [[5, INK], [2.6, '#e0b355']]) line(g, 'M108,214 C122,228 138,238 150,240 C162,238 178,228 192,214', w, c);
+  for (const x of [108, 192]) rivet(g, x, 213, 5.4, '#e0b355');
+  placed(g, 150, 236, 0, 1, () => lantern(g));
 
-  placed(g, 149, 104, 0.12, 0.72, () => {
-    const rope = [[-50, 44], [-56, 78], [-46, 120], [-34, 160], [-34, 200]], n = 9;
-    tress(g, rng, [[[-60, 40], [-80, 70], [-84, 104], [-104, 134]], [[-54, 46], [-72, 76], [-74, 110], [-90, 146]]], HONEY, { n: 4, w: 5, lines: 2, uneven: 0.3 });
-    for (let i = 0; i < n; i++) {
-      const t = i / n, [x, y] = [0, 1].map((k) => along(rope, t, (p) => p[k])), [x2, y2] = [0, 1].map((k) => along(rope, min(1, t + 0.05), (p) => p[k])), a = atan2(y2 - y, x2 - x) - PI / 2, w = 20 * (1 - t * 0.4);
-      placed(g, x, y, a, w / 19, () => { const q = i % 2 ? -1 : 1; g.scale(q, 1); cel(g, 'M-15,-6 C-16,8 -6,22 8,27 C17,22 19,8 14,-4 C6,-12 -8,-14 -15,-6 Z', HONEY[1], [[q > 0 ? 'M-15,-6 C-14,10 -4,22 8,28 L-20,28 Z' : 'M14,-4 C16,8 14,20 8,28 L24,28 L24,-8 Z', HONEY[2]], [q > 0 ? 'M0,-6 C8,-2 11,6 10,14 C6,8 2,2 -4,-2 Z' : 'M-10,-3 C-8,6 -4,12 2,17 C-6,14 -12,6 -10,-3 Z', HONEY[0]]], 1.2, HONEY[3]); line(g, 'M-8,-7 C-7,6 0,16 7,22', 0.7, HONEY[3]); });
+  placed(g, 150, 116, 0, 1.12, () => {
+    calmFace(g, FAIR);
+    for (const s of [1, -1]) curtain(g, rng, s, [[[0, -42], [17, -36], [29.5, -20], [34.6, 2], [34.6, 26], [33, 56]], [[0, -58], [25, -53], [42, -28], [45, 2], [43, 30], [34, 60]], [[0, -72], [32, -70], [53, -40], [55, 0], [51, 34], [36, 66]]], HONEY);
+    brush(g, [[0, -72], [0.6, -58], [0, -42]], 1.8, HONEY[3], 0.7);
+    // the braid, over one shoulder
+    const rope = [[-38, 56], [-46, 76], [-50, 100], [-49, 126], [-45, 150]];
+    inked(g, 'M-52,146 C-57,160 -52,172 -45,184 C-38,172 -36,160 -39,146 Z', HONEY[1], [['M-45,140 L-30,140 L-30,186 L-46,186 Z', HONEY[2]]]);
+    brush(g, rope, 17, HONEY[3], 0.4);
+    for (let i = 10; i >= 0; i--) {
+      const [x, y] = [0, 1].map((k) => along(rope, i / 10.6, (p) => p[k])), q = i % 2 ? 1 : -1, k = 1 - i * 0.025;
+      placed(g, x + q * 4.4 * k, y, q * -0.72, k, () => inked(g, 'M-11,0 C-9,-9 8,-9 12,0 C8,8 -7,9 -11,0 Z', HONEY[1], [['M-12,2 C-4,5 6,4 14,-1 L14,12 L-12,12 Z', HONEY[2]], ['M-6,-4 C0,-7 6,-5 8,-2 C3,-4 -1,-4 -6,-4 Z', HONEY[0]]]));
     }
-    tress(g, rng, [[[-41, 204], [-47, 218], [-43, 240]], [[-27, 204], [-22, 220], [-32, 244]]], HONEY, { n: 6, w: 6, lines: 3, uneven: 0.25 });
-    cel(g, 'M-44,197 L-25,197 L-25,207 L-44,207 Z', trim, [], 1.2);
-    braidedHead(g, rng);
+    inked(g, 'M-53,143 L-38,143 L-38,151 L-53,151 Z', '#7898b6');
   });
-
-  // feathers and embers going past
-  for (const [x, y, t, k] of [[70, 128, 0.7, 0.34], [238, 118, 2.5, 0.3], [246, 300, 0.4, 0.34]]) placed(g, x, y, t, k, () => plume(g, 0, 0, 0, 52, 20, ash));
-  g.save();
-  g.globalCompositeOperation = 'screen';
-  pool(g, 214, 60, 130, 150, '255,232,180', 0.5);
-  pool(g, 224, 204, 90, 90, '255,190,96', 0.45);
-  g.restore();
-  for (let i = 0; i < 40; i++) { const x = 50 + rng() * 210, y = rng() * 380; if (hypot(x - 150, y - 108) < 58) continue; const r = 0.6 + rng() * 1.5; pool(g, x, y, r * 4, r * 4, '255,200,110', 0.7); blob(g, x, y, r, r, '#fff6d8'); }
 }
+const FAIR = { skin: '#e8bd9b', shade: '#c08c6c', deep: '#7c4a37', rgb: '124,74,55', flush: '205,100,80', iris: '#5f86a8', lips: '#b8695a', brow: '#6e4728' };
 
 // ---- Maren Sedge, the Marsh Wolf --------------------------------------------
-const TEAL = ['#e9fffa', '#7ff0dc', '#1f8f8e', '#0c3a44'];
-function hook(g, rng) { // grip at the origin, blade rising along -y and curling to the left
-  glow(g, -16, -84, 84, '80,240,215', 0.55);
-  limb(g, [[0, 30], [0, -16]], 8, INK); limb(g, [[0, 30], [0, -16]], 5.4, '#5b2a2c');
-  for (let y = -10; y < 28; y += 6) line(g, `M-3,${y + 3} L3,${y - 1}`, 1.1);
-  const d = 'M-5,-18 C-7,-52 -2,-84 -14,-108 C-24,-128 -48,-134 -66,-118 C-74,-110 -77,-100 -76,-88 C-68,-104 -52,-112 -38,-104 C-20,-94 -20,-70 -14,-48 C-12,-36 -8,-28 -5,-18 Z';
-  const blade = 'M6,-18 C10,-54 14,-88 0,-114 C-14,-138 -48,-146 -70,-126 C-80,-116 -84,-102 -80,-84 C-72,-102 -54,-112 -38,-104 C-20,-94 -16,-60 -6,-18 Z';
-  cel(g, blade, '#5d7f8e', [['M8,-14 C12,-54 16,-88 2,-114 C-12,-140 -48,-148 -72,-128 C-50,-136 -22,-130 -8,-108 C6,-84 2,-50 0,-14 Z', '#c9e2e6']], 1.6, '#0a2630');
-  inside(g, blade, () => { line(g, d, 7, 'rgba(60,220,200,0.55)'); line(g, 'M-6,-18 C-16,-60 -20,-94 -38,-104 C-54,-112 -72,-102 -80,-84', 5, TEAL[1]); line(g, 'M-6,-18 C-16,-60 -20,-94 -38,-104 C-54,-112 -72,-102 -80,-84', 2.2, '#f2fffc'); });
-  for (const [x, y] of [[2, -50], [2, -72], [-4, -94]]) line(g, `M${x},${y} l4,-5 l1,6 l-4,5 Z`, 0.9, '#1f8f8e');
-  cel(g, 'M-10,-20 C-4,-25 4,-25 10,-20 L8,-13 L-8,-13 Z', '#c89a48', [['M2,-26 L12,-20 L8,-12 L2,-12 Z', '#7a5426']], 1.3);
-}
+const SILVER = ['#e9ebef', '#c3c7d1', '#8f94a5', '#4e5264'];
+const ELF = { skin: '#dfc0ae', shade: '#ab8680', deep: '#6b4448', rgb: '107,68,72', flush: '190,90,90', iris: '#5f9488', lips: '#a55a58', brow: '#777b8a' };
 function maren(g, rng) {
-  g.fillStyle = ramp(g, 0, 0, 0, 380, '#0d1b3a', '#173a5c', '#1f5a6e', '#0d2c3c');
-  g.fillRect(0, 0, 300, 380);
-  pool(g, 186, 86, 190, 170, '150,205,235', 0.75);
-  blob(g, 188, 84, 66, 66, '#e8f4fb'); pool(g, 172, 66, 60, 60, '255,255,255', 0.9);
-  for (const [x, y, r] of [[214, 60, 12], [226, 98, 9], [196, 122, 10]]) pool(g, x, y, r * 1.5, r, '140,175,210', 0.5);
-  // drowned trees and their red leaves
-  const trunk = (x, w, lean, c) => { cel(g, `M${x - w},300 C${x - w * 0.6},200 ${x + lean - w * 0.6},100 ${x + lean * 1.4 - w * 0.5},-10 L${x + lean * 1.4 + w * 0.5},-10 C${x + lean + w * 0.5},100 ${x + w * 0.5},200 ${x + w},300 Z`, c, [], 0); };
-  trunk(92, 6, 10, '#1b4459'); trunk(246, 7, -14, '#1b4459'); trunk(36, 13, 14, '#0e2436'); trunk(284, 14, -12, '#0e2436');
-  for (const p of ['M44,150 C66,120 84,108 116,96', 'M48,96 C64,70 80,58 104,44', 'M274,140 C256,112 244,104 224,96']) line(g, p, 4, '#0e2436');
-  const leaves = [[40, 40, 52], [92, 26, 44], [18, 110, 40], [84, 84, 30], [276, 30, 46], [290, 96, 36], [236, 14, 30], [112, 92, 14]];
-  for (const [tone, k] of [['#4a1526', 1], ['#86202c', 0.86], ['#c43a38', 0.6]]) for (const [cx, cy, R] of leaves) for (let i = 0; i < R * 0.7; i++) { const t = rng() * 6.3, d = sqrt(rng()) * R * k, x = cx + cos(t) * d - (1 - k) * 8, y = cy + sin(t) * d * 0.7 - (1 - k) * 10; blob(g, x, y, 4.6, 2.2, tone, t); }
-  // water, with the moon broken on it
-  g.fillStyle = ramp(g, 0, 268, 0, 380, '#1f5a6a', '#123c4c', '#0a2430');
-  g.fillRect(0, 268, 300, 112);
-  g.fillStyle = ramp(g, 0, 236, 0, 300, 'rgba(110,180,190,0)', 'rgba(110,180,190,0.5)', 'rgba(110,180,190,0)'); // mist where the wood meets the water
-  g.fillRect(0, 236, 300, 64);
-  for (let i = 0; i < 46; i++) { const y = 272 + rng() * 106, x = 190 + (rng() - 0.5) * (60 + (y - 268) * 1.6), l = 8 + rng() * 26; g.globalAlpha = 0.25 + rng() * 0.5; brush(g, [[x - l, y], [x, y - 0.8], [x + l, y]], 1.6, i % 3 ? '#9fe6e0' : '#f2fffc'); }
-  g.globalAlpha = 1;
-  for (const [x, y, k] of [[64, 300, 1], [84, 330, 0.8], [238, 306, 1], [262, 340, 1.1], [50, 356, 1.2], [226, 364, 0.9]]) { // marsh lights in leaf
-    glow(g, x, y - 12 * k, 34 * k, '70,240,215', 0.6);
-    for (const a of [-1, -0.5, 0, 0.5, 1]) brush(g, [[x, y], [x + a * 9 * k, y - 14 * k], [x + a * 19 * k, y - (24 - abs(a) * 9) * k]], 5 * k, a ? '#49cdbd' : '#c8fff4', 0.5);
+  backdrop(g, rng, '#a9bbb8', '#3c5254', ['#cfdcd6', '#7d9695', '#5a7475'], 0.02);
+  pool(g, 146, 96, 160, 140, '236,243,232', 0.75);
+  for (const [x, w, c] of [[74, 5, '#83999a'], [232, 6, '#7a9192'], [40, 11, '#4c6365'], [268, 13, '#435a5d']]) fill(g, [[x - w, 300], [x - w * 0.6, 0], [x + w * 0.6, 0], [x + w, 300]], c);
+  placed(g, 150, 116, 0, 1.12, () => inked(g, 'M0,-70 C36,-72 54,-46 52,-8 C52,24 54,60 52,96 L-52,96 C-54,60 -52,24 -52,-8 C-54,-46 -36,-72 0,-70 Z', SILVER[3]));
+  // leather coat under a dark-red cloak
+  inked(g, 'M96,196 L204,196 C212,240 206,300 200,400 L100,400 C94,300 88,240 96,196 Z', '#5a4438', [['M90,190 L112,190 C104,250 110,320 112,402 L84,402 Z', '#8a6b55'], ['M156,190 L214,190 L214,402 L162,402 C168,320 168,250 156,190 Z', '#2f2420']], 2.4);
+  line(g, 'M150,206 L150,400', 2.4);
+  for (const y of [246, 274, 302]) { line(g, `M122,${y} L178,${y}`, 11); line(g, `M122,${y} L178,${y}`, 7, '#7d5a44'); rivet(g, 150, y, 4, '#cfc6b4'); }
+  for (const s of [-1, 1]) cloakSide(g, rng, s, ['#b04a43', '#8f2f30', '#6b2026', '#42151b', '#210c10']);
+  const fur = ['#efeae0', '#d3cbbf', '#b5ab9f'], dim = ['#a89e94', '#8b8279', '#c2b8ac'];
+  for (let r = 0; r < 4; r++) {
+    const y = 232 - r * 11, reach = 1 - r * 0.1;
+    pelt(g, rng, row(rng, [150 - 126 * reach, y + 8], [150 - 32, y - 14], 13, (t) => 2.3 - t * 0.8), fur, 27, 5);
+    pelt(g, rng, row(rng, [150 + 32, y - 14], [150 + 126 * reach, y + 8], 13, (t) => 1.65 - t * 0.8), dim, 27, 5);
   }
-
-  // hair, streaming away on the wind behind her
-  tress(g, rng, [
-    [[164, 34], [206, 26], [246, 44], [286, 40], [336, 18]], [[184, 56], [222, 62], [258, 82], [298, 80], [340, 62]],
-    [[196, 86], [228, 112], [262, 130], [300, 130], [340, 118]], [[196, 116], [224, 160], [258, 184], [298, 190], [340, 184]],
-    [[188, 140], [208, 196], [234, 240], [266, 266], [312, 284]], [[172, 150], [186, 210], [204, 262], [228, 300], [262, 324]]],
-  SILVER, { n: 26, w: 23, lines: 19, uneven: 0.34, sheetFill: 0.8, peak: 0.3 });
-
-  // the other blade, slung on her back
-  placed(g, 96, 214, -0.1, 0.96, () => hook(g, rng));
-
-  // cloak: red outside, teal within
-  const RED = ['#e0433c', '#b3262b', '#741a26', '#3a0f1c'];
-  cel(g, 'M112,184 C84,196 70,232 60,280 C50,320 40,350 22,392 L272,392 C262,340 250,290 236,246 C228,216 214,196 190,184 Z', '#1c5862', [['M112,184 C92,220 88,300 70,392 L120,392 L130,200 Z', '#123a46'], ['M190,190 C210,230 220,310 222,392 L280,392 L230,220 Z', '#123a46']], 1.8);
-  // fitted leather and scale
-  const torso = 'M120,186 C106,206 106,232 117,258 C120,280 112,320 100,392 L204,392 C200,340 190,296 188,264 C198,238 199,206 186,186 Z';
-  cel(g, torso, '#2a5560', [['M168,180 C182,210 178,240 168,266 C172,310 176,350 178,392 L210,392 L206,180 Z', '#17343f'], ['M118,186 C106,206 106,232 118,256 L128,254 C118,230 120,206 132,188 Z', '#4f96a0']], 1.7);
-  inside(g, torso, () => {
-    for (let r = 0; r < 11; r++) for (let i = 0; i < 13; i++) { const x = 100 + i * 9 + (r % 2) * 4.5, y = 196 + r * 7; line(g, `M${x - 4.5},${y} C${x - 4},${y + 5} ${x + 4},${y + 5} ${x + 4.5},${y}`, 0.9, x > 170 ? '#081c24' : '#0f2f3a'); if (x < 160 && (i + r) % 3 === 0) line(g, `M${x - 2.6},${y + 1.6} C${x - 1.6},${y + 3} ${x},${y + 3.2} ${x + 1},${y + 3}`, 0.9, '#8fd6d2'); }
-    shape(g, 'M96,264 C130,280 166,280 206,264 L210,296 C170,310 130,310 92,296 Z', '#6b3a34'); shape(g, 'M168,276 L210,264 L212,296 L172,308 Z', '#3f2126');
-    line(g, 'M96,264 C130,280 166,280 206,264 M92,296 C130,310 170,310 210,296', 1.5);
-    line(g, 'M96,268 C130,284 166,284 206,268', 1, '#d9a855');
-    for (let i = 0; i < 5; i++) { const x = 92 + i * 24; cel(g, `M${x},297 L${x + 25},299 L${x + 23},366 L${x + 12},380 L${x},366 Z`, i % 2 ? '#7a2028' : '#a32a2e', [[`M${x + 14},296 L${x + 30},296 L${x + 30},384 L${x + 14},384 Z`, '#561822']], 1.3); }
-    // the strap that carries the blade
-    line(g, 'M112,200 C132,222 160,246 198,268', 10.6, INK); line(g, 'M112,200 C132,222 160,246 198,268', 8, '#6b3a34'); line(g, 'M114,199 C134,221 162,244 200,266', 1, '#a5695a');
-  });
-  placed(g, 144, 231, 0.66, 1, () => cel(g, 'M-7,-7 L7,-7 L7,7 L-7,7 Z M-3.4,-3.6 L-3.4,3.6 L3.4,3.6 L3.4,-3.6 Z', '#d9a855', [], 1.2));
-  // neck, and the high collar standing round it
-  cel(g, 'M133,136 C134,158 131,172 128,186 L168,188 C165,172 165,158 168,140 Z', NIGHT.skin, [['M170,136 L130,134 L131,150 C142,150 152,160 156,190 L172,190 Z', NIGHT.shade]], 1.2, NIGHT.ink);
-  cel(g, 'M124,196 C122,184 121,174 117,164 C130,174 140,182 150,194 C162,182 174,172 187,160 C188,174 190,186 190,198 C170,214 142,212 124,196 Z', '#7a2028', [['M150,194 C164,182 176,172 187,160 L194,200 L150,212 Z', '#4a141f'], ['M117,164 C124,174 126,184 126,198 L134,202 C134,188 128,174 117,164 Z', '#c43a38']], 1.6);
-  line(g, 'M120,169 C132,178 142,186 150,196 C162,186 174,178 185,166', 1.1, '#e2b863');
-  // the red falls from both shoulders
-  const left = 'M120,186 C96,190 82,206 76,232 C70,280 54,330 26,392 L92,392 C106,340 112,290 104,250 C104,222 110,202 124,196 Z';
-  cel(g, left, RED[1], [['M104,240 C98,290 88,340 70,392 L96,392 C110,340 114,290 106,240 Z', RED[2]], ['M84,232 C78,280 66,330 44,392 L54,392 C74,330 86,280 92,226 Z', RED[2]], ['M112,190 C92,196 82,212 78,232 C74,270 62,310 48,350 C64,310 82,260 88,226 C92,210 100,198 112,190 Z', RED[0]]], 1.7);
-  shadeLines(g, rng, left, [106, 236], [92, 390], [-13, 5], 40, RED[3], 0.8);
-  const right = 'M184,186 C212,190 232,206 240,238 C248,284 258,336 276,392 L216,392 C212,350 206,300 206,262 C206,230 200,206 184,196 Z';
-  cel(g, right, RED[1], [['M210,220 C222,280 228,340 230,392 L246,392 C242,330 236,270 224,220 Z', RED[2]], ['M238,244 C244,300 254,350 264,392 L284,392 L240,230 Z', RED[2]], ['M226,210 C236,250 244,300 252,350 C250,300 244,250 235,218 Z', RED[0]]], 1.7);
-  shadeLines(g, rng, right, [214, 240], [232, 390], [15, 5], 40, RED[3], 0.8);
-
-  // near arm: sleeve to the elbow, bracer to the wrist, the lowered blade in her fist
-  placed(g, 176, 300, -1.36, 0.94, () => hook(g, rng));
-  const S = '#2a5560', D = '#17343f';
-  cel(g, 'M200,222 C214,216 230,220 234,234 C240,252 242,268 240,282 C236,294 222,296 214,288 C212,266 208,244 200,222 Z', S, [['M224,216 C230,244 230,270 224,298 L246,298 L246,216 Z', D], ['M206,226 C212,246 216,264 217,284 L213,288 C211,264 206,244 200,224 Z', '#4f96a0']], 1.6);
-  line(g, 'M214,262 C222,268 232,268 240,262 M213,270 C222,276 232,276 240,270', 1.1, '#0b222b');
-  cel(g, 'M240,278 C240,292 234,302 222,306 C212,309 202,310 193,309 L189,293 C200,291 210,286 216,276 C224,270 236,270 240,278 Z', '#6b3a34', [['M242,282 C232,298 212,304 190,303 L192,312 L246,312 Z', '#3f2126']], 1.6);
-  for (const p of ['M216,277 C221,287 225,297 226,304', 'M196,292 C199,298 200,304 200,309']) { line(g, p, 3.4, INK); line(g, p, 1.7, '#d9a855'); }
-  {
-    const s = NIGHT.skin, e = NIGHT.ink;
-    cel(g, 'M193,293 C186,288 177,287 169,290 C166,294 166,299 168,303 L190,308 C193,304 194,298 193,293 Z', s, [], 1.2, e);
-    for (let i = 3; i >= 0; i--) finger(g, [[170 + i * 5.4, 292.6 - i * 0.2], [168.6 + i * 5.4, 300], [171 + i * 5.2, 307.4 + i * 0.3]], 4.6, i > 2 ? NIGHT.shade : s, e);
-    finger(g, [[186, 291], [176, 288.6], [166, 290]], 4.8, s, e);
-  }
-
-  // wolf skull on the shoulder, bedded in short pale fur
-  const fur = ['#fbf8fa', '#dcd7e2', '#b8b2c8'], ring = (k, a) => [212 + cos(a) * 35 * k, 216 + sin(a) * 25 * k];
-  curve(g, Array.from({ length: 12 }, (_, i) => ring(1, i * 0.5236))); g.fillStyle = '#8f89a6'; g.fill();
-  for (const [k, n] of [[1, 54], [0.84, 46], [0.66, 38], [0.46, 28]]) for (let i = 0; i < n; i++) {
-    const a = (i / n) * 6.283 + rng() * 0.08, [x, y] = ring(k, a), l = 9 + rng() * 5, dx = cos(a) * 0.7 + 0.2, dy = sin(a) * 0.6 + 0.62, tip = [x + dx * l, y + dy * l], mid = [x + dx * l * 0.5 + 1.2, y + dy * l * 0.45];
-    brush(g, [[x, y], mid, tip], 5.4, '#4b4a68', 0.2);
-    brush(g, [[x, y], mid, [tip[0] - dx, tip[1] - dy]], 4, fur[(i + (sin(a) > 0.3 ? 1 : 0)) % 3], 0.2);
-  }
-  placed(g, 211, 206, 0.24, 0.72, () => {
-    cel(g, 'M0,-34 C-16,-34 -28,-22 -27,-8 C-33,0 -32,6 -24,12 C-16,16 -14,28 -11,42 C-8,50 8,50 11,42 C14,28 16,16 24,12 C32,6 33,0 27,-8 C28,-22 16,-34 0,-34 Z', '#f3ead9', [['M6,-36 C22,-34 32,-20 30,-6 C36,4 30,10 24,14 C16,18 14,32 12,46 L4,50 C8,30 8,10 4,-10 Z', '#bcaea9']], 2.2);
-    for (const s of [-1, 1]) { shape(g, `M${s * 6},0 C${s * 10},-9 ${s * 20},-9 ${s * 23},-2 C${s * 20},7 ${s * 11},8 ${s * 6},0 Z`, '#1d1626'); shape(g, `M${s * 10},40 L${s * 5},46 L${s * 8},60 Z`, '#fffaf0'); line(g, `M${s * 10},40 L${s * 5},46 L${s * 8},60 Z`, 1.4); }
-    shape(g, 'M-5,36 L0,30 L5,36 L2,41 L-2,41 Z', '#1d1626');
-    line(g, 'M0,-32 C-1,-18 1,-6 0,8 M-14,-26 C-11,-20 -15,-16 -12,-12', 1.4, '#6b5a5e');
-  });
-
-  placed(g, 149, 104, -0.09, 0.72, () => { g.scale(-1, 1); silverHead(g, rng); warPaint(g); });
-
-  g.save();
-  g.globalCompositeOperation = 'screen';
-  pool(g, 214, 60, 120, 120, '120,180,230', 0.42);
-  pool(g, 84, 330, 100, 70, '40,200,180', 0.3);
+  // neck and high collar
+  inked(g, 'M128,150 C129,176 126,190 118,204 L182,204 C174,190 171,176 172,150 Z', ELF.skin, [['M120,146 L180,146 L190,206 L162,206 C168,186 150,186 128,172 Z', ELF.shade]]);
+  g.save(); g.translate(150, 0);
+  sides(g, (s) => inked(g, 'M0,232 C8,212 18,194 27,168 C36,176 44,190 46,204 C36,222 18,234 0,240 Z', s < 0 ? '#8f2f30' : '#5a1b22', [[s < 0 ? 'M27,166 C40,176 46,194 48,206 C40,196 32,188 24,184 Z' : 'M0,232 C8,212 18,194 27,168 C28,196 14,222 0,244 Z', s < 0 ? '#b04a43' : '#36100f']], 2.4));
   g.restore();
-  for (let i = 0; i < 44; i++) { const x = 44 + rng() * 220, y = 20 + rng() * 350, r = 0.5 + rng() * 1.4; if (hypot(x - 145, y - 110) < 58) continue; pool(g, x, y, r * 4.5, r * 4.5, '90,245,220', 0.75); blob(g, x, y, r, r, '#eafffa'); }
-  for (let i = 0; i < 16; i++) { const x = 40 + rng() * 230, y = rng() * 340; if (hypot(x - 145, y - 110) > 60) blob(g, x, y, 3.4, 1.6, i % 3 ? '#c43a38' : '#ef6a55', rng() * 3); }
+  rivet(g, 150, 234, 6, '#cfc6b4');
+
+  placed(g, 150, 116, 0, 1.12, () => {
+    calmFace(g, { ...ELF, paint: () => brush(g, [[-30, 11], [-14, 12.4], [0, 11.4], [14, 12.4], [30, 11]], 5, '#a3262a', 0.5) });
+    for (const s of [1, -1]) curtain(g, rng, s, [[[0, -43], [16, -37], [28.5, -22], [34, 0], [36, 34], [39, 74], [46, 118]], [[0, -58], [25, -53], [42, -28], [45, 2], [47, 38], [50, 76], [48, 122]], [[0, -72], [32, -70], [53, -40], [55, 0], [58, 40], [61, 78], [51, 120]]], SILVER);
+    brush(g, [[0, -72], [0.6, -58], [0, -43]], 1.8, SILVER[3], 0.7);
+    sides(g, (s) => {
+      inked(g, 'M35,0 C44,-7 58,-15 80,-27 C73,-11 60,7 45,18 C41,21 37,21 35,18 Z', s < 0 ? ELF.skin : mix(ELF.skin, ELF.shade, 0.5), [['M41,7 C50,-1 62,-9 80,-27 L84,-10 L46,24 L43,14 Z', s < 0 ? mix(ELF.skin, ELF.shade, 0.6) : ELF.shade]]);
+      brush(g, [[40, 13], [46, 4], [62, -8]], 1.4, ELF.deep);
+    });
+  });
+
+  // wolf skull on the far shoulder
+  placed(g, 214, 212, 0.16, 0.78, () => {
+    inked(g, 'M0,-34 C-16,-34 -28,-22 -27,-8 C-33,0 -32,6 -24,12 C-16,16 -14,28 -11,42 C-8,50 8,50 11,42 C14,28 16,16 24,12 C32,6 33,0 27,-8 C28,-22 16,-34 0,-34 Z', '#e9e0cc', [['M6,-36 C22,-34 32,-20 30,-6 C36,4 30,10 24,14 C16,18 14,32 12,46 L4,50 C8,30 8,10 4,-10 Z', '#a99d8c']], 2.8);
+    sides(g, () => { g.fillStyle = INK; g.fill(new Path2D('M6,0 C10,-9 20,-9 23,-2 C20,7 11,8 6,0 Z')); });
+    g.fill(new Path2D('M-5,36 L0,30 L5,36 L2,41 L-2,41 Z'));
+    line(g, 'M0,-32 C-1,-18 1,-6 0,8 M-21,13 C-15,12 -11,16 -10,22 M21,13 C15,12 11,16 10,22 M-4,43 L-4,48 M0,43 L0,49 M4,43 L4,48', 1.6);
+  });
+
+  // the hooked blade, upright in a gloved fist
+  placed(g, 94, 286, -0.04, 1, () => {
+    inked(g, 'M-6,-14 C-11,-50 1,-76 -2,-100 C-4,-116 -16,-122 -34,-106 C-33,-130 -14,-150 4,-142 C22,-132 20,-98 15,-66 C12,-46 9,-30 7,-14 Z', '#8d989e', [['M-6,-14 C-11,-50 1,-76 -2,-100 C-4,-116 -16,-122 -34,-106 C-24,-128 2,-132 6,-106 C9,-84 0,-50 0,-14 Z', '#eef0ec']], 2.4);
+    line(g, 'M0,-12 L0,60', 12); line(g, 'M0,-12 L0,60', 8, '#4a3a30');
+    inked(g, 'M-15,-18 L15,-18 L13,-9 L-13,-9 Z', '#b9a88a', [['M2,-20 L18,-20 L18,-6 L2,-6 Z', '#6e6250']]);
+    inked(g, 'M-20,14 C-24,40 -28,80 -30,120 L26,120 C24,80 22,44 18,18 Z', '#5a4438', [['M4,10 L30,10 L30,122 L6,122 Z', '#2f2420']], 2.4);
+    for (let i = 0; i < 4; i++) inked(g, `M-15,${-6 + i * 9} C-6,${-9 + i * 9} 8,${-9 + i * 9} 14,${-5 + i * 9} C17,${-2 + i * 9} 16,${3 + i * 9} 12,${4 + i * 9} L-14,${4 + i * 9} Z`, '#7d5a44', [[`M4,${-10 + i * 9} L20,${-10 + i * 9} L20,${6 + i * 9} L4,${6 + i * 9} Z`, '#4b352a']], 1.8);
+  });
 }
 
 // ---- Lucen Vire, the Pale Prince -------------------------------------------
@@ -955,7 +746,7 @@ function lucen(g, rng) {
 
 const PAINT = [brannoch, isolde, maren, lucen];
 // Where the head is: centre x, centre y, half the side of a square around it.
-export const HEADS = [[150, 116, 84], [150, 100, 76], [150, 102, 76], [150, 116, 86]];
+export const HEADS = [[150, 116, 84], [150, 114, 84], [150, 114, 84], [150, 116, 86]];
 
 // One painting takes a noticeable moment, so each is made once and copied from then on.
 const made = [];
@@ -995,7 +786,7 @@ function paint(g, house) {
   g.fillRect(0, 0, 300, 380);
   for (let i = 0; i < 26; i++) { // drifting ash
     const x = rng() * 300, y = rng() * 380, r = 0.5 + rng() * 1.4;
-    if ((house === 1 || house === 2) && hypot(x - 150, y - 110) < 56) continue;
+    if ((house === 1 || house === 2) && hypot(x - 150, y - 110) < 66) continue;
     blob(g, x, y, r * 1.5, r, i % 5 ? 'rgba(240,232,214,0.6)' : pale(EMPIRES[house].colour, 0.3), rng() * 3);
   }
   g.restore();

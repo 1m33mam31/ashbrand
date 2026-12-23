@@ -167,7 +167,7 @@ export const UPGRADES = {
 export const UPGRADE_TICKS = 25 * TICKS;
 export const TRADE = { lot: 100, start: 0.7, step: 0.04, least: 0.25, back: 0.01 }; // sell 100 of one for 70 of another, less each time; recovers `back` every 5 s
 export const POST = { xp: 1, goods: 1.2 }; // per second, whichever the owner chooses
-export const TREASURE = { count: 3, ticks: 4 * TICKS, blood: 25 }; // per quarter; a hero must stand by it so long, and it takes hp every second
+export const TREASURE = { count: 3, ticks: 4 * TICKS, blood: 25, finds: [{ food: 200 }, { wood: 200 }, { silver: 150 }, { xp: 80 }] }; // per quarter; a hero must stand by it so long, and it takes hp every second
 const all = (gives, names) => names.map((name, i) => ({ name, ...gives[i] }));
 // Reaching an age, a race takes one of two gifts. CARDS: each can be sent for once.
 export const GIFTS = [

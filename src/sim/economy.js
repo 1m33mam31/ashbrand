@@ -1,8 +1,11 @@
 import {
-  BUILDINGS, FARM, FARM_SLOTS, HERO_AURA, HOUSES, MAX_POP, MAX_TURRETS, MOVE_WAIT, QUEUE_LIMIT, REPAIR_RATE, RESOURCES, SEARCH_RANGE,
-  SPECIALS, TICKS, TURRETS, UNITS, buildTicksOf, buildingOf, priceOf, trainsAt,
+  BUILDINGS, FARM, FARM_SLOTS, GROWTH, HERO_AURA, HOUSES, HUNT, MAX_POP, MAX_TURRETS, MOVE_WAIT, QUEUE_LIMIT, REPAIR_RATE, RESOURCES, SEARCH_RANGE,
+  SPECIALS, TICKS, TURRETS, UNITS, ageFor, boostOf, buildTicksOf, buildingOf, priceOf, trainsAt,
 } from './data.js';
 import { apart, bestTile, claimedTiles, hasWayOut, passOf, sendTo, sendToWork, sizeOf, tileOf, tilesAt, tilesTowards, walkTo } from './path.js';
+import { cancelStudy, earnForBuilding, groundRefusal, needsAge, ruleOf, streetBonus, treesBy, updateProgress } from './progress.js';
+
+export { inLight, isApart, lightsOf, streetBonus, treesBy } from './progress.js';
 
 const LONG_AGO = -100000; // no strike or wound yet
 const CREW = 3; // villagers fetched when none were chosen
@@ -17,7 +20,12 @@ function listOf(state, empire, fits) {
   return found;
 }
 const statsOf = (state, b) => buildingOf(b.type, state.empires[b.empire].house);
-export const maxHp = (state, e) => (e.kind === 'unit' ? UNITS[e.type] : statsOf(state, e)).hp;
+export function maxHp(state, e) {
+  const owner = state.empires[e.empire];
+  return e.kind === 'unit' ? UNITS[e.type].hp * (1 + boostOf(owner, 'health')) : statsOf(state, e).hp * (1 + boostOf(owner, 'building'));
+}
+// Elves plant: their buildings grow without anyone standing by.
+const growsAlone = (state, empire) => ruleOf(state, empire) === 'growth';
 const villagersIn = (units) => units.filter((u) => u.type === 'villager');
 const workersOn = (state, target, type) =>
   [...state.entities.values()].filter((u) => u.kind === 'unit' && u.order?.type === type && u.order.targetId === target.id);
@@ -34,7 +42,7 @@ export function pay(owner, cost) {
   if (!refused) for (const [what, amount] of Object.entries(cost)) owner[what] = Math.max(0, owner[what] - amount);
   return refused;
 }
-function refund(owner, cost) {
+export function refund(owner, cost) {
   for (const [what, amount] of Object.entries(cost)) owner[what] += amount;
 }
 
@@ -52,6 +60,8 @@ export function addBuilding(state, type, empire, x, y, progress) {
   };
   b.hp = maxHp(state, b);
   if (type === 'ossuary') b.souls = 0;
+  if (type === 'post') b.gives = 'xp';
+  if (type === 'forge' || type === 'market') b.study = null;
   state.entities.set(b.id, b);
   setBlocked(state, b, true);
   return b;
@@ -72,10 +82,11 @@ export function removeBuilding(state, b) {
 
 export function addUnit(state, type, empire, x, y) {
   const u = {
-    id: state.nextId++, kind: 'unit', type, empire, x, y, hp: UNITS[type].hp, order: null, job: null, path: [],
+    id: state.nextId++, kind: 'unit', type, empire, x, y, hp: 0, order: null, job: null, path: [],
     facing: { x: 0, y: 1 }, buffs: {}, hitAt: LONG_AGO, hurtAt: LONG_AGO,
     foe: null, wall: null, post: null, chase: null, resume: null, // used by the fighting
   };
+  u.hp = maxHp(state, u);
   if (type === 'hero') Object.assign(u, { abilityAt: 0, down: false });
   if (type === 'hollowed') u.risen = false;
   state.entities.set(u.id, u);
@@ -86,7 +97,7 @@ export function addUnit(state, type, empire, x, y) {
 export function updatePopCap(state, empire) {
   let housing = 0;
   for (const b of state.entities.values())
-    if (b.kind === 'building' && b.empire === empire && isDone(b)) housing += BUILDINGS[b.type].housing;
+    if (b.kind === 'building' && b.empire === empire && isDone(b)) housing += statsOf(state, b).housing;
   state.empires[empire].popCap = Math.min(MAX_POP, housing);
 }
 
@@ -110,7 +121,8 @@ export function canPlace(state, empire, building, x, y, ignoreId) {
   if (gone?.kind === 'building') setBlocked(land = { ...state, blocked: state.blocked.slice() }, gone, false);
   for (let ty = y; ty < y + wide; ty++)
     for (let tx = x; tx < x + wide; tx++) if (land.blocked[ty * size + tx]) return 'Ruins are in the way';
-  return wallsInKeep(land, { kind: 'building', type: building, empire, x, y }) ? 'That would wall in your keep' : null;
+  const refused = groundRefusal(state, empire, building, x, y, ignoreId);
+  return refused ?? (wallsInKeep(land, { kind: 'building', type: building, empire, x, y }) ? 'That would wall in your keep' : null);
 }
 
 // Whether the open ground around a site hangs together, so that building there cannot cut anything off.
@@ -157,8 +169,11 @@ function buildingsNear(state, { x, y, empire }) {
     .sort((a, b) => gap(a) - gap(b));
 }
 
+// Villagers gather everything, a hero only hunts.
+const handsFor = (units, target) => units.filter((u) => u.type === 'villager' || (u.type === 'hero' && target?.type === 'deer'));
+
 export function gatherRefusal(state, empire, units, target) {
-  if (units && !villagersIn(units).length) return 'Only villagers can gather';
+  if (units && !handsFor(units, target).length) return units.some((u) => u.type === 'hero') ? 'Your hero can only hunt deer' : 'Only villagers can gather';
   if (target?.kind === 'resource') return null;
   if (!isField(target)) return 'There is nothing to gather there';
   if (target.empire !== empire) return `That ${target.type} is not yours`;
@@ -167,7 +182,7 @@ export function gatherRefusal(state, empire, units, target) {
 export function gather(state, empire, units, target) {
   const refused = gatherRefusal(state, empire, units, target);
   if (refused) return refused;
-  const villagers = villagersIn(units);
+  const villagers = handsFor(units, target);
   const notAll = villagers.length < units.length ? 'Only villagers can gather' : null;
   if (target.kind === 'resource') {
     const stuck = sendToWork(state, villagers, 'gather', resourcesNear(state, target.type, target));
@@ -230,13 +245,23 @@ function clearRubble(state, { type, x, y }) {
     r.x >= x + wide || r.y >= y + wide || r.x + BUILDINGS[r.type].size <= x || r.y + BUILDINGS[r.type].size <= y);
 }
 
+// Whether any of these can get to a site, leaving them at what they are doing.
+function canGetTo(state, units, sites) {
+  const before = units.map(({ order, job, path }) => ({ order, job, path }));
+  const stuck = sendToWork(state, units, 'construct', sites);
+  units.forEach((u, i) => Object.assign(u, before[i]));
+  return stuck.length < units.length;
+}
+
 // Puts up a paid site and sends the villagers to it. If none can get there it never happened, and is refunded.
 function raise(state, empire, villagers, type, x, y, cost) {
   const old = type === 'gate' && listOf(state, empire, (e) => e.type === 'wall' && e.x === x && e.y === y)[0];
   if (old) removeBuilding(state, old);
   const site = addBuilding(state, type, empire, x, y, 0);
   stepAside(state, site);
-  if (sendToWork(state, villagers, 'construct', [site]).length < villagers.length) {
+  const isBegun = growsAlone(state, empire) ? canGetTo(state, villagers, [site])
+    : sendToWork(state, villagers, 'construct', [site]).length < villagers.length;
+  if (isBegun) {
     clearRubble(state, site);
     return null;
   }
@@ -266,7 +291,7 @@ export function buildRefusal(state, empire, units, type, x, y) {
   if (typeof type !== 'string' || !Object.hasOwn(BUILDINGS, type) || !BUILDINGS[type].buildTicks) return 'That cannot be built';
   const { house } = state.empires[empire];
   if (SPECIALS.includes(type) && HOUSES[house].special !== type) return 'Only another race can build that';
-  return limitOn(state, empire, type) ?? (x === undefined ? null : canPlace(state, empire, type, x, y))
+  return needsAge(state.empires[empire], ageFor(type, house)) ?? limitOn(state, empire, type) ?? (x === undefined ? null : canPlace(state, empire, type, x, y))
     ?? shortOf(state.empires[empire], buildingOf(type, house).cost);
 }
 export function build(state, empire, units, type, x, y) {
@@ -297,7 +322,7 @@ export function buildWall(state, empire, units, tiles) {
   }
   if (!sites.length) return refused;
   // Spread along the wall; each then goes on to the nearest unfinished part.
-  const stuck = villagers.filter((u, i) => {
+  const stuck = growsAlone(state, empire) ? (canGetTo(state, villagers, sites) ? [] : villagers) : villagers.filter((u, i) => {
     const first = Math.floor((i * sites.length) / villagers.length);
     return sendToWork(state, [u], 'construct', [...sites.slice(first), ...sites.slice(0, first)]).length;
   });
@@ -321,14 +346,15 @@ function crewFor(state, empire, units, at) {
 }
 const hasNobody = (state, empire) => !listOf(state, empire, (u) => u.type === 'villager').length;
 
+const moveCost = (state, b) => (growsAlone(state, b.empire) ? {} : share(priceOf(b.type, state.empires[b.empire].house), 1 / 4));
+
 export function relocateRefusal(state, empire, b, x, y) {
   if (b.type === 'keep') return 'The keep cannot be moved';
   if (b.upgrade) return 'Wait until the tower is changed';
   if (state.tick - b.hurtAt < MOVE_WAIT) return 'That building is under attack';
   if (x === b.x && y === b.y) return 'It already stands there';
-  if (hasNobody(state, empire)) return 'You have no villagers to put it up again';
-  const owner = state.empires[empire];
-  return (x === undefined ? null : canPlace(state, empire, b.type, x, y, b.id)) ?? shortOf(owner, share(priceOf(b.type, owner.house), 1 / 4));
+  if (!growsAlone(state, empire) && hasNobody(state, empire)) return 'You have no villagers to put it up again';
+  return (x === undefined ? null : canPlace(state, empire, b.type, x, y, b.id)) ?? shortOf(state.empires[empire], moveCost(state, b));
 }
 
 // Takes a building down and starts it again elsewhere, at half the work. It stays the same building.
@@ -336,15 +362,18 @@ export function relocate(state, empire, units, b, x, y) {
   const owner = state.empires[empire];
   const before = { x: b.x, y: b.y, progress: b.progress, moved: b.moved };
   const hands = listOf(state, empire, (u) => u.kind === 'unit' && isWorkOn(u.order, b));
-  const crew = hands.length && !units.length ? hands : [...new Set([...crewFor(state, empire, units, { x, y }), ...hands])];
+  const isPlant = growsAlone(state, empire);
+  const crew = isPlant || (hands.length && !units.length) ? hands : [...new Set([...crewFor(state, empire, units, { x, y }), ...hands])];
   const place = (at) => {
     setBlocked(state, b, false);
     Object.assign(b, at);
     setBlocked(state, b, true);
   };
   place({ x, y, progress: 0, moved: true });
-  const stuck = sendToWork(state, crew.filter((u) => !isUnder(u, b)), 'construct', [b]);
-  if (stuck.length === crew.length) {
+  const scouts = isPlant ? crewFor(state, empire, units, { x, y }).filter((u) => !isUnder(u, b)) : [];
+  const isCutOff = scouts.length > 0 && !canGetTo(state, scouts, [b]);
+  const stuck = isCutOff ? crew : sendToWork(state, crew.filter((u) => !isUnder(u, b)), 'construct', [b]);
+  if (isCutOff || (!isPlant && stuck.length === crew.length)) {
     place(before);
     hands.forEach((u) => reroute(state, u));
     return NO_WAY;
@@ -354,8 +383,9 @@ export function relocate(state, empire, units, b, x, y) {
   for (const u of hands) {
     if (stuck.includes(u)) idle(u);
   }
-  pay(owner, share(priceOf(b.type, owner.house), 1 / 4));
+  pay(owner, moveCost(state, b));
   for (const { unit } of b.queue.splice(0)) refund(owner, UNITS[unit].cost);
+  cancelStudy(state, empire, b);
   b.seen = 0;
   updatePopCap(state, empire);
   clearRubble(state, b);
@@ -401,6 +431,7 @@ export function rebuild(state, empire, units, rubbleId) {
 export const demolishRefusal = (b) => (b.type === 'keep' ? 'The keep cannot be pulled down' : null);
 export function demolish(state, empire, b) {
   for (const { unit } of b.queue) refund(state.empires[empire], UNITS[unit].cost);
+  cancelStudy(state, empire, b);
   removeBuilding(state, b);
   return null;
 }
@@ -411,7 +442,8 @@ export function upgradeRefusal(state, empire, b, to) {
   if (b.type !== 'watchtower') return 'Only a watchtower can be changed';
   if (!isDone(b)) return 'That tower is not finished yet';
   if (b.upgrade) return 'That tower is already being changed';
-  return limitOn(state, empire, to) ?? shortOf(state.empires[empire], BUILDINGS[to].cost);
+  const owner = state.empires[empire];
+  return needsAge(owner, ageFor(to, owner.house)) ?? limitOn(state, empire, to) ?? shortOf(owner, BUILDINGS[to].cost);
 }
 export function upgradeTower(state, empire, b, to) {
   pay(state.empires[empire], BUILDINGS[to].cost);
@@ -421,8 +453,10 @@ export function upgradeTower(state, empire, b, to) {
 
 export function trainRefusal(state, empire, building, unit) {
   if (!isDone(building) || !trainsAt(building.type, state.empires[empire].house).includes(unit)) return 'That cannot be trained here';
-  if (building.queue.length >= QUEUE_LIMIT) return 'The queue is full';
   const owner = state.empires[empire];
+  const early = needsAge(owner, ageFor(unit, owner.house));
+  if (early) return early;
+  if (building.queue.length >= QUEUE_LIMIT) return 'The queue is full';
   let people = owner.popUsed + UNITS[unit].people;
   for (const b of listOf(state, empire, (e) => e.kind === 'building')) for (const q of b.queue) people += UNITS[q.unit].people;
   return people > MAX_POP ? `Your town is full (${MAX_POP} people)` : shortOf(owner, UNITS[unit].cost);
@@ -443,23 +477,21 @@ export function cancelTrain(state, empire, building) {
 // Whether a villager is gathering faster because their hero is near.
 // shortcut: takes the first hero found, which is quick as heroes are added before the resources; one per empire.
 export function isInspired(state, villager) {
-  if (villager.order?.type !== 'gather' || villager.path.length) return false;
+  if (villager.type !== 'villager' || villager.order?.type !== 'gather' || villager.path.length) return false;
   for (const e of state.entities.values())
     if (e.type === 'hero' && e.empire === villager.empire)
       return !e.down && (e.x - villager.x) ** 2 + (e.y - villager.y) ** 2 <= HERO_AURA.range ** 2;
   return false;
 }
 
-function harvest(state, villager, target) {
-  const owner = state.empires[villager.empire];
-  const speed = (isInspired(state, villager) ? 1 + HERO_AURA.bonus : 1) / TICKS;
-  if (isField(target)) {
-    owner[BUILDINGS[target.type].gives] += FARM.rate * speed;
-    return;
-  }
-  const { gives, rate } = RESOURCES[target.type];
-  const taken = Math.min(rate * speed, target.amount);
+function harvest(state, u, target) {
+  const owner = state.empires[u.empire];
+  const { gives, rate } = isField(target) ? { gives: BUILDINGS[target.type].gives, rate: FARM.rate } : RESOURCES[target.type];
+  const boost = (isInspired(state, u) ? HERO_AURA.bonus : 0) + boostOf(owner, 'gather') + boostOf(owner, gives);
+  const most = ((u.type === 'hero' ? HUNT.rate : rate) * (1 + boost)) / TICKS;
+  const taken = isField(target) ? most : Math.min(most, target.amount);
   owner[gives] += taken;
+  if (isField(target)) return;
   target.amount -= taken;
   if (target.amount <= 0) useUp(state, target);
 }
@@ -468,7 +500,8 @@ function useUp(state, resource) {
   state.entities.delete(resource.id);
   state.blocked[resource.y * state.map.size + resource.x] = 0;
   const next = resourcesNear(state, resource.type, resource);
-  rest(state, sendToWork(state, workersOn(state, resource, 'gather'), 'gather', next));
+  const hands = workersOn(state, resource, 'gather');
+  rest(state, [...sendToWork(state, villagersIn(hands), 'gather', next), ...hands.filter((u) => u.type === 'hero')]);
   for (const b of state.entities.values())
     if (b.kind === 'building' && b.rally?.targetId === resource.id)
       b.rally = next.length ? { x: next[0].x, y: next[0].y, targetId: next[0].id } : { x: b.rally.x, y: b.rally.y };
@@ -495,7 +528,9 @@ function rest(state, units) {
 
 function finish(state, building) {
   building.progress = 1;
+  if (!building.moved) earnForBuilding(state, building);
   delete building.moved;
+  delete building.lush;
   updatePopCap(state, building.empire);
   let crew = workersOn(state, building, 'construct');
   if (isField(building)) {
@@ -536,30 +571,36 @@ export function takeUp(state, u) {
   if (!isBack && !returnToJob(state, u)) idle(u);
 }
 
-function updateQueue(state, building) {
+function updateQueue(state, building, buildings) {
   const [first] = building.queue;
   const owner = state.empires[building.empire];
-  if (first.ticksLeft > 0) first.ticksLeft--;
-  if (first.ticksLeft > 0 || owner.popUsed + UNITS[first.unit].people > owner.popCap) return;
-  const { rally } = building;
+  if (first.ticksLeft > 0) first.ticksLeft = Math.max(0, first.ticksLeft - 1 - boostOf(owner, 'train') - streetBonus(state, building, buildings));
+  if (first.ticksLeft > DUST || owner.popUsed + UNITS[first.unit].people > owner.popCap) return;
+  const unit = emerge(state, building, first.unit, building.rally);
+  if (!unit) return;
+  building.queue.shift();
+  state.events.push({ type: 'trained', x: unit.x, y: unit.y, id: unit.id, empire: unit.empire, unit: unit.type });
+}
+
+// Someone new steps out of a building and goes to the rally point, if any. Null while it is walled in.
+export function emerge(state, building, type, rally) {
   const wide = sizeOf(building);
   const door = rally ?? { x: building.x + wide, y: building.y + wide }; // the side facing the player
   const doors = tilesAt(state, building);
-  if (!doors.length) return; // walled in: waits until there is room
+  if (!doors.length) return null;
   const at = bestTile(state, tilesTowards(state, doors, rally, building.empire), door, claimedTiles(state));
-  building.queue.shift();
-  const unit = addUnit(state, first.unit, building.empire, at.x, at.y);
-  state.events.push({ type: 'trained', x: unit.x, y: unit.y, id: unit.id, empire: unit.empire, unit: unit.type });
-  if (!rally) return;
-  if (unit.type !== 'villager') {
+  const unit = addUnit(state, type, building.empire, at.x, at.y);
+  if (!rally) return unit;
+  if (type !== 'villager') {
     sendTo(state, [unit], rally);
-    return;
+    return unit;
   }
   const target = state.entities.get(rally.targetId);
   const work = target?.kind === 'building' && !isDone(target) ? construct : gather;
   const refused = work(state, building.empire, [unit], target);
   // With no room on any farm nearby, waiting at the door beats standing in someone's crops.
   if (refused && !isField(target)) sendTo(state, [unit], rally);
+  return unit;
 }
 
 export function updateEconomy(state) {
@@ -573,27 +614,41 @@ export function updateEconomy(state) {
   const builders = new Map();
   const menders = new Map();
   for (const u of units) {
+    if (u.type === 'hero' && u.order?.type === 'gather' && u.hurtAt >= state.tick) idle(u); // leaves the deer to fight back
     if (!u.order || u.path.length) continue;
     const target = state.entities.get(u.order.targetId);
     if (u.order.type === 'gather') harvest(state, u, target);
     else if (u.order.type === 'construct') builders.set(target, (builders.get(target) ?? 0) + 1);
     else if (u.order.type === 'repair') menders.set(target, [...(menders.get(target) ?? []), u]);
   }
-  for (const [site, count] of builders) {
-    const speed = (site.moved ? 2 : 1) * (masons.has(site.empire) ? 1 + BUILDINGS.masons.faster : 1);
-    site.progress += ((1 + (count - 1) / 2) * speed) / buildTicksOf(site.type);
+  let trees;
+  for (const site of buildings) {
+    if (isDone(site)) continue;
+    const count = builders.get(site) ?? 0;
+    let work = count && 1 + (count - 1) / 2;
+    if (growsAlone(state, site.empire)) {
+      if (site.lush === undefined || state.tick % TICKS === 0) {
+        trees ??= [...state.entities.values()].filter((e) => e.type === 'tree');
+        site.lush = treesBy(state, site.x, site.y, sizeOf(site), trees) >= GROWTH.trees;
+      }
+      work += GROWTH.alone * (site.lush ? GROWTH.faster : 1);
+    }
+    if (!work) continue;
+    const speed = (site.moved ? 2 : 1) * (1 + (masons.has(site.empire) ? BUILDINGS.masons.faster : 0) + boostOf(state.empires[site.empire], 'build'));
+    site.progress += (work * speed) / buildTicksOf(site.type);
     if (site.progress > 1 - DUST) finish(state, site);
   }
   for (const [b, crew] of menders) mend(state, b, crew);
+  updateProgress(state, units, buildings); // first, so that those who wait at the keep get free room before the queues
   for (const b of buildings) {
-    if (b.queue.length) updateQueue(state, b);
+    if (b.queue.length) updateQueue(state, b, buildings);
     if (b.upgrade && --b.upgrade.ticksLeft <= 0) {
       b.type = b.upgrade.to;
       delete b.upgrade;
     }
     if (state.tick % TICKS || !isDone(b)) continue;
-    const { mend: mends, heals, hp } = statsOf(state, b);
-    if (mends) b.hp = Math.min(hp, b.hp + mends);
+    const { mend: mends, heals } = statsOf(state, b);
+    if (mends) b.hp = Math.min(maxHp(state, b), b.hp + mends);
     if (b.type === 'shrine') healNear(state, units, b, heals);
   }
 }
@@ -601,7 +656,7 @@ export function updateEconomy(state) {
 function healNear(state, units, { empire, x, y }, range) {
   for (const u of units)
     if (u.empire === empire && !u.down && (u.x - x - 1) ** 2 + (u.y - y - 1) ** 2 <= range ** 2)
-      u.hp = Math.min(UNITS[u.type].hp, u.hp + BUILDINGS.shrine.perSecond);
+      u.hp = Math.min(maxHp(state, u), u.hp + BUILDINGS.shrine.perSecond * (1 + boostOf(state.empires[empire], 'mend')));
 }
 
 // Paid bit by bit: a whole building's worth of damage costs half its price.

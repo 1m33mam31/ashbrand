@@ -2,9 +2,10 @@
 import { INK, banner, blob, dark, fill, glow, ink, iso, limb, mix, outline, pale, path, planks, stone } from './art.js';
 import {
   ANGEL, BARK, BLACK, BONES, CHINA, ELF, GOLD, HIDE, HUMAN, IRON, LEAD, LIGHT, MOSS, SLATE, STONE, TIMBER, UNDEAD, WHITE, WOOD, antlers,
-  anvil, arch, at, bale, bark, beam, bonewall, canopy, cracks, dome, door, gateway, hang, lancet, lantern, moss, mount, pile, plane, plates,
-  rack, shape, skull, spike, spire, standard, target, tent, trough, trunk, vault, wheel, wing,
+  anvil, arch, at, bark, beam, bonewall, canopy, cracks, dome, door, gateway, hang, lancet, lantern, moss, pile, plane, plates,
+  rack, shape, skull, spike, spire, standard, target, tent, trunk, vault, wheel, wing,
 } from './art-kit.js';
+import { market, post } from './art-trade.js';
 
 const TRIM = [pale(STONE, 0.25), pale(WHITE, 0.4), '#a58d6c', BONES];
 export const WALL = [STONE, WHITE, BARK, BLACK];
@@ -60,33 +61,6 @@ function barracks(p, house) {
   standard(p, house, -1.36, 1.3, 44);
 }
 
-function stable(p, house) {
-  hall(p, house, -1.32, -1.15, 1.22, 0.3, 32, 28, (c, w) => {
-    for (const [i, t] of [0.17, 0.5, 0.83].entries()) {
-      const x = w * t;
-      arch(c, x, 11.5, 10, INK);
-      arch(c, x, 10.4, 10, TRIM[house]);
-      arch(c, x, 9, 10, INK);
-      if (i !== 1) mount(c, house, x + 2, -11, p.rng);
-      else { c.fillStyle = LIGHT[house].lo; c.globalAlpha = 0.5; arch(c, x, 8, 10, LIGHT[house].lo); c.globalAlpha = 1; }
-      c.fillStyle = INK; // half door
-      c.fillRect(x - 10, -10, 20, 10);
-      c.save(); c.translate(x - 9, 0); planks(c, 18, 9, p.rng, TIMBER[house]); c.restore();
-    }
-  });
-  hang(p, house, 1.24, -0.2, 31, 13, 23, 'dark');
-  if (house === ELF) antlers(p, 1.3, -0.42, 58, 0.9);
-  if (house === UNDEAD) skull(p, 1.28, -0.4, 40, 1.1, LIGHT[3].hi);
-  if (house === ANGEL) { wing(p, 1.2, -0.42, 60, -1, 0.6); wing(p, 1.26, -0.42, 60, 1, 0.6); }
-  // fodder, water and a hitching rail
-  bale(p, -1.24, 0.9); bale(p, -0.8, 0.98); bale(p, -1.1, 0.94, 11);
-  trough(p, house, 0.35, 0.92, house === UNDEAD ? '#7d4fae' : undefined);
-  const rail = TIMBER[house];
-  for (const x of [-1.3, -0.6, 0.1, 0.8]) trunk(p, x, 1.32, 0, [[0, -1], [0, 13]], 3.4, 3, rail, false);
-  beam(p, [[-1.34, 1.32, 11], [0.9, 1.32, 11]], 3.2, 2.8, rail, false);
-  wheel(p, house, 1.3, 1.0, 9);
-}
-
 function forge(p, house) {
   const wall = WALL[house];
   // a great stack behind everything
@@ -140,22 +114,23 @@ function forge(p, house) {
 }
 
 // ---- homes --------------------------------------------------------------
-function angelHouse(p, house, v) {
-  const h = v === 1 ? 34 : 27;
-  p.box(-0.78, -0.62, 0.7, 0.62, 0, 5, stone, dark(WHITE, 0.25));
-  p.box(-0.7, -0.55, 0.62, 0.55, 5, h, stone, v === 2 ? '#bfb6a6' : WHITE);
-  p.lit(-0.7, 0.55, 5, 1.32, h, (c, w) => {
-    gateway(c, w * 0.7, 5.6, 10, ANGEL, p.rng, TRIM[1], false);
-    arch(c, w * 0.7, 4.6, 9, '#6a5846');
-    lancet(c, w * 0.2, -9, 5.5, 13, ANGEL, TRIM[1]);
-    lancet(c, w * 0.42, -9, 5.5, 13, ANGEL, TRIM[1]);
-  });
-  p.dark(0.62, 0.55, 5, 1.1, h, (c, w) => lancet(c, w * 0.5, -9, 7, 14, ANGEL));
-  p.gable(-0.78, -0.64, 0.7, 0.64, 5 + h, 44, v === 1 ? '#5c6873' : LEAD, WHITE, 1);
-  if (v === 2) { wing(p, 0.5, 0, 60, -1, 0.5); wing(p, 0.56, 0, 60, 1, 0.5); }
-  else { p.box(-0.66, -0.2, -0.42, 0.04, 40, 42 + v * 6, stone, WHITE); spire(p, -0.54, -0.08, 0.2, 80 + v * 6, 24, LEAD, v ? 1 : 0.55); }
-  hang(p, house, -0.05, 0.57, 33, 8.5, 15);
-  lantern(p, 0.78, 0.7, 6, ANGEL, 0.9);
+function angelHouse(p, house, v) { // a lantern first and a home second: the light can be seen from the next one
+  const h = [40, 47, 43][v], top = 31 + h;
+  p.box(-0.84, -0.84, 0.84, 0.84, 0, 5, stone, dark(WHITE, 0.25));
+  p.box(-0.6, -0.6, 0.6, 0.6, 5, 26, stone, WHITE);
+  p.lit(-0.6, 0.6, 5, 1.2, 26, (c, w) => { gateway(c, w * 0.5, 5.6, 9, ANGEL, p.rng, TRIM[1], false); arch(c, w * 0.5, 4.4, 8, '#6a5846'); for (const t of [0.15, 0.85]) lancet(c, w * t, -7, 5, 12, ANGEL); });
+  p.dark(0.6, 0.6, 5, 1.2, 26, (c, w) => [0.3, 0.7].forEach((t) => lancet(c, w * t, -7, 6, 13, ANGEL)));
+  p.box(-0.42, -0.42, 0.42, 0.42, 31, h, stone, pale(WHITE, 0.06));
+  p.lit(-0.42, 0.42, 31, 0.84, h, (c, w) => lancet(c, w * 0.5, -9, 9, 25, ANGEL, TRIM[1]));
+  p.dark(0.42, 0.42, 31, 0.84, h, (c, w) => lancet(c, w * 0.5, -9, 9, 25, ANGEL));
+  for (const [x, y] of [[-0.6, 0.6], [0.6, -0.6], [0.6, 0.6]]) { p.box(x - 0.1, y - 0.1, x + 0.1, y + 0.1, 0, 36, stone, pale(WHITE, 0.15)); spire(p, x, y, 0.16, 36, 22 + v * 2, WHITE); }
+  p.box(-0.5, -0.5, 0.5, 0.5, top, 4, stone, dark(WHITE, 0.12));
+  // the lamp room is nearly all light
+  p.box(-0.33, -0.33, 0.33, 0.33, top + 4, 21, stone, pale(WHITE, 0.1));
+  for (const side of ['lit', 'dark']) p[side](side === 'lit' ? -0.33 : 0.33, 0.33, top + 4, 0.66, 21, (c, w) => { arch(c, w / 2, 9.4, 9, INK, -1); arch(c, w / 2, 8, 9, LIGHT[1].lo, -1.6); arch(c, w / 2, 5.6, 8, LIGHT[1].hi, -2); limb(c, [[w / 2, -1], [w / 2, -20]], 1.3, INK); });
+  p.box(-0.42, -0.42, 0.42, 0.42, top + 25, 3, stone, dark(WHITE, 0.1));
+  spire(p, 0, 0, 0.46, top + 28, [56, 52, 60][v], v === 2 ? '#6f8494' : LEAD);
+  hang(p, house, 0.02, 0.61, 34, 8, 15);
 }
 function elfHouse(p, house, v) {
   // a hollow stump with a skin roof: the trunk goes on growing through it
@@ -575,6 +550,6 @@ function ossuary(p, house) {
 }
 
 export const SPECIAL = { masons, shrine, grove, ossuary };
-export const COMMON = { barracks, stable, forge };
+export const COMMON = { barracks, market, post, forge };
 export const HOMES = [null, angelHouse, elfHouse, undeadHouse];
 export const KEEPS = [null, angelKeep, elfKeep, undeadKeep];

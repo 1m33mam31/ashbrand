@@ -1,13 +1,13 @@
-import { HOUSES, TICKS } from '../sim/data.js';
+import { GRAVES, HOUSES, STREETS, TICKS, buildingOf } from '../sim/data.js';
 
 // One, and several. A race's own names for common things come from HOUSES.
 export const NAMES = {
   villager: ['Villager', 'Villagers'], hero: ['Hero', 'Heroes'],
-  swordsman: ['Swordsman', 'Swordsmen'], archer: ['Archer', 'Archers'], cavalry: ['Rider', 'Riders'], ram: ['Ram', 'Rams'],
+  swordsman: ['Swordsman', 'Swordsmen'], archer: ['Archer', 'Archers'], mage: ['Mage', 'Mages'], healer: ['Healer', 'Healers'], cavalry: ['Rider', 'Riders'], ram: ['Ram', 'Rams'],
   greatblade: ['Greatblade', 'Greatblades'], oathshield: ['Wingshield', 'Wingshields'],
   bloodrider: ['Stagrider', 'Stagriders'], hollowed: ['Hollowed', 'Hollowed'],
   keep: ['Keep', 'Keeps'], house: ['House', 'Houses'], farm: ['Farm', 'Farms'],
-  barracks: ['Barracks', 'Barracks'], stable: ['Stable', 'Stables'], forge: ['Forge', 'Forges'],
+  barracks: ['Barracks', 'Barracks'], market: ['Market', 'Markets'], post: ['Trading Post', 'Trading Posts'], forge: ['Forge', 'Forges'],
   masons: ["Mason's Yard", "Mason's Yards"], shrine: ['Ember Shrine', 'Ember Shrines'],
   grove: ['Elder Grove', 'Elder Groves'], ossuary: ['Ossuary', 'Ossuaries'],
   watchtower: ['Watchtower', 'Watchtowers'], skewer: ['Skewer', 'Skewers'], dragon: ['Dragon Mouth', 'Dragon Mouths'],
@@ -16,8 +16,9 @@ export const NAMES = {
   pyre: ['Pyre', 'Pyres'], soulwell: ['Soul Well', 'Soul Wells'],
   wall: ['Wall', 'Walls'], gate: ['Gate', 'Gates'],
   tree: ['Dead wood', 'Dead wood'], berries: ['Bramble berries', 'Bramble berries'], deer: ['Deer', 'Deer'], mine: ['Silver vein', 'Silver veins'],
+  stone: ['Way stone', 'Way stones'], treasure: ['Treasure', 'Treasures'],
   attackMove: ['Attack'], stop: ['Stop'], hold: ['Hold'], rally: ['Rally'],
-  move: ['Move'], repair: ['Repair'], demolish: ['Demolish'], rebuild: ['Rebuild'],
+  move: ['Move'], repair: ['Repair'], demolish: ['Demolish'], cancelStudy: ['Cancel'], rebuild: ['Rebuild'],
 };
 // Names given by a race have no plural, so several of a kind keep the common word.
 export const nameOf = (type, house, count = 1) => (count === 1 && HOUSES[house]?.names?.[type]) || NAMES[type][count === 1 ? 0 : 1];
@@ -29,17 +30,19 @@ export const TIPS = {
   villager: ['Gathers, builds and repairs.', 'Everything beats them. Keep them behind walls.'],
   swordsman: ['Strong against cavalry, rams and buildings.', 'Weak against archers.'],
   archer: ['Shoots from afar. Strong against swordsmen.', 'Weak against cavalry.'],
+  mage: ['Burns everyone around the target. Strong against swordsmen.', 'Weak against cavalry.'],
+  healer: ['Heals hurt soldiers nearby by itself. Never fights.', 'Everything beats them. Keep them behind your soldiers.'],
   cavalry: ['Fast cavalry. Strong against archers, villagers and rams.', 'Weak against swordsmen.'],
   ram: ['Breaks walls, turrets and keeps.', 'Slow. Weak against swordsmen and cavalry, so guard it.'],
   greatblade: ['Each swing hits up to three enemies. Counts as a swordsman.', 'Weak against archers.', 'Hits three enemies a swing'],
   oathshield: ['Halves arrow damage to itself and those beside it. Counts as a swordsman.', 'Slow on its feet.', 'Halves arrow damage nearby'],
   bloodrider: ['Heals with every kill. Counts as cavalry.', 'Weak against swordsmen.', 'Fast, and heals with every kill'],
   hollowed: ['Rises once more, at half health, after dying. Counts as a swordsman.', 'Weak against archers.', 'Rises once after dying'],
-  house: ['Room for 10 more people.'],
   farm: ['Food that never runs out, for up to 6 villagers.'],
-  barracks: ['Trains foot soldiers.', 'Rams bring it down.'],
-  stable: ['Trains cavalry.', 'Rams bring it down.'],
-  forge: ['Builds rams, which break walls and keeps.', 'Rams bring it down.'],
+  barracks: ['Trains all your soldiers, healers and rams.', 'Rams bring it down.'],
+  market: ['Trades one good for another, and teaches your villagers to gather faster.', 'Rams bring it down.'],
+  post: ['Stands on a way stone and brings in experience, food, wood or silver by itself.', 'Far from home, so guard it.'],
+  forge: ['Makes the weapons and armour of all your soldiers better.', 'Rams bring it down.'],
   masons: ['Your buildings go up 25% faster and repairs are free. One at a time.', 'Rams bring it down.', 'Faster building, free repairs'],
   shrine: ['Slowly heals your people within 8 tiles. One at a time.', 'Rams bring it down.', 'Heals your people nearby'],
   grove: ['Six villagers can gather wood here for ever. One at a time.', 'Rams bring it down.', 'Wood that never runs out'],
@@ -64,6 +67,28 @@ export const TIPS = {
   demolish: ['Pulls it down for good. Nothing is paid back. Asks for a second click.'],
   rebuild: ['Puts it up again on the same spot for half the price.'],
 };
+const HOUSE_RULES = {
+  streets: `Makes a barracks, market or forge within ${STREETS.range} tiles ${Math.round(STREETS.bonus * 100)}% faster.`,
+  light: 'Lights the ground around it, so you can build there.',
+  growth: '',
+  graves: `Digs up a free Thrall every ${GRAVES.every / TICKS} seconds if no other crypt is within ${GRAVES.apart} tiles.`,
+};
+export const houseTip = (house) => [`Room for ${buildingOf('house', house).housing} more people. ${HOUSE_RULES[HOUSES[house].town.rule]}`];
+
+const BOOSTS = {
+  gather: 'faster gathering', food: 'more food gathered', wood: 'more wood gathered', silver: 'more silver gathered', attack: 'more damage dealt',
+  armour: 'less damage taken', health: 'more health', building: 'stronger buildings', train: 'faster training', build: 'faster building',
+  speed: 'faster walking', mend: 'faster healing',
+};
+// What a gift, card or upgrade gives, in words.
+export function effectOf({ gives = {}, boost = {} }, house) {
+  const { units = {}, ...goods } = gives;
+  return [
+    ...Object.entries(units).map(([type, n]) => `${n} ${nameOf(type, house, n)}`),
+    ...Object.entries(goods).map(([what, n]) => `${n} ${what === 'xp' ? 'experience' : what}`),
+    ...Object.entries(boost).map(([what, n]) => `${Math.round(n * 100)}% ${BOOSTS[what]}`),
+  ].join(', ');
+}
 export const WALLS = ['30% tougher than others', 'Slowly mends itself', 'Hurts whoever strikes it', 'Cheap, but weaker'];
 
 export const clock = (ticks) => {

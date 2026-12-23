@@ -1,4 +1,4 @@
-import { MAP_SIZE, RESOURCES } from './data.js';
+import { BUILDINGS, MAP_SIZE, RESOURCES, TREASURE } from './data.js';
 
 export function makeRng(seed) {
   let a = seed >>> 0;
@@ -20,7 +20,8 @@ export function generateMap(seed) {
   const rng = makeRng(seed);
   const between = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
   const used = new Set();
-  const quarter = { ruins: [], resources: [] };
+  const airy = new Set(); // beside food and silver near home, where no tree may grow
+  const quarter = { ruins: [], resources: [], stones: [], treasures: [] };
   const fromHome = (x, y) => Math.max(Math.abs(x - HOME), Math.abs(y - HOME));
 
   const canUse = (x, y, near) => {
@@ -33,9 +34,22 @@ export function generateMap(seed) {
 
   // The player's own corner has more x and y below the keep on screen, so these are seen at once.
   const inSight = (x, y) => {
-    const gap = Math.hypot(x - HOME, y - HOME);
+    const gap = Math.sqrt((x - HOME) ** 2 + (y - HOME) ** 2);
     return x > HOME && y > HOME && gap >= 8 && gap <= 10;
   };
+  // Berries on one side of the road, deer on the other; which is which changes.
+  const side = rng() < 0.5 ? 1 : -1;
+  const around = (x, y, wide, mark) => {
+    for (let ty = y - 1; ty <= y + wide; ty++) for (let tx = x - 1; tx <= x + wide; tx++) mark(ty * MAP_SIZE + tx);
+  };
+
+  // Way stones: one where the road leaves home, one closer to the centre, on opposite sides of it.
+  for (const [low, high, where] of [[39, 43, side], [51, 55, -side]]) {
+    const along = between(low, high);
+    const stone = { x: along, y: along + where * between(5, 6) };
+    quarter.stones.push(stone);
+    around(stone.x, stone.y, BUILDINGS.post.size, (i) => used.add(i));
+  }
 
   // Grows one patch of touching tiles. Always places exactly `count`.
   const patch = (type, count, near, fits = () => true) => {
@@ -51,19 +65,21 @@ export function generateMap(seed) {
         x = near ? between(HOME - NEAR, HOME + NEAR) : between(2, HALF - 1);
         y = near ? between(HOME - NEAR, HOME + NEAR) : between(2, HALF - 1);
       }
-      if (!canUse(x, y, near) || !fits(x, y)) continue;
+      if (!canUse(x, y, near) || !fits(x, y) || (type === 'tree' && airy.has(y * MAP_SIZE + x))) continue;
       used.add(y * MAP_SIZE + x);
+      if (near && type !== 'tree') around(x, y, 1, (i) => airy.add(i));
       spots.push({ x, y });
       if (type === 'ruin') quarter.ruins.push({ x, y });
       else quarter.resources.push({ type, x, y, amount: RESOURCES[type].amount });
     }
   };
 
+  patch('berries', 3, true, (x, y) => inSight(x, y) && (x - y) * side > 0);
+  patch('deer', 3, true, (x, y) => inSight(x, y) && (y - x) * side > 0);
   patch('mine', 1, true);
-  patch('berries', 2, true, inSight);
-  patch('deer', 3, true);
-  patch('tree', 16, true);
-  patch('tree', 14, true);
+  patch('mine', 1, true);
+  patch('deer', 3, true, (x, y) => !inSight(x, y));
+  for (let i = 0; i < 3; i++) patch('tree', 16, true);
 
   for (let i = 0; i < 9; i++) patch('ruin', between(3, 7), false);
   for (let i = 0; i < 3; i++) patch('mine', 1, false);
@@ -71,10 +87,10 @@ export function generateMap(seed) {
   for (let i = 0; i < 3; i++) patch('deer', 3, false);
   for (let i = 0; i < 13; i++) patch('tree', between(12, 26), false);
 
-  const map = { size: MAP_SIZE, blocked: new Uint8Array(MAP_SIZE * MAP_SIZE), starts: [], resources: [] };
+  const map = { size: MAP_SIZE, blocked: new Uint8Array(MAP_SIZE * MAP_SIZE), starts: [], resources: [], stones: [], treasures: [] };
   for (let turn = 0; turn < 4; turn++) {
-    const rotate = ({ x, y }) => {
-      for (let i = 0; i < turn; i++) [x, y] = [MAP_SIZE - 1 - y, x];
+    const rotate = ({ x, y }, wide = 1) => {
+      for (let i = 0; i < turn; i++) [x, y] = [MAP_SIZE - wide - y, x];
       return { x, y };
     };
     map.starts.push(rotate({ x: HOME, y: HOME }));
@@ -83,6 +99,40 @@ export function generateMap(seed) {
       map.blocked[p.y * MAP_SIZE + p.x] = 1;
     }
     for (const r of quarter.resources) map.resources.push({ ...r, ...rotate(r) });
+    for (const s of quarter.stones) map.stones.push(rotate(s, BUILDINGS.post.size));
+  }
+
+  // Treasures lie where a hero can walk to them, so they come last.
+  const open = reachable(map);
+  const finds = [...TREASURE.finds];
+  while (quarter.treasures.length < TREASURE.count) {
+    const at = { x: between(3, HALF - 2), y: between(3, HALF - 2) };
+    const isFar = quarter.treasures.every((t) => Math.abs(t.x - at.x) + Math.abs(t.y - at.y) > 12);
+    if (fromHome(at.x, at.y) <= NEAR + 3 || used.has(at.y * MAP_SIZE + at.x) || !open[at.y * MAP_SIZE + at.x] || !isFar) continue;
+    quarter.treasures.push({ ...at, gives: finds.splice(between(0, finds.length - 1), 1)[0] });
+  }
+  for (let turn = 0; turn < 4; turn++) for (const t of quarter.treasures) {
+    let { x, y } = t;
+    for (let i = 0; i < turn; i++) [x, y] = [MAP_SIZE - 1 - y, x];
+    map.treasures.push({ x, y, gives: t.gives });
   }
   return map;
+}
+
+// Marks every tile that can be walked to from the first start.
+function reachable({ size, blocked, starts, resources }) {
+  const shut = Uint8Array.from(blocked);
+  for (const r of resources) shut[r.y * size + r.x] = 1;
+  const open = new Uint8Array(size * size);
+  const queue = [starts[0].y * size + starts[0].x];
+  open[queue[0]] = 1;
+  for (const at of queue) {
+    const x = at % size;
+    for (const next of [x > 0 ? at - 1 : -1, x < size - 1 ? at + 1 : -1, at - size, at + size]) {
+      if (next < 0 || next >= open.length || open[next] || shut[next]) continue;
+      open[next] = 1;
+      queue.push(next);
+    }
+  }
+  return open;
 }

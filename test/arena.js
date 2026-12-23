@@ -20,7 +20,7 @@ export function arena(house = 0) {
     if (e.type !== 'keep') s.entities.delete(e.id);
     else for (let i = 0; i < 16; i++) s.blocked[(e.y + (i >> 2)) * 128 + e.x + (i % 4)] = 1;
   }
-  for (const e of s.empires) Object.assign(e, { food: 5000, wood: 5000, silver: 5000, popUsed: 0, popCap: 80 });
+  for (const e of s.empires) Object.assign(e, { food: 5000, wood: 5000, silver: 5000, popUsed: 0, popCap: 80, age: 3 });
   return s;
 }
 export const unit = (s, type, empire, x, y) => addUnit(s, type, empire, x, y);

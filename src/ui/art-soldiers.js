@@ -1,10 +1,11 @@
 // Everyone who fights for a wage, in four race looks. Drawn facing right and mirrored for left, like the villagers.
 // A house is a race: 0 humans, 1 angels, 2 elves, 3 undead.
 import { EMPIRES, INK, blob, dark, fill, iso, limb, markOn, pale, path, symbol, taper } from './art.js';
+import { CASTERS } from './art-casters.js';
 import { edged } from './art-rig.js';
 
 // Ground covered in one full cycle of steps.
-export const STRIDES = { swordsman: 42, archer: 42, greatblade: 48, oathshield: 40, hollowed: 40, cavalry: 92, bloodrider: 104, ram: 60 };
+export const STRIDES = { swordsman: 42, archer: 42, mage: 40, healer: 40, greatblade: 48, oathshield: 40, hollowed: 40, cavalry: 92, bloodrider: 104, ram: 60 };
 
 export const STEEL = '#aab1b5', GOLD = '#c39a48';
 export const BONECOL = '#d6cbb0';
@@ -683,9 +684,9 @@ function ram(g, house, back, anim, t) {
 
 const BOXES = { ram: [-64, -100, 74, 50], horse: [-56, -106, 86, 14], foot: [-52, -92, 66, 20] };
 export const boxOf = (type) => BOXES[type === 'ram' ? 'ram' : type in RIDERS ? 'horse' : 'foot'];
-export function soldier(g, type, house, view, anim, t, risen) {
+// `lights` collects what glows: [x, y, radius, rgb, strength], laid over the finished figure.
+export function soldier(g, type, house, view, anim, t, risen, lights = []) {
   const back = view === 'back';
   if (type === 'ram') return ram(g, house, back, anim, t);
-  return (FOOT[type] ?? RIDERS[type])(g, house, back, anim, t, risen);
+  return (FOOT[type] ?? CASTERS[type] ?? RIDERS[type])(g, house, back, anim, t, risen, lights);
 }
-export const isSoldier = (type) => type === 'ram' || type in FOOT || type in RIDERS;

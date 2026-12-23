@@ -13,6 +13,8 @@ const apart = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 function openWorld() {
   const s = createWorld(1);
+  s.stones = [];
+  s.treasures = [];
   s.blocked.fill(0);
   for (const e of s.entities.values()) {
     if (e.kind === 'resource') s.entities.delete(e.id);
@@ -49,8 +51,8 @@ test('gathering pays directly', () => {
   const tree = add(s, 'tree', 41, 41);
   ok(order(s, 'gather', { ids: [v.id], targetId: tree.id }));
   run(s, 199);
-  near(me.wood, 305);
-  near(tree.amount, 295);
+  near(me.wood, 307.5);
+  near(tree.amount, 292.5);
 });
 
 test('empty tree, next tree', () => {
@@ -85,7 +87,7 @@ test('never over-collects', () => {
   assert.equal(s.entities.has(tree.id), false);
 });
 
-test('only villagers gather', () => {
+test('only villagers gather wood', () => {
   const { s, vs, me } = crew(2);
   const [hero] = own(s, 'hero');
   const tree = add(s, 'tree', 42, 42);
@@ -329,7 +331,7 @@ test('rally: new villagers walk to the point, or work the target', () => {
 });
 
 test('each resource pays its own rate, and a farm half a food a second', () => {
-  for (const [type, stock, rate] of [['berries', 'food', 0.67], ['deer', 'food', 0.84], ['mine', 'silver', 0.6], ['tree', 'wood', 0.5]]) {
+  for (const [type, stock, rate] of [['berries', 'food', 0.67], ['deer', 'food', 0.84], ['mine', 'silver', 0.6], ['tree', 'wood', 0.75]]) {
     const { s, vs: [v], me } = crew(1);
     const before = me[stock];
     ok(order(s, 'gather', { ids: [v.id], targetId: add(s, type, 41, 41).id }));
@@ -587,7 +589,7 @@ test('the hero makes gatherers close by faster', () => {
     assert.equal(isInspired(s, v), false); // not gathering yet
     ok(order(s, 'gather', { ids: [v.id], targetId: add(s, 'tree', 41, 41).id }));
     run(s, 199);
-    near(me.wood, 300 + 5 * factor);
+    near(me.wood, 300 + 7.5 * factor);
     assert.equal(isInspired(s, v), factor > 1);
     own(s, 'hero')[0].x = 90;
     Object.assign(own(s, 'hero', 1)[0], { x: 40, y: 39 });

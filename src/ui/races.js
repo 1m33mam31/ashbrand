@@ -71,6 +71,7 @@ export function raceChoice(game) {
     const h = HOUSES[house];
     $('.who').textContent = WHO[house];
     $('.ability').innerHTML = `<b>${h.ability.name}</b> ${h.ability.text}`;
+    $('.town').innerHTML = `<b>${h.town.name}</b> ${h.town.text}`;
     const only = [['Troop', h.troop], ['Building', h.special], ...h.turrets.map((t) => ['Turret', t]), ['Wall', 'wall']];
     $('.only').innerHTML = only.map(([what, type]) => `<li><canvas aria-hidden="true"></canvas><small>${what}</small><b>${nameOf(type, house)}</b>
       <span>${type === 'wall' ? WALLS[house] : (TIPS[type][2] ?? TIPS[type][0])}</span></li>`).join('');

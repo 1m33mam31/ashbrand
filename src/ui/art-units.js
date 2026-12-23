@@ -1,4 +1,4 @@
-import { EMPIRES, INK, blob, busy, dark, fill, limb, mix, outline, pale, path, sprite } from './art.js';
+import { EMPIRES, INK, blob, busy, dark, fill, glow, limb, mix, outline, pale, path, sprite } from './art.js';
 import { HERO_BOX, HERO_STRIDE, hero, heroGlow } from './art-heroes.js';
 import { HEADS, paintCaptain } from './art-portraits.js';
 import { colourOf, BONECOL, SKINS, STRIDES, boxOf, ear, foot, skull, soldier, wing } from './art-soldiers.js';
@@ -14,6 +14,7 @@ export const ANIMS = {
   pick: { frames: 10, ms: 1500 },
   carve: { frames: 10, ms: 900 },
   strike: { frames: 10 }, // starts at the moment a blow lands and lasts until the next
+  mend: { frames: 10, ms: 1500 }, // a healer at work
   down: { frames: 4, ms: 3000 }, // a fallen hero
 };
 
@@ -256,7 +257,14 @@ export function unitSprite(type, house, scale, view, anim, frame, look = 0) {
   if (last.has(who) && busy(name, scale)) return last.get(who);
   const s = sprite(name, scale, () => {
     if (type === 'hero') return { box: HERO_BOX, line: 1.5, rim: 0.5, halo: [colourOf(house), 1.8], paint: (g) => hero(g, house, view, anim, t), over: (g) => heroGlow(g, house, view, anim) };
-    if (type !== 'villager') return { box: boxOf(type), line: 1.2, rim: 0.42, halo: [colourOf(house), 1.4], paint: (g) => soldier(g, type, house, view, anim, t, look === 1) };
+    if (type !== 'villager') {
+      let lights;
+      return {
+        box: boxOf(type), line: 1.2, rim: 0.42, halo: [colourOf(house), 1.4],
+        paint: (g) => soldier(g, type, house, view, anim, t, look === 1, lights = []),
+        over: (g) => { for (const l of lights) glow(g, ...l); },
+      };
+    }
     return {
       box: [-34, -60, 42, 9], line: 1.1, rim: 0.35, halo: [colourOf(house), 0.9],
       paint: (g) => villager(g, house, view, anim, t, look),
@@ -268,7 +276,7 @@ export function unitSprite(type, house, scale, view, anim, frame, look = 0) {
 }
 
 // Head and shoulders for the selection panel, on a 100 x 100 field. `s` is one of the sprites above, painted large.
-const CLOSE = { villager: [1, -28, 15], foot: [2, -33, 19], cavalry: [6, -50, 27], bloodrider: [10, -54, 32], ram: [4, -34, 46] };
+const CLOSE = { villager: [1, -28, 15], foot: [2, -33, 19], mage: [3, -42, 25], healer: [2, -38, 23], cavalry: [6, -50, 27], bloodrider: [10, -54, 32], ram: [4, -34, 46] };
 export function bust(g, type, house) {
   if (type === 'hero') {
     const [x, y, half] = HEADS[house];

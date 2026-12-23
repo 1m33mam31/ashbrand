@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateMap } from '../src/sim/map.js';
 
-const seeds = Array.from({ length: 20 }, (_, i) => i + 1);
+const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
 const apart = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 test('same seed gives the same map', () => {
@@ -16,28 +16,59 @@ test('starts are fair', () => {
     for (const start of starts) {
       const near = {};
       for (const r of resources) if (apart(r, start) <= 16) near[r.type] = (near[r.type] ?? 0) + 1;
-      assert.deepEqual({ ...near }, { tree: 30, berries: 2, deer: 3, mine: 1, ...near }, `seed ${s}`);
-      assert.deepEqual([near.tree, near.berries, near.deer, near.mine], [30, 2, 3, 1], `seed ${s}`);
+      assert.deepEqual([near.tree, near.berries, near.deer, near.mine], [48, 3, 6, 2], `seed ${s}`);
     }
   }
 });
 
-test('starts are connected, even with trees in the way', () => {
-  for (const s of seeds) {
-    const { size, blocked, starts, resources } = generateMap(s);
-    const shut = Uint8Array.from(blocked);
-    for (const r of resources) shut[r.y * size + r.x] = 1;
-    const queue = [starts[0].y * size + starts[0].x];
-    const seen = new Set(queue);
-    for (const i of queue) {
-      const x = i % size;
-      for (const n of [x > 0 && i - 1, x < size - 1 && i + 1, i - size, i + size]) {
-        if (n === false || n < 0 || n >= size * size || shut[n] || seen.has(n)) continue;
-        seen.add(n);
-        queue.push(n);
-      }
+// Every tile that can be walked to from the first start.
+function walkable({ size, blocked, starts, resources }) {
+  const shut = Uint8Array.from(blocked);
+  for (const r of resources) shut[r.y * size + r.x] = 1;
+  const queue = [starts[0].y * size + starts[0].x];
+  const seen = new Set(queue);
+  for (const i of queue) {
+    const x = i % size;
+    for (const n of [x > 0 && i - 1, x < size - 1 && i + 1, i - size, i + size]) {
+      if (n === false || n < 0 || n >= size * size || shut[n] || seen.has(n)) continue;
+      seen.add(n);
+      queue.push(n);
     }
-    for (const p of starts) assert.ok(seen.has(p.y * size + p.x), `seed ${s}`);
+  }
+  return (x, y) => seen.has(y * size + x);
+}
+const SIDES = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => [x, y]));
+
+test('starts are connected, even with trees in the way, and all food and silver near them can be reached', () => {
+  for (const s of seeds) {
+    const map = generateMap(s);
+    const isOpen = walkable(map);
+    for (const p of map.starts) {
+      assert.ok(isOpen(p.x, p.y), `seed ${s}`);
+      for (const r of map.resources) if (r.type !== 'tree' && apart(r, p) <= 16) assert.ok(SIDES.some(([x, y]) => isOpen(r.x + x, r.y + y)), `seed ${s} ${r.type}`);
+    }
+  }
+});
+
+test('way stones and treasures: the same for all quarters, on open ground, and within reach', () => {
+  for (const s of seeds) {
+    const map = generateMap(s);
+    const isOpen = walkable(map);
+    assert.deepEqual([map.stones.length, map.treasures.length], [8, 12]);
+    for (const { x, y } of map.stones) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) assert.ok(isOpen(x + dx, y + dy), `seed ${s}`);
+    for (const { x, y, gives } of map.treasures) assert.ok(isOpen(x, y) && Object.keys(gives).length === 1, `seed ${s}`);
+    const reach = (things, wide) => map.starts.map((p) => things.map((t) => Math.hypot(t.x + wide - p.x, t.y + wide - p.y).toFixed(6)).sort().join());
+    assert.equal(new Set(reach(map.stones, 0.5)).size, 1);
+    assert.equal(new Set(reach(map.treasures, 0)).size, 1);
+    for (const p of map.starts) assert.ok(map.stones.some((t) => apart(t, p) <= 28), `seed ${s}`);
+  }
+});
+
+test('one herd is in plain sight of the first keep', () => {
+  for (const s of seeds) {
+    const { starts: [p], resources } = generateMap(s);
+    const seen = resources.filter((r) => r.type === 'deer' && r.x > p.x && r.y > p.y && Math.hypot(r.x - p.x, r.y - p.y) <= 10);
+    assert.equal(seen.length, 3, `seed ${s}`);
   }
 });
 
@@ -62,7 +93,7 @@ test('berries by home are in plain sight below the keep', () => {
     const { size, starts, resources } = generateMap(s);
     starts.forEach((start, turn) => {
       const near = resources.filter((r) => r.type === 'berries' && apart(r, start) <= 16);
-      assert.equal(near.length, 2);
+      assert.equal(near.length, 3);
       for (let { x, y } of near) {
         for (let i = turn; i < 4 && turn; i++) [x, y] = [size - 1 - y, x]; // back to the first corner
         const dx = x - starts[0].x;

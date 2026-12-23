@@ -34,6 +34,6 @@ function inSight(state, empire, entity, least = 2) {
 // Units must be in sight now. Buildings and resources are remembered once seen.
 export function canSee(state, empire, entity) {
   if (entity.empire === empire) return true;
-  if (entity.kind === 'resource') return inSight(state, empire, entity, 1);
+  if (entity.kind !== 'unit' && entity.kind !== 'building') return inSight(state, empire, entity, 1);
   return Boolean(entity.seen & (1 << empire)) || inSight(state, empire, entity);
 }

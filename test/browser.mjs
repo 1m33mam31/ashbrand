@@ -62,6 +62,7 @@ const hurry = () => page.evaluate(() => {
     if (e.kind !== 'building' || e.empire !== 0) continue;
     if (e.progress < 1) e.progress = Math.max(e.progress, 0.97);
     for (const q of e.queue) q.ticksLeft = Math.min(q.ticksLeft, 10);
+    if (e.study) e.study.ticksLeft = Math.min(e.study.ticksLeft, 10);
     if (e.upgrade) e.upgrade.ticksLeft = Math.min(e.upgrade.ticksLeft, 10);
   }
 });
@@ -171,6 +172,208 @@ try {
     await shot('gathering');
   });
 
+  const camOf = async () => (await facts()).cam;
+  const gone = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const drag = async (button, from, to, up = true) => {
+    await page.mouse.move(...from);
+    await page.mouse.down({ button });
+    await page.mouse.move(...to, { steps: 6 });
+    if (up) await page.mouse.up({ button });
+  };
+  const orders = () => page.evaluate(() => JSON.stringify([...window.game.state.entities.values()].filter((e) => e.kind === 'unit' && e.empire === 0).map((e) => e.order)) + window.game.pending.length);
+
+  await check('holding the right or middle button pulls the map, and gives no order', async () => {
+    await page.evaluate(() => { window.game.newMap(7, 0); window.menus = 0; document.addEventListener('contextmenu', (e) => { window.menus += e.defaultPrevented ? 0 : 1; }); });
+    await click(await need('hero'));
+    await page.keyboard.press('Space');
+    const before = await orders();
+    const groundAt = (x, y) => page.evaluate(async ([x, y]) => {
+      const { toTile } = await import(new URL('src/ui/view.js', location.href).href);
+      return toTile(window.game.cam, x, y);
+    }, [x, y]);
+    for (const button of ['right', 'middle']) {
+      await page.keyboard.press('k');
+      const start = await camOf();
+      const held = await groundAt(700, 300);
+      await drag(button, [700, 300], [560, 380], false);
+      assert.ok(gone(held, await groundAt(560, 380)) < 0.1, 'the ground stays under the pointer');
+      await page.waitForTimeout(60);
+      assert.equal(await page.evaluate(() => document.getElementById('world').style.cursor), 'grabbing');
+      await page.mouse.up({ button });
+      assert.ok(gone(start, await camOf()) > 2);
+      await page.waitForTimeout(60);
+      assert.notEqual(await page.evaluate(() => document.getElementById('world').style.cursor), 'grabbing');
+    }
+    await page.keyboard.press('k');
+    await drag('right', [700, 300], [1500, 900]); // out of the window and let go there
+    const out = await camOf();
+    await page.mouse.move(600, 300);
+    await page.waitForTimeout(100);
+    assert.deepEqual(await camOf(), out, 'released outside, it no longer follows');
+    await drag('right', [700, 300], [640, 680], false); // over the panels
+    const over = await camOf();
+    assert.ok(gone(out, over) > 2);
+    await page.mouse.up({ button: 'right' });
+    assert.equal(await orders(), before, 'no order after a drag');
+    await page.keyboard.press('k');
+    await page.mouse.move(700, 440);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(703, 441);
+    await page.mouse.up({ button: 'right' });
+    assert.equal(await page.evaluate(() => window.game.pending.length), 1, 'a short right-click is an order');
+    assert.equal(await page.evaluate(() => window.menus), 0);
+    await page.keyboard.press('Space');
+    await until(() => document.querySelector('#goals li').classList.contains('done'));
+  });
+
+  await check('while placing, a right drag moves the map and a short right-click cancels', async () => {
+    await page.keyboard.press('h');
+    const start = await camOf();
+    await drag('right', [700, 300], [600, 300]);
+    assert.ok(gone(start, await camOf()) > 1);
+    assert.ok((await facts()).ghost);
+    await page.mouse.click(700, 300, { button: 'right' });
+    assert.equal((await facts()).ghost, null);
+  });
+
+  await check('the window edge scrolls, but not under a panel', async () => {
+    for (const at of [[1, 330], [1279, 400], [900, 719], [900, 1]]) {
+      await page.keyboard.press('k');
+      await page.mouse.move(700, 300);
+      await page.waitForTimeout(500);
+      const start = await camOf();
+      await page.mouse.move(...at);
+      await page.waitForTimeout(250);
+      assert.ok(gone(start, await camOf()) > 0.5, `at ${at}`);
+    }
+    await page.mouse.move(700, 660);
+    await page.waitForTimeout(500);
+    const start = await camOf();
+    await page.waitForTimeout(200);
+    assert.deepEqual(await camOf(), start);
+    await page.keyboard.press('k');
+  });
+
+  await check('the hero hunts a deer on right-click', async () => {
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await page.mouse.move(640, 300);
+    await page.mouse.wheel(0, 360);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { window.game.ui.selected = new Set([...window.game.state.entities.values()].filter((e) => e.type === 'hero' && e.empire === 0).map((e) => e.id)); });
+    const { food } = await facts();
+    await click(await need('deer'), { button: 'right' });
+    await until((food) => window.game.state.empires[0].food > food + 3, food, 30000);
+    assert.match(await text('.card p'), /Hunting/);
+    await shot('hunting');
+  });
+
+  await check('a card is sent and arrives', async () => {
+    await page.evaluate(() => { window.game.state.empires[0].xp = 119.5; }); // nearly there
+    await page.waitForSelector('#open-cards.ready');
+    await page.keyboard.press('d');
+    assert.equal(await page.locator('#cards [data-card]').count(), 8);
+    assert.equal(await page.locator('#cards .locked').count(), 4);
+    await shot('cards');
+    const { wood } = await facts();
+    await page.click('[data-card=wood]');
+    await until(() => window.game.state.empires[0].arriving.length === 1);
+    assert.ok(await page.locator('#cards').isHidden());
+    await until((wood) => window.game.state.empires[0].wood >= wood + 400, wood, 40000);
+    await until(() => /Felled Timber/.test(document.getElementById('alerts').innerText));
+  });
+
+  await check('the keep advances to the next age with a gift', async () => {
+    await give();
+    await choose((await mine('keep'))[0].id);
+    assert.equal(await page.locator('.rich').count(), 2);
+    await page.hover('[data-act=gift1]');
+    await page.waitForTimeout(150);
+    await shot('advance');
+    await page.click('[data-act=gift1]');
+    await until(() => window.game.state.empires[0].aging);
+    assert.match(await text('#age-name'), /Banner in \d+ s/);
+    await page.evaluate(() => { window.game.state.empires[0].aging.ticksLeft = 10; });
+    await until(() => window.game.state.empires[0].age === 1);
+    await until(() => /You have reached the Banner age/.test(document.getElementById('alerts').innerText));
+  });
+
+  // Finished buildings where the rules allow them, to spare the waiting.
+  const raise = (types) => page.evaluate(async (types) => {
+    const { addBuilding, canPlace } = await import(new URL('src/sim/economy.js', location.href).href);
+    const { state } = window.game;
+    const keep = [...state.entities.values()].find((e) => e.type === 'keep' && e.empire === 0);
+    for (const type of types) {
+      search: for (let r = 5; r < 15; r++) for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) {
+        if (canPlace(state, 0, type, keep.x + dx, keep.y + dy) !== null) continue;
+        addBuilding(state, type, 0, keep.x + dx, keep.y + dy, 1);
+        break search;
+      }
+    }
+  }, types);
+
+  await check('a market studies and trades', async () => {
+    await give();
+    await raise(['market', 'barracks', 'house']);
+    await choose((await mine('market'))[0].id);
+    await shot('market');
+    await page.click('[data-act=trade-food-silver]');
+    await until(() => window.game.state.empires[0].silver >= 5070 && window.game.state.empires[0].food < 4950);
+    await until(() => document.querySelector('[data-act=trade-food-silver] .gain').textContent === '66');
+    await page.click('[data-act=axes]');
+    await until(() => document.querySelector('[data-act=cancelStudy]'));
+    assert.match(await text('.card p'), /Studying Better Axes/);
+    await hurry();
+    await until(() => window.game.state.empires[0].upgrades.includes('axes'));
+    await until(() => !document.querySelector('[data-act=axes]'));
+  });
+
+  await check('a healer is trained at the barracks', async () => {
+    await choose((await mine('barracks'))[0].id);
+    await page.click('[data-act=healer]');
+    await page.waitForTimeout(200);
+    await hurry();
+    await finished('healer');
+  });
+
+  await check('a trading post is built on a way stone and told what to bring', async () => {
+    await give();
+    await page.evaluate(() => {
+      const { state, ui } = window.game;
+      const [v] = [...state.entities.values()].filter((e) => e.type === 'villager' && e.empire === 0);
+      const stone = state.stones.toSorted((a, b) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y))[0];
+      Object.assign(window.game.cam, { x: stone.x, y: stone.y });
+      window.stone = stone;
+      ui.selected.clear();
+    });
+    await page.keyboard.press('p');
+    await page.mouse.move(655, 370); // it jumps onto the stone from close by
+    await page.waitForTimeout(150);
+    assert.equal((await facts()).ghost.reason, null);
+    await shot('post');
+    await page.mouse.click(655, 370);
+    await until(() => [...window.game.state.entities.values()].some((e) => e.type === 'post' && e.empire === 0));
+    await page.evaluate(() => { for (const e of window.game.state.entities.values()) if (e.type === 'post' && e.empire === 0) e.progress = 1; });
+    await choose((await mine('post'))[0].id);
+    await page.click('[data-act=give-wood]');
+    await until(() => document.querySelector('[data-act=give-wood].active'));
+    assert.match(await text('.card p'), /72 wood a minute/);
+  });
+
+  await check('each race sees its own rule while placing a house', async () => {
+    for (const [house, says] of [/faster/, /light|dark/i, /trees/, /Thralls|crypt/].entries()) {
+      await page.evaluate((house) => window.game.newMap(7, house), house);
+      await give();
+      await raise(house === 0 ? ['barracks'] : ['house']);
+      await page.keyboard.press('h');
+      await page.mouse.move(460, 330);
+      await page.waitForTimeout(200);
+      assert.match(await text('#hint'), says);
+      await shot(`rule-${house}`);
+      await page.keyboard.press('Escape');
+    }
+    await page.evaluate(() => window.game.newMap(7, 0));
+  });
+
   await check('double-click, shift+click and a dragged box select', async () => {
     const villager = await need('villager');
     await page.mouse.dblclick(villager.x, villager.y);
@@ -210,7 +413,7 @@ try {
     await page.keyboard.press('h');
     await placeSomewhere();
     await until(() => window.game.state.empires[0].popCap === 20, null, 40000);
-    await until(() => document.querySelector('#goals li:nth-child(2)').classList.contains('done'));
+    await until(() => document.querySelector('#goals li:nth-child(4)').classList.contains('done'));
   });
 
   await check('the trained villager arrives', () => until(() => window.game.state.empires[0].popUsed === 7, null, 40000));
@@ -276,22 +479,22 @@ try {
   });
 
   await check('a drag ends wherever and however it is released', async () => {
-    const drag = async (x, y) => {
+    const boxTo = async (x, y) => {
       await page.mouse.move(200, 80);
       await page.mouse.down();
       await page.mouse.move(x, y, { steps: 4 });
       assert.ok(await page.evaluate(() => window.game.ui.dragBox));
     };
     const ended = async (how) => assert.equal(await page.evaluate(() => window.game.ui.dragBox), null, how);
-    await drag(960, 660);
+    await boxTo(960, 660);
     await page.mouse.move(700, 650);
     await page.mouse.up();
     await ended('over the HUD');
-    await drag(1000, 500);
+    await boxTo(1000, 500);
     await page.mouse.move(1400, 800);
     await page.mouse.up();
     await ended('outside the window');
-    await drag(900, 500);
+    await boxTo(900, 500);
     await page.mouse.down({ button: 'right' });
     await page.mouse.up();
     await page.mouse.up({ button: 'right' });
@@ -399,6 +602,8 @@ try {
     await finished('house');
     await choose((await mine('barracks'))[0].id);
     await page.keyboard.press('z');
+    assert.equal(await page.locator('[data-act=greatblade].locked').count(), 1, 'greyed until its age');
+    await page.evaluate(() => { window.game.state.empires[0].age = 2; }); // the age only
     await page.click('[data-act=archer]');
     await page.click('[data-act=greatblade]');
     await until(() => document.querySelectorAll('.queue li').length === 3);
@@ -500,7 +705,7 @@ try {
   await check('each race turns a watchtower into its own turrets', async () => {
     for (const [house, turrets] of [['skewer', 'dragon'], ['bell', 'sunlance'], ['thorn', 'hive'], ['pyre', 'soulwell']].entries()) {
       await page.evaluate((house) => window.game.newMap(7, house), house);
-      await give();
+      await give({ food: 5000, wood: 5000, silver: 5000, age: 2 });
       await page.keyboard.press('w');
       await placeSomewhere();
       await page.waitForTimeout(200);
@@ -513,7 +718,7 @@ try {
       await page.waitForTimeout(150);
       await shot(`tower-${house}`);
       if (house % 2) await page.click(`[data-act=${turrets[1]}]`);
-      else await page.keyboard.press('c');
+      else await page.keyboard.press('x');
       await until((id) => window.game.state.entities.get(id).upgrade, tower.id);
       await hurry();
       await finished(turrets[1]);
