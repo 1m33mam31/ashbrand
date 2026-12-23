@@ -2,7 +2,7 @@
 
 A dark fantasy real-time strategy game that runs in your browser. Build a town, raise an army and conquer three rival empires, in the spirit of the classic 2000s strategy games. All characters and art are original.
 
-## ▶ [Play Ashbrand](https://claude.ai/artifact/7VVQBL6PAPor4kthSxP4c7)
+## ▶ [Play Ashbrand](https://ashbrand.vercel.app)
 
 *If the link does not open for you, the owner has not shared it yet. You can still [run it yourself](#run-it-yourself).*
 
