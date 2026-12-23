@@ -1,0 +1,9 @@
+{
+  "name": "ashbrand",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "browser": "node test/browser.mjs"
+  }
+}

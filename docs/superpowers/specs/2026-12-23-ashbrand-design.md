@@ -1,0 +1,170 @@
+# Ashbrand: design
+
+Working title. Status: approved 2026-12-23. The special turrets and unique troops were added on request and approved the same day.
+
+"You asked" marks what was requested. "My call" marks what I filled in; change any of it.
+
+## What it is and why
+
+A real-time strategy game in the browser. You build a town, defend it, raise an army and conquer the other empires. It should bring back the feel of the original 2005 Age of Empires III, set in a grim, Berserk-like medieval world.
+
+**You asked for:** Age of Empires gameplay; town, defences, army and conquering other empires; a Berserk mood; a 2D browser game; a bit like the original Age of Empires III; cool turrets and unique troops that make it stand out.
+
+**It works if** a match feels like Age of Empires within the first two minutes, and you want another match after losing.
+
+**It fails if** it turns into a hero action game, or if demons matter more than the rival empires.
+
+## What we borrow from Age of Empires III
+
+| Age of Empires III (2005) | Ashbrand version 1 |
+|---|---|
+| Food, wood and coin | Food, wood and silver (this replaces the four resources mentioned earlier) |
+| Villagers gather without carrying goods back | Same |
+| Advancing through ages, choosing a politician | Three ages, choosing one of two patrons each time |
+| Home City shipments earned with experience | Shipments from "the Old Capital" |
+| Explorer who finds guarded treasures | The hero does this |
+| Fallen explorer can be recovered | Same for the hero |
+
+All names, art, characters and text are original. Nothing is copied from Berserk or Age of Empires.
+
+## A match
+
+You start with a keep, six villagers, the hero and 300 food, 300 wood and 100 silver. You pick one of four empires; the computer plays the other three from the other corners with the same start. Target length is 30 to 40 minutes.
+
+- **Win:** be the last empire with a keep.
+- **Lose:** your keep is destroyed.
+- When any keep falls, that empire is out and its units and buildings are removed.
+- Every empire is at war with every other. No alliances.
+
+```
+ food 420   wood 310   silver 150   people 34/50   Age II   [Shipment ready]
+ ┌──────────────────────────────────────────────────────────┐
+ │  ♣ ♣ ♣      ┌wall──gate──wall┐                           │
+ │ ♣ ♣  v v    │ [house] [KEEP] │ T         ⚔ ⚔ ⚔  H        │
+ │             │ [farm]  [forge]│                    ☠ $    │
+ │   $ mine v  └wall──────wall──┘                           │
+ └──────────────────────────────────────────────────────────┘
+ [minimap]   [selected: 12 swordsmen]   [actions and hotkeys]
+```
+v villager, T tower, H hero, ☠ $ guarded treasure
+
+## Economy
+
+- **Food** from berries, deer and farms. **Wood** from trees. **Silver** from mines.
+- Farms never run out but are slower. Trees, berries, deer and mines do run out.
+- Houses raise the population limit by 10. The keep gives 10. The maximum is 80 per empire.
+
+## Buildings
+
+| Building | Age | Cost | Purpose |
+|---|---|---|---|
+| Keep | I | start only | Trains villagers, advances ages, shoots attackers |
+| House | I | 100 wood | +10 population limit |
+| Farm | I | 200 wood | Endless food, up to 6 villagers |
+| Barracks | I | 200 wood | Swordsmen, archers |
+| Wall and gate | I | 5 wood per tile | Blocks enemies; gates open for the owner |
+| Watchtower | II | 250 wood | Shoots enemies; can be turned into a special turret |
+| Stable | II | 200 wood | Cavalry |
+| Forge | II | 200 wood, 100 silver | Two attack and two armour upgrades; builds rams |
+
+## Special turrets
+
+Build a watchtower, then turn it into one of four special turrets. Each does a different job, so a good defence mixes them. The change is permanent, and an empire can have eight special turrets at most.
+
+| Turret | Age | Upgrade cost | What it does | Weakness |
+|---|---|---|---|---|
+| **Skewer** | II | 150 wood, 50 silver | Giant crossbow; its bolt passes through everyone in a line | Slow to reload |
+| **Pyre** | II | 100 wood, 100 silver | Sprays fire and leaves the ground burning for 5 seconds | Very short range |
+| **Dirge Bell** | II | 150 silver | Does no damage; tolls to slow nearby enemies by 40% | Needs other defences beside it |
+| **Dragon Mouth** | III | 200 wood, 250 silver | Iron cannon with a large blast | Cannot hit enemies close to it |
+
+Rams resist all four, so turrets delay an army but don't replace one. Turrets never hurt their own side.
+
+## Empires and their unique troops
+
+All empires share the units below, plus one unique troop each, trained at the barracks from Age II.
+
+| Empire | Unique troop | Cost | People | What makes it special | Computer style |
+|---|---|---|---|---|---|
+| **Ashen Company**, mercenaries | Greatblade | 100 food, 60 silver | 2 | Each swing hits up to three enemies | Balanced |
+| **Iron Vow**, zealot knights | Oathshield | 90 food, 60 silver | 2 | Halves arrow damage to itself and allies right beside it | Heavy defences |
+| **Red Fen**, marsh raiders | Bloodrider | 120 food, 80 silver | 2 | Fast cavalry that heals with every kill | Raids early |
+| **Hollow Crown**, a cursed court | Hollowed | 80 food, 50 silver | 1 | Rises once at half health after dying | Large late army |
+
+Greatblades, Oathshields and Hollowed count as swordsmen for matchups; Bloodriders count as cavalry.
+
+## Units
+
+| Unit | Age | Cost | People | Strong against | Weak against |
+|---|---|---|---|---|---|
+| Villager | I | 100 food | 1 | nothing | everything |
+| Swordsman | I | 75 food, 25 silver | 1 | cavalry, buildings | archers |
+| Archer | I | 60 food, 40 wood | 1 | swordsmen | cavalry |
+| Cavalry | II | 120 food, 80 silver | 2 | archers, villagers | swordsmen |
+| Ram | II | 200 wood, 100 silver | 3 | buildings | swordsmen, cavalry |
+| Hero | I | free, one only | 0 | groups of infantry | massed archers |
+
+A strong matchup deals double damage. Exact health, damage and speed are for the builder to set through playtesting.
+
+**The hero** carries a huge sword that hits everyone in front of them, and is the only unit that can claim treasures. At zero health they collapse rather than die. They recover when a friendly unit reaches them, or return at the keep for 200 silver.
+
+## Ages
+
+| Age | Cost | Unlocks | Choose one patron |
+|---|---|---|---|
+| I: Ruin | start | basics | none |
+| II: Banner | 800 food | cavalry, towers, rams | 5 swordsmen, or 400 wood |
+| III: Conquest | 1200 food, 1000 silver | elite units (+30% health and damage), stronger walls and towers, Dragon Mouth | 5 cavalry, or 2 rams |
+
+## Shipments
+
+Fighting, building and claiming treasures earn experience. Each time the bar fills you choose one shipment, which arrives at the keep after 40 seconds. Each needs more experience than the last. There are eight, each usable once: 3 villagers, 300 food, 300 wood, 300 silver, 5 archers, 4 cavalry, 2 rams, and faster gathering (+10%). There is no deck building.
+
+## The dark side
+
+- **World:** ash-grey land, dead trees, ruins, muted colours with blood red as the accent. Violence is stylised, not gory.
+- **Treasures:** twelve on the map, guarded by small demon packs. Each gives resources or experience.
+- **The eclipse:** first at minute 12, then every 8 minutes, with a 30-second warning. The sky reddens for 60 seconds and equal demon packs attack every surviving empire. Remaining demons vanish when it ends. Walls and towers should be enough for a prepared town.
+
+## Computer empires
+
+They follow the same rules as you, with no free resources and no sight through the fog. They gather, build, advance ages, defend when raided and attack whichever known enemy looks weakest. Their style follows the empire they play (see the empires table), and they use its unique troop and special turrets. There is one difficulty level.
+
+## Controls
+
+Desktop with mouse and keyboard. Click or drag to select, right-click to move, attack or gather, and move the view with the screen edge, arrow keys or minimap. Ctrl+1 to 9 saves a group, space pauses, and orders can be given while paused. Land you haven't explored is black, and explored land out of sight is dimmed. Every action has a button as well as a hotkey, and empires differ by banner symbol as well as colour.
+
+## Approaches considered
+
+| Approach | Trade-off |
+|---|---|
+| **2D browser game (you chose this)** | Playable from a link and testable here; simpler graphics |
+| 3D Unity game | Better looking; far more work and needs Unity on your computer |
+| Turn-based browser game | Quickest; loses the real-time feel |
+
+## How it gets made (my calls)
+
+- Plain JavaScript drawn on an HTML canvas. No game engine, no added libraries, no server.
+- An angled view on a 128 by 128 tile map. The map is random but fair: every start has the same nearby resources, and every keep can be reached.
+- The game rules run separately from the drawing, at a fixed rate, so whole matches can be tested automatically without a screen.
+- Units are drawn by code in version 1, so there are no art files to license.
+- Target: smooth play on an ordinary laptop with all four empires at 80 population.
+
+## Build order
+
+Each step ends with something you can play and correct.
+
+1. **Town:** map, camera, villagers, gathering, buildings.
+2. **War:** soldiers, hero, walls, watchtowers, special turrets, unique troops, fog, and one computer empire you can beat.
+3. **Conquest:** three empires, ages, forge upgrades, shipments, winning and losing.
+4. **Darkness:** treasures, demons, eclipses, balance and final look.
+
+Automatic tests cover gathering, costs, combat matchups, each turret and unique troop, pathfinding around walls, ages, shipments, and full computer-only matches that must finish without errors.
+
+## Not in version 1
+
+Multiplayer, campaign, empire differences beyond the unique troop, deck building, trade routes, ships and water, saving a match, sound and music, phones and tablets, difficulty levels. Closing the tab loses the match.
+
+## Left to the builder
+
+Exact unit stats, experience amounts, demon pack sizes, map generation details, pathfinding method and code layout.
