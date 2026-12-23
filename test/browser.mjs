@@ -300,6 +300,16 @@ try {
     await shot('next-age');
     await give();
     await until(() => /Banner age is ready/.test(document.querySelector('#next-age').textContent));
+    const offer = page.locator('#alerts li', { hasText: 'You can reach the Banner age' });
+    await offer.waitFor();
+    await shot('age-ready');
+    await offer.getByRole('button').click();
+    await give({ food: 0 });
+    await until(() => /Next age/.test(document.querySelector('#next-age').textContent));
+    await give();
+    await until(() => /is ready/.test(document.querySelector('#next-age').textContent));
+    assert.equal(await offer.count(), 0, 'it is said once for each age');
+    await page.keyboard.press('Escape');
     await page.click('#next-age');
     await page.waitForSelector('.rich');
     assert.equal(await page.locator('.rich').count(), 2);

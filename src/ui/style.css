@@ -124,6 +124,7 @@ kbd {
 #next-age > span { display: inline-flex; align-items: center; gap: 3px; }
 #next-age svg { width: 14px; height: 14px; }
 #next-age .met, #next-age.ready, #next-age:hover { color: #ffe3a1; }
+#next-age.ready { padding: 3px 6px; background: linear-gradient(#8a2a20, #4a1411); border: 1px solid #e2b85c; animation: ready 2s ease-in-out infinite; }
 #age .meter { margin-top: 3px; }
 #open-cards { display: flex; align-items: center; gap: 7px; width: 100%; margin-top: 7px; }
 #open-cards kbd { margin-left: auto; }

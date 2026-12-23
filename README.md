@@ -4,8 +4,6 @@ A dark fantasy real-time strategy game that runs in your browser. Build a town, 
 
 ## ▶ [Play Ashbrand](https://ashbrand.vercel.app)
 
-*If the link does not open for you, the owner has not shared it yet. You can still [run it yourself](#run-it-yourself).*
-
 ![Choosing one of the four races](docs/images/races.jpg)
 
 ## Four races

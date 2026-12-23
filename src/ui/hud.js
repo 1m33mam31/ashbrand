@@ -160,10 +160,11 @@ export function renderHud(root, game) {
   }
 
   // ---- the age, experience and cards ----
-  for (const id of ['#age-name', '#next-age']) $(id).addEventListener('click', () => {
+  const goToKeep = () => {
     const keep = myKeep(game);
     if (keep) { select(game, [keep.id]); centreOn(game, keep); }
-  });
+  };
+  for (const id of ['#age-name', '#next-age']) $(id).addEventListener('click', goToKeep);
   $('#open-cards').addEventListener('click', () => { game.ui.cardsOpen = !game.ui.cardsOpen; });
   $('#cards .close').addEventListener('click', () => { game.ui.cardsOpen = false; });
   const cardList = $('#cards ul');
@@ -200,6 +201,10 @@ export function renderHud(root, game) {
     const isReady = price.every(([what, n]) => has(what) >= n);
     $('#next-age').hidden = Boolean(aging) || !price.length;
     $('#next-age').classList.toggle('ready', isReady);
+    if (alive && price.length && !aging && isReady && game.goals.toldAge !== age + 1) { // once for each age
+      game.goals.toldAge = age + 1;
+      game.news.raise({ text: `You can reach the ${ages[age + 1]} age. Choose a gift at your keep`, tone: 'good', offer: goToKeep, label: 'Choose' });
+    }
     if (price.length) setHtml($('#next-age'), isReady ? `${ages[age + 1]} age is ready: click here` : `Next age ${price.map(([what, n]) => `<span class="${has(what) >= n ? 'met' : ''}">${icon(what)}${Math.min(n, has(what))}/${n}<span class="sr"> ${what}</span></span>`).join('')}`);
     const need = xpNeeded(game.state.empires[ME]);
     const all = need === Infinity;
