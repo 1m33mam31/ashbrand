@@ -144,8 +144,8 @@ Requested after the town was played: four original heroes, each with a special a
 | Hero | Race | Who they are | Special ability (key Q) | Wait |
 |---|---|---|---|---|
 | **Brannoch Vael**, the Gravedigger | Human | Hulking mercenary who buried his own company; slab of a greatsword, iron jaw-guard, shaved head, ragged pelt | **Red Hour:** for 10 seconds he strikes twice as fast and twice as hard, hitting everyone around him, friend or foe | 75 s |
-| **Isolde Marrow**, the Lantern Saint | Angel | Fallen angel who swore never to step back; torn ash-grey wings, tower shield, war hammer, a lantern burning at her belt | **Unbroken Vow:** for 10 seconds allies within 6 tiles take 60% less damage | 75 s |
-| **Maren Sedge**, the Marsh Wolf | Elf | Raider queen of the drowned woods; long notched ears, twin hooked blades, wolf-skull hood, red war paint | **The Hunt:** for 12 seconds allies within 6 tiles move 50% faster and strike 30% faster | 60 s |
+| **Isolde Marrow**, the Lantern Saint | Angel | Fallen angel who swore never to step back; torn ash-grey wings, tower shield, war hammer, a lantern in her hand | **Unbroken Vow:** for 10 seconds allies within 6 tiles take 60% less damage | 75 s |
+| **Maren Sedge**, the Marsh Wolf | Elf | Raider queen of the drowned woods; long notched ears, twin glowing hooked blades, silver hair, a wolf skull on her shoulder, a stripe of red war paint | **The Hunt:** for 12 seconds allies within 6 tiles move 50% faster and strike 30% faster | 60 s |
 | **Lucen Vire**, the Pale Prince | Undead | Heir who charmed his court even after death; slim sabre, cracked porcelain half-mask over bone, long violet coat | **Golden Tongue:** up to three nearby enemy soldiers join your side for good, if you have room for them | 90 s |
 
 Every captain also makes villagers within 6 tiles gather 15% faster.
@@ -158,7 +158,7 @@ Every captain also makes villagers within 6 tiles gather 15% faster.
 | Swordsman | I | 75 food, 25 silver | 1 | cavalry, buildings | archers |
 | Archer | I | 60 food, 40 wood | 1 | swordsmen | cavalry |
 | Cavalry | II | 120 food, 80 silver | 2 | archers, villagers | swordsmen |
-| Ram | II | 200 wood, 100 silver | 3 | buildings | swordsmen, cavalry |
+| Ram | II | 250 wood | 3 | buildings | swordsmen, cavalry |
 | Hero | I | free, one only | 0 | groups of infantry | massed archers |
 
 A strong matchup deals double damage. Exact health, damage and speed are for the builder to set through playtesting.

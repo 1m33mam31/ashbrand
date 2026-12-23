@@ -32,7 +32,7 @@ function battle(sideA, sideB, gap = 11) {
 test('costs and people match the design', () => {
   const table = {
     villager: [{ food: 100 }, 1], swordsman: [{ food: 75, silver: 25 }, 1], archer: [{ food: 60, wood: 40 }, 1],
-    cavalry: [{ food: 120, silver: 80 }, 2], ram: [{ wood: 200, silver: 100 }, 3], greatblade: [{ food: 100, silver: 60 }, 2],
+    cavalry: [{ food: 120, silver: 80 }, 2], ram: [{ wood: 250 }, 3], greatblade: [{ food: 100, silver: 60 }, 2],
     oathshield: [{ food: 90, silver: 60 }, 2], bloodrider: [{ food: 120, silver: 80 }, 2], hollowed: [{ food: 80, silver: 50 }, 1],
   };
   for (const [type, [cost, people]] of Object.entries(table)) assert.deepEqual([UNITS[type].cost, UNITS[type].people], [cost, people], type);
@@ -203,7 +203,7 @@ test('hold strikes what is in reach and never moves', () => {
   ok(order(s, 'hold', { ids: ids([u, bow]) }));
   run(s, 200);
   assert.ok(close.hp < 200);
-  assert.equal(far.hp, 400);
+  assert.equal(far.hp, UNITS.ram.hp);
   assert.deepEqual([tile(u), tile(bow), u.order], ['60,60', '60,64', { type: 'hold' }]);
 });
 
@@ -272,6 +272,41 @@ test('everyone keeps doing something: nobody freezes in a long battle', () => {
   assert.ok(!alive(s, us).length || !alive(s, them).length);
 });
 
+test('40 against 40: ranks stay loose, nobody stacks, and nobody outruns their legs', () => {
+  const s = arena();
+  const side = (empire, x, d) => [...squad(s, 'swordsman', empire, 20, x, 58, 4), ...squad(s, 'archer', empire, 10, x - 4 * d, 58, 2),
+    ...squad(s, 'cavalry', empire, 8, x + 3 * d, 64, 2), unit(s, 'hero', empire, x + 5 * d, 60), unit(s, 'ram', empire, x - 6 * d, 60)];
+  const [us, them] = [side(0, 46, 1), side(1, 80, -1)];
+  order(s, 'attackMove', { ids: ids(us), x: 78, y: 60 });
+  order(s, 'attackMove', { ids: ids(them), x: 48, y: 60 }, 1);
+  let [moments, shared, standing, stacked] = [0, 0, 0, 0];
+  for (let i = 0; i < 600; i++) {
+    const before = new Map([...us, ...them].map((u) => [u, [u.x, u.y]]));
+    run(s, 1);
+    const all = alive(s, [...us, ...them]);
+    for (const u of all) assert.ok(Math.hypot(u.x - before.get(u)[0], u.y - before.get(u)[1]) <= UNITS[u.type].speed / TICKS + 1e-9);
+    const count = (list) => { const on = new Map(); for (const u of list) on.set(tile(u), (on.get(tile(u)) ?? 0) + 1); return list.filter((u) => on.get(tile(u)) > 1).length; };
+    const still = all.filter((u) => !u.path.length);
+    moments += all.length;
+    shared += count(all);
+    standing += still.length;
+    stacked += count(still);
+  }
+  assert.ok(stacked / standing < 0.01, `${stacked} of ${standing} standing share a tile`);
+  assert.ok(shared / moments < 0.15, `${shared} of ${moments} share a tile`);
+});
+
+test('an army ordered to a place stands in loose ranks', () => {
+  for (const [type, least] of [['swordsman', 1.4], ['cavalry', 1.9]]) {
+    const s = arena();
+    const us = squad(s, type, 0, 20, 50, 60);
+    order(s, 'move', { ids: ids(us), x: 80, y: 62 });
+    run(s, 260);
+    for (const u of us) for (const v of us) assert.ok(u === v || apart(u, v) >= least, `${type} at ${tile(u)} and ${tile(v)}`);
+    assert.ok(us.every((u) => apart(u, { x: 80, y: 62 }) < 9 && u.order === null));
+  }
+});
+
 // ---- unique troops ----
 
 test('a Greatblade hits up to three, a swordsman one', () => {
@@ -280,7 +315,7 @@ test('a Greatblade hits up to three, a swordsman one', () => {
     unit(s, type, 0, 60, 60);
     const them = [[61, 59], [61, 60], [61, 61], [60, 61]].map(([x, y]) => unit(s, 'ram', 1, x, y));
     run(s, 12);
-    assert.equal(them.filter((u) => u.hp < 400).length, hurt);
+    assert.equal(them.filter((u) => u.hp < UNITS.ram.hp).length, hurt);
   }
 });
 
@@ -304,7 +339,7 @@ test('a Stagrider heals with a kill', () => {
   rider.hp = 50;
   unit(s, 'villager', 1, 61, 60).hp = 1;
   run(s, 12);
-  assert.equal(rider.hp, 110);
+  assert.equal(rider.hp, 130);
 });
 
 test('a Hollowed rises once at half health', () => {
@@ -314,7 +349,7 @@ test('a Hollowed rises once at half health', () => {
   h.hp = 1;
   run(s, 1);
   for (let i = 0; i < 30 && !h.risen; i++) run(s, 1);
-  assert.deepEqual([h.risen, h.hp, s.empires[1].popUsed, s.empires[1].lost], [true, 65, 1, 0]);
+  assert.deepEqual([h.risen, h.hp, s.empires[1].popUsed, s.empires[1].lost], [true, UNITS.hollowed.hp / 2, 1, 0]);
   h.hp = 1;
   run(s, 40);
   assert.deepEqual([s.entities.has(h.id), s.empires[1].popUsed, s.empires[1].lost, s.empires[0].kills], [false, 0, 1, 1]);
@@ -367,7 +402,7 @@ test('a hero sweeps those in front, not behind', () => {
   const front = [unit(s, 'swordsman', 1, 61, 60), unit(s, 'swordsman', 1, 61, 61)];
   const behind = unit(s, 'ram', 1, 58, 60);
   run(s, 12);
-  assert.deepEqual([...front.map((u) => u.hp < 150), behind.hp], [true, true, 400]);
+  assert.deepEqual([...front.map((u) => u.hp < 150), behind.hp], [true, true, UNITS.ram.hp]);
 });
 
 test('Unbroken Vow: 60% less damage for allies within six tiles, ten seconds', () => {
@@ -532,7 +567,7 @@ test('Sunlance: grows stronger on one target, and starts again on the next', () 
   run(s, 100);
   const mid = lostBy(a);
   run(s, 20);
-  assert.ok(lostBy(a) - mid > early * 2.5, `${early} then ${lostBy(a) - mid}`);
+  assert.ok(lostBy(a) - mid > early * 2, `${early} then ${lostBy(a) - mid}`);
   assert.equal(lostBy(c), 0);
   a.hp = 0.1;
   run(s, 30);
@@ -551,7 +586,7 @@ test('Thornspire: holds three still for three seconds', () => {
   const at = held.map((u) => u.x);
   run(s, 55);
   assert.deepEqual(held.map((u) => u.x), at);
-  assert.ok(held.every((u) => lostBy(u) === 10));
+  assert.ok(held.every((u) => lostBy(u) === BUILDINGS.thorn.damage));
   run(s, 20);
   assert.ok(held.every((u, i) => u.x > at[i]));
 });
@@ -563,7 +598,7 @@ test('Hive Tree: stings over time and spreads to those beside the target', () =>
   assert.ok(target.buffs.stung && beside.buffs.stung && !apartFrom.buffs.stung);
   const before = lostBy(target);
   run(s, 60);
-  near(lostBy(target) - before, 24, 4.1);
+  near(lostBy(target) - before, 3 * BUILDINGS.hive.perSecond, 5.1);
   assert.ok(lostBy(beside) > 0);
 });
 

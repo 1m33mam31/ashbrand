@@ -1,4 +1,5 @@
 import { HOUSES } from '../sim/data.js';
+import { warmPortraits } from './art-portraits.js';
 import { symbol } from './art.js';
 import { TIPS, WALLS, nameOf } from './names.js';
 import { EMPIRES, drawCaptain, drawPortrait } from './view.js';
@@ -6,8 +7,8 @@ import { EMPIRES, drawCaptain, drawPortrait } from './view.js';
 const LAST_KEY = 'ashbrand.race';
 const WHO = [
   'A hulking mercenary who dug the graves of his own company and still wears its colours.',
-  'A fallen angel who swore never to step back, with a lantern burning at her belt.',
-  'Raider queen of the drowned woods, red with war paint under a wolf’s skull.',
+  'A fallen angel who swore never to step back, and lights the lost home with her lantern.',
+  'Raider queen of the drowned woods, with a wolf’s skull on her shoulder and marsh-light on her blades.',
   'An heir who still charms his court after death, smiling behind half a porcelain mask.',
 ];
 const PICTURE = { w: 290, h: 366 };
@@ -37,6 +38,7 @@ export const paintType = (canvas, type, empire, house, w, h) => drawPortrait(sha
 
 // Fills the choice screen and returns open(), which offers the four races.
 export function raceChoice(game) {
+  warmPortraits();
   const dialog = document.getElementById('races');
   const $ = (q) => dialog.querySelector(q);
   const cards = $('.cards');

@@ -3,6 +3,8 @@ import { BUILDINGS } from './data.js';
 const STEPS = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
 const CROWD_RANGE = 4; // how far villagers spill over when every side of a tree or bush is taken
 const TOGETHER = 6; // groups this large share one search
+const STRIDE = 6; // tiles between the points where they line up again
+export const isLarge = (u) => ['cavalry', 'bloodrider', 'ram', 'hero'].includes(u.type); // these take more room
 
 // Scratch space, reused so that a search allocates nothing.
 let room = 0;
@@ -115,7 +117,21 @@ export function findPath(blocked, size, from, to, pass, limit = Infinity) {
   return path.reverse();
 }
 
-// Paths for a whole group from one search: outward from the middle of their goals, then each to its own.
+// Tiles after `from` in a straight line to `to`, or null if something is in the way.
+function lineTo(blocked, size, from, to, pass) {
+  const steps = apart(from, to);
+  const line = [];
+  let at = from;
+  for (let k = 1; k <= steps; k++) {
+    const next = { x: Math.round(from.x + ((to.x - from.x) * k) / steps) + 0, y: Math.round(from.y + ((to.y - from.y) * k) / steps) + 0 };
+    if (isShut(blocked, next.y * size + next.x, pass) || isShut(blocked, at.y * size + next.x, pass) || isShut(blocked, next.y * size + at.x, pass)) return null;
+    line.push(at = next);
+  }
+  return line;
+}
+
+// Paths for a whole group from one search: outward from the middle of their goals. Everyone follows it from
+// where they stand, but to the side by as much as their goal is, so that they walk in ranks, not in one file.
 function walkTogether(state, units, goals, middle, pass) {
   const { blocked, map: { size } } = state;
   const starts = units.map(tileOf);
@@ -130,12 +146,20 @@ function walkTogether(state, units, goals, middle, pass) {
     }
     return trunk;
   });
+  const go = (from, to) => lineTo(blocked, size, from, to, pass) ?? findPath(blocked, size, from, to, pass);
   units.forEach((u, i) => {
     const trunk = trunks[i];
-    const near = apart(goals[i], middle) + 1;
-    while (trunk.length && apart(trunk.at(-1), middle) <= near) trunk.pop();
-    u.path = [...trunk, ...findPath(blocked, size, trunk.at(-1) ?? starts[i], goals[i], pass)];
-    if (!u.path.length && (u.x !== starts[i].x || u.y !== starts[i].y)) u.path = [starts[i]];
+    const aside = { x: goals[i].x - middle.x, y: goals[i].y - middle.y };
+    const path = [];
+    let at = starts[i];
+    for (let k = STRIDE - 1; k < trunk.length && apart(trunk[k], middle) > apart(goals[i], middle) + 1; k += STRIDE) {
+      const lane = { x: trunk[k].x + aside.x, y: trunk[k].y + aside.y };
+      const isOnMap = lane.x >= 0 && lane.y >= 0 && lane.x < size && lane.y < size;
+      path.push(...((isOnMap && lineTo(blocked, size, at, lane, pass)) || go(at, trunk[k])));
+      at = path.at(-1) ?? at;
+    }
+    path.push(...go(at, goals[i]));
+    u.path = path.length || (u.x === starts[i].x && u.y === starts[i].y) ? path : [starts[i]];
   });
 }
 
@@ -270,10 +294,18 @@ export function sendTo(state, units, target, type = 'move') {
     left = left.filter((u) => !isHere(u));
 
     const goals = [];
-    flood(blocked, size, goal, pass, (x, y) => {
-      if (!claims.has(y * size + x)) goals.push({ x, y });
-      return goals.length === group.length;
-    });
+    // Soldiers stand in loose ranks, riders looser still. Without room for that they close up.
+    const isLoose = group.every((u) => u.type === 'villager') ? () => true
+      : group.filter(isLarge).length > group.length / 2 ? (x, y) => (x - goal.x) % 2 === 0 && (y - goal.y) % 2 === 0
+        : (x, y) => (x - goal.x + y - goal.y) % 2 === 0;
+    for (const fits of [isLoose, (x, y) => !isLoose(x, y)]) {
+      if (goals.length === group.length) break;
+      let most = group.length * 8; // tiles
+      flood(blocked, size, goal, pass, (x, y) => {
+        if (!claims.has(y * size + x) && fits(x, y)) goals.push({ x, y });
+        return goals.length === group.length || (fits === isLoose && --most <= 0);
+      });
+    }
     while (goals.length < group.length) goals.push(goal);
 
     // Swap goals while that shortens the walk; routes that cross always can.

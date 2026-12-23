@@ -4,6 +4,7 @@ import { canSee } from './sight.js';
 const EVERY = 10; // ticks between two rounds of real thinking
 const MINUTE = 60 * TICKS;
 const PEACE = 4.5 * MINUTE; // nobody marches on anyone before this
+const LAST = 28; // minutes; from here on towns are no longer built up or mended, so that wars end
 const CALM = 12 * MINUTE; // until then an empire is attacked by one rival at a time
 const HAND_LIMIT = { tree: 2, berries: 6, deer: 5, mine: 9 }; // gatherers sent to one resource
 const GOODS = ['food', 'wood', 'silver'];
@@ -20,21 +21,21 @@ const COUNTER = { swordsman: 'archer', archer: 'cavalry', cavalry: 'swordsman' }
 const STYLES = {
   balanced: {
     villagers: 32, gather: [0.47, 0.26, 0.27], mix: { swordsman: 2, archer: 3, cavalry: 1, greatblade: 3 },
-    barracks: [1.6, 8], stable: 6, forge: 8, special: 4, first: 6.5, army: 12, grow: 6, rest: 1.6, rams: 2, towers: [6, 9.5, 14, 19],
+    barracks: [1.6, 8], stable: 6, forge: 7.5, special: 4, first: 7.5, army: 18, grow: 6, rest: 1.6, rams: 4, towers: [6, 9.5, 14, 19],
   },
   defend: {
     villagers: 32, gather: [0.43, 0.32, 0.25], mix: { swordsman: 1, archer: 3, cavalry: 0.5, oathshield: 4 },
-    barracks: [1.7, 9], stable: 11, forge: 9, special: 6.2, first: 9, army: 18, grow: 6, rest: 2, rams: 3, walls: 5.5,
+    barracks: [1.7, 9], stable: 11, forge: 8.5, special: 6.2, first: 9, army: 18, grow: 6, rest: 2, rams: 4, walls: 5.5,
     towers: [3.5, 5, 7, 9, 11.5, 14, 17, 20],
   },
   raid: {
     villagers: 30, gather: [0.5, 0.2, 0.3], mix: { swordsman: 2, archer: 2, cavalry: 0.3, bloodrider: 5 },
-    barracks: [1.8, 11], stable: 2.6, forge: 10, special: 5.5, first: 9, army: 16, grow: 6, rest: 1.5, rams: 3, raids: 1.5,
-    towers: [8, 13, 18],
+    barracks: [1.8, 11], stable: 2.6, forge: 8, special: 5.5, first: 9, army: 16, grow: 6, rest: 1.5, rams: 4, raids: 1.5,
+    towers: [6.5, 10, 14, 18],
   },
   swarm: {
     villagers: 36, gather: [0.5, 0.24, 0.26], mix: { swordsman: 1, archer: 2, cavalry: 0.5, hollowed: 5 },
-    barracks: [1.7, 6.5, 11], stable: 12, forge: 8.5, special: 7.5, first: 10.5, army: 30, grow: 5, rest: 2, rams: 4,
+    barracks: [1.7, 6.5, 11], stable: 12, forge: 9, special: 7.5, first: 10.5, army: 30, grow: 5, rest: 2, rams: 5,
     towers: [5.5, 8, 12, 16],
   },
 };
@@ -72,7 +73,7 @@ export function think(state, empire) {
   if (state.tick < (mem.next ?? empire)) return [];
   mem.next = state.tick + EVERY;
   mem.turn = (mem.turn ?? -1) + 1;
-  if (!mem.turn) Object.assign(mem, { bad: {}, sent: {}, at: {}, danger: [], seen: {}, sources: null, front: null, war: null, waves: 0, nextWar: 0 });
+  if (!mem.turn) Object.assign(mem, { bad: {}, sent: {}, at: {}, danger: [], seen: {}, sources: null, front: null, war: null, waves: 0, nextWar: 0, keeps: {} });
 
   const v = look(state, me, mem);
   if (!v.keep) return [];
@@ -131,6 +132,8 @@ function look(state, me, mem) {
       old.tick = tick;
     }
   }
+  // How battered each rival's keep was when last attacked; they mend it meanwhile.
+  if (mem.turn % 60 === 0) for (const id of Object.keys(mem.keeps)) mem.keeps[id] = Math.min(1, mem.keeps[id] + 0.1);
   if (mem.turn % 60 === 0) for (const id of Object.keys(mem.at)) if (!state.entities.has(+id)) { delete mem.at[id]; delete mem.sent[id]; }
   if (mem.turn % 120 === 0) for (const [key, until] of Object.entries(mem.bad)) if (until < tick) delete mem.bad[key];
   return v;
@@ -191,7 +194,7 @@ function spend(v) {
 
   // One farm at a time, once nature's food no longer feeds enough hands.
   const farms = v.has('farm');
-  if (minute > 2.5 && !count('farm') && farms < 4 && farms * FARM_SLOTS + naturalFood(v) < v.villagers.length * style.gather[0] + 1) raise(v, 'farm', 3);
+  if (minute > 2.5 && !count('farm') && farms < 6 && farms * FARM_SLOTS + naturalFood(v) < v.villagers.length * style.gather[0] + 1) raise(v, 'farm', 3);
 
   if (style.raids && !v.has('stable') && minute >= style.stable) raise(v, 'stable', 4);
   repair(v);
@@ -200,7 +203,8 @@ function spend(v) {
 
   const plain = buildings.filter((b) => b.type === 'watchtower');
   const turrets = buildings.filter((b) => TURRETS.includes(b.type)).length;
-  if (v.soldiers.length >= 4 || style.walls) {
+  // In the last part of a match everything goes into the army.
+  if (minute < LAST && (v.soldiers.length >= 4 || style.walls)) {
     if (plain.length + turrets < due(style.towers)) raise(v, 'watchtower', 3);
     const ready = plain.find((b) => !b.upgrade && b.progress >= 1);
     if (ready && race.turrets && turrets < MAX_TURRETS && minute > 5) {
@@ -209,11 +213,11 @@ function spend(v) {
     }
   }
   if (style.walls && minute >= style.walls) wallOff(v, minute);
+  if (!v.has('forge') && minute >= style.forge) raise(v, 'forge', 3);
   recruit(v, finished, queued);
 
   if (v.has('barracks') < due(style.barracks) + (isRich ? 2 : 0)) raise(v, 'barracks', 3);
   if (!v.has('stable') && minute >= style.stable) raise(v, 'stable', 3);
-  if (!v.has('forge') && minute >= style.forge) raise(v, 'forge', 3);
 
   for (const b of finished) {
     if (b === keep || !BUILDINGS[b.type].trains || (b.rally && gap(b.rally, v.rally) < 2)) continue;
@@ -237,19 +241,20 @@ function recruit(v, finished, queued) {
   const total = Object.values(seen).reduce((a, b) => a + b, 0) || 1;
   // Room is kept for villagers still to come, so that the army cannot starve the town.
   let free = MAX_POP - (v.out.some((c) => c.unit === 'villager') ? 1 : 0) - me.popUsed - queued - (tick > 18 * MINUTE ? 0 : Math.max(0, style.villagers - v.villagers.length) * (tick > 8 * MINUTE ? 1 : 0.5));
-  // The last silver is for rams, as a war cannot be won without them.
-  const saving = tick > 12 * MINUTE && me.silver < 600 && (mem.sources?.left ?? 0) < 2500;
+  const rams = style.rams + (tick > 22 * MINUTE ? 4 : tick > 16 * MINUTE ? 2 : 0);
+  // Late on, wood is kept for rams, as a war cannot be won without them.
+  const saving = tick > 12 * MINUTE && v.has('forge') && (have.ram ?? 0) < Math.min(rams, 4) && me.wood < 350;
   // Only rams bring a keep down, so the forge chooses first.
   for (const b of [...finished].sort((a, c) => (c.type === 'forge') - (a.type === 'forge'))) {
     const options = trainsAt(b.type, me.house).filter((t) => t !== 'villager' && UNITS[t].people <= free);
     if (!options.length || v.told?.has(b.id) || b.queue.length >= (tick > 9 * MINUTE ? 2 : 1)) continue;
     let unit = null;
     if (b.type === 'forge') {
-      if ((have.ram ?? 0) < style.rams + (tick > 22 * MINUTE ? 4 : tick > 16 * MINUTE ? 2 : 0) && soldiers.length >= 6) unit = 'ram';
+      if ((have.ram ?? 0) < rams && soldiers.length >= 6) unit = 'ram';
     } else {
       let top = 0;
       for (const t of options) {
-        if (saving && UNITS[t].cost.silver) continue;
+        if (saving && UNITS[t].cost.wood) continue;
         const prey = Object.keys(COUNTER).find((k) => COUNTER[k] === classOf(t));
         const worth = ((style.mix[t] ?? 0) + 3 * (seen[prey] ?? 0) / total) / (1 + (have[t] ?? 0));
         // Worth saving up for its own troop, but not when no more silver is coming in.
@@ -331,7 +336,7 @@ function findSpot(v, building) {
 
 function repair(v) {
   const { mem, tick, buildings, villagers } = v;
-  if (mem.turn % 4 || villagers.length < 6 || v.stock.wood < 60) return;
+  if (tick > LAST * MINUTE || mem.turn % 4 || villagers.length < 6 || v.stock.wood < 60) return;
   if (villagers.filter((u) => u.order?.type === 'repair').length > 3) return;
   const health = (b) => b.hp / BUILDINGS[b.type].hp;
   const [worst] = buildings
@@ -345,7 +350,7 @@ function repair(v) {
 
 function rebuild(v) {
   const { state, mem, tick, me } = v;
-  if (mem.turn % 4 !== 2 || v.threat) return;
+  if (tick > LAST * MINUTE || mem.turn % 4 !== 2 || v.threat) return;
   for (const r of state.rubble) {
     if (r.empire !== me.id || mem.bad[`u${r.id}`] > tick || isWall(r) || isHot(v, r, 16)) continue;
     const half = Object.fromEntries(Object.entries(priceOf(r.type)).map(([what, amount]) => [what, Math.ceil(amount / 2)]));
@@ -444,7 +449,7 @@ function work(v) {
 
   mem.mining = doing.silver.length > 0;
   const plan = !v.has('barracks') ? [0.64, 0.36, 0] : tick < 4 * MINUTE ? [0.52, 0.28, 0.2] : style.gather;
-  const pull = plan.map((share, i) => share * Math.min(1.5, Math.max(0.2, 1.5 - me[GOODS[i]] / 450)));
+  const pull = plan.map((share, i) => share * Math.min(1.5, Math.max(0.2, 1.5 - me[GOODS[i]] / 300)));
   const sum = pull.reduce((a, b) => a + b, 0);
   const crowd = free.length + GOODS.reduce((n, g) => n + doing[g].length, 0);
   const lack = Object.fromEntries(GOODS.map((g, i) => [g, crowd * pull[i] / sum - doing[g].length]));
@@ -521,6 +526,10 @@ function defend(v) {
   const where = v.outmatched && gap(at, home) > 7 ? refuge : at;
   const moved = !mem.stand || gap(mem.stand, where) > 6 || tick - mem.stand.tick > 6 * TICKS;
   sendAll(v, v.atHome.filter((u) => u.type !== 'ram' && (moved ? u.order?.type !== 'attack' : !isFighting(u)) && gap(u, where) > 3), where);
+  // Rams at the keep are the worst danger, and blades are what stops them.
+  const rams = v.raiders.filter((f) => f.type === 'ram' && gap(f, home) < 14);
+  if (rams.length) for (const u of v.atHome)
+    if (UNITS[u.type].strong.includes('ram') && v.state.entities.get(u.order?.targetId)?.type !== 'ram') say(v, 'attack', { ids: [u.id], targetId: nearest(rams, u).id });
   if (moved) mem.stand = { x: where.x, y: where.y, tick };
   // The army abroad turns round only for something the town cannot handle, and not from the middle of a fight.
   if (mem.war?.phase === 'march' && theirs > ours * 1.3 + 2) goHome(v);
@@ -545,7 +554,7 @@ function chooseTarget(v) {
     const seen = mem.seen[foe.id];
     const forts = v.foeBuildings.filter((b) => b.empire === foe.id && isTower(b)).length;
     const power = seen ? seen.power : 4 + tick / MINUTE;
-    const score = power + forts * 2 + gap(home, state.map.starts[foe.id]) / 12 + (mem.last === foe.id ? -3 : 0) - 14 * (1 - (mem.keeps?.[foe.id] ?? 1)) + (mem.grudge === foe.id ? -4 : 0);
+    const score = power + forts * 2 + gap(home, state.map.starts[foe.id]) / 12 + (mem.last === foe.id ? -3 : 0) - 14 * (1 - (mem.keeps[foe.id] ?? 1)) + (mem.grudge === foe.id ? -4 : 0);
     if (score < least) [best, least] = [foe.id, score];
   }
   return best;
@@ -564,12 +573,13 @@ function war(v) {
   if (tick < PEACE || (tick < mem.nextWar && !strike) || v.threat) return;
 
   const riders = atHome.filter((u) => classOf(u.type) === 'cavalry');
-  const wanted = Math.min(40, style.army + style.grow * mem.waves);
+  // A keep that is half down already is finished off with whatever there is.
+  const wanted = Object.entries(mem.keeps).some(([id, hp]) => hp < 0.6 && state.empires[id].alive) ? 18 : Math.min(40, style.army + style.grow * mem.waves);
   const isFull = me.popUsed > MAX_POP - 6;
   let army = null;
   let kind = 'attack';
   if (minute >= style.first && (people(atHome) >= (strike ? 14 : wanted) || (isFull && people(atHome) >= 24))) army = atHome;
-  else if (style.raids && riders.length >= 3 && minute < 16) {
+  else if (style.raids && riders.length >= 3 && minute < 12) {
     kind = 'raid';
     army = riders.slice(0, Math.max(3, Math.floor(minute) - 2));
   }
@@ -613,7 +623,7 @@ function campaign(v) {
 
   if (w.phase === 'home') {
     const late = army.filter((u) => gap(u, v.rally) >= 12);
-    if (late.length <= army.length * 0.2 || age > 70 * TICKS) return end(w.beaten ? 0.2 : w.kind === 'raid' ? style.raids : style.rest * (tick > 18 * MINUTE ? 0.4 : 1));
+    if (late.length <= army.length * 0.2 || age > 70 * TICKS) return end(w.beaten ? 0.2 : w.kind === 'raid' ? style.raids : mem.keeps[w.target] < 0.6 ? 0.2 : style.rest * (tick > 18 * MINUTE ? 0.4 : 1));
     sendAll(v, late.filter((u) => !u.order), v.rally, 'move');
     return;
   }
@@ -628,17 +638,23 @@ function campaign(v) {
   const forts = v.foeBuildings.filter((b) => isTower(b) && b.progress >= 1 && gap(middle(b), at) < 11);
   const ours = powerOf(v.hero && !v.hero.down && gap(v.hero, at) < 12 ? [...army, v.hero] : army);
   const theirs = powerOf(foes) + powerOf(forts) * 0.7;
-  const nerve = w.kind === 'raid' ? 1.1 : tick > 25 * MINUTE ? 1.8 : 1.4;
+  const nerve = w.kind === 'raid' ? 0.8 : tick > 25 * MINUTE ? 1.8 : 1.4;
   const keep = v.foeBuildings.find((b) => b.type === 'keep' && b.empire === w.target);
-  if (keep && w.phase === 'fight' && w.kind === 'attack') (mem.keeps ??= {})[w.target] = keep.hp / BUILDINGS.keep.hp;
+  if (keep && w.phase === 'fight' && w.kind === 'attack') mem.keeps[w.target] = keep.hp / BUILDINGS.keep.hp;
   // Nobody turns back from a keep that is about to fall.
   const isClose = w.phase === 'fight' && keep?.hp < BUILDINGS.keep.hp * 0.4 && army.some((u) => gap(u, goal) < 9);
-  if (!isClose && theirs > ours * nerve && (foes.length || w.kind === 'raid')) return goHome(v);
+  // Rams shrug off arrows, so once enough of them are there the assault is seen through.
+  const rams = army.filter((u) => u.type === 'ram').length;
+  const isSiege = w.phase === 'fight' && rams >= (w.siege ? 2 : 3);
+  w.siege = isSiege;
+  if (!isClose && !isSiege && theirs > ours * nerve && (foes.length || w.kind === 'raid')) return goHome(v);
 
   if (w.phase === 'march') {
     const there = army.filter((u) => gap(u, w.meet) < 9).length;
     if (there) w.arrived ??= tick;
-    if (there >= army.length * 0.8 || tick - w.arrived > 45 * TICKS) {
+    // Met on the way: no use standing about waiting for the rest.
+    const isMet = there >= army.length * 0.4 && warriors(foes).length >= 4;
+    if (isMet || there >= army.length * 0.8 || tick - w.arrived > 45 * TICKS) {
       w.phase = 'fight';
       w.since = tick;
     } else if (age > 110 * TICKS) goHome(v);
@@ -664,7 +680,7 @@ function harry(v, w, army, foes, at, goal) {
   sendAll(v, army, { x: clamp(goal.x + Math.cos(angle) * 14), y: clamp(goal.y + Math.sin(angle) * 14) });
 }
 
-// Rams go for the keep while the rest clear defenders, then towers in reach, and then join in.
+// Rams go for the keep while the rest clear defenders and then join in.
 // Without rams a keep is out of reach, so an army burns the town around it instead.
 function storm(v, w, army, foes, at, goal) {
   const town = v.foeBuildings.filter((b) => b.empire === w.target && !isWall(b));
@@ -673,6 +689,7 @@ function storm(v, w, army, foes, at, goal) {
   const outskirts = town.filter((b) => b !== keep && gap(middle(b), goal) > 9);
   const armed = warriors(foes);
   const prey = foes.filter((f) => f.type === 'villager' && f.empire === w.target);
+  const isWinning = powerOf(army) > powerOf(armed) * 3;
   const groups = new Map();
   const walkers = [];
   for (const u of army) {
@@ -681,9 +698,9 @@ function storm(v, w, army, foes, at, goal) {
     if (u.type === 'ram') {
       if (keep && order?.targetId === keep.id) continue;
       prize = keep ?? (order ? null : nearest(town, u));
-    } else if (!armed.length && (!order || order.type === 'attackMove')) {
-      prize = nearest(prey.filter((f) => gap(f, u) < 9), u) ?? nearest(town.filter((b) => b !== keep && isTower(b) && gap(middle(b), u) < 9), u)
-        ?? (hasRams ? keep : null) ?? nearest(outskirts, u) ?? keep;
+    } else if ((!order || order.type === 'attackMove') && !armed.some((f) => gap(f, u) < (isWinning ? 4 : 8))) {
+      prize = nearest(prey.filter((f) => gap(f, u) < 9), u) ?? (hasRams ? keep : null)
+        ?? nearest(town.filter((b) => b !== keep && isTower(b) && gap(middle(b), u) < 9), u) ?? nearest(outskirts, u) ?? keep;
     }
     if (prize) groups.set(prize.id, [...(groups.get(prize.id) ?? []), u.id]);
     else if (!order && gap(u, goal) > 4) walkers.push(u);
@@ -787,7 +804,7 @@ function useAbility(v, h, near) {
     const close = armed.filter((f) => gap(f, h) < 2.5).length;
     now = close >= 2 && close > friends.length;
   } else if (troop === 'oathshield') {
-    now = armed.length >= 3 && friends.length >= 3 && friends.filter((u) => v.tick - (u.hurtAt ?? -999) < 40).length >= 2;
+    now = armed.length >= 3 && friends.length >= 3 && [h, ...friends].filter((u) => v.tick - (u.hurtAt ?? -999) < 40).length >= 2;
   } else if (troop === 'bloodrider') now = friends.length >= 2 && armed.length >= 2;
   else {
     const swayed = armed.filter((f) => f.type !== 'hero' && f.type !== 'ram' && gap(f, h) < ability.range);

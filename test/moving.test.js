@@ -154,7 +154,7 @@ test('a moved tower does not shoot until it stands; a turret stays a turret', ()
   assert.deepEqual([me(s).wood, me(s).silver], [4900, 4987]);
   const enemy = unit(s, 'ram', 1, 70, 60);
   run(s, 20);
-  assert.equal(enemy.hp, 400);
+  assert.equal(enemy.hp, UNITS.ram.hp);
   until(s, () => b.progress >= 1);
   assert.equal(b.type, 'skewer');
 });

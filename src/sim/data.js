@@ -77,11 +77,11 @@ export const UNITS = {
   swordsman: { cost: { food: 75, silver: 25 }, people: 1, hp: 150, speed: 3.5, trainTicks: 14 * TICKS, damage: 15, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], sight: 9 },
   archer: { cost: { food: 60, wood: 40 }, people: 1, hp: 100, speed: 3.5, trainTicks: 14 * TICKS, damage: 12, range: 6, reload: 24, strong: ['swordsman', 'hero'], sight: 10 },
   cavalry: { cost: { food: 120, silver: 80 }, people: 2, hp: 200, speed: 6, trainTicks: 20 * TICKS, damage: 18, range: 1.6, reload: 20, strong: ['archer', 'villager', 'ram'], sight: 10 },
-  ram: { cost: { wood: 200, silver: 100 }, people: 3, hp: 400, speed: 2.2, trainTicks: 30 * TICKS, damage: 25, range: 1.6, reload: 40, strong: ['building'], sight: 7 },
-  greatblade: { cost: { food: 100, silver: 60 }, people: 2, hp: 200, speed: 3.3, trainTicks: 20 * TICKS, damage: 20, range: 1.6, reload: 24, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
-  oathshield: { cost: { food: 90, silver: 60 }, people: 2, hp: 240, speed: 3.2, trainTicks: 20 * TICKS, damage: 20, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
-  bloodrider: { cost: { food: 120, silver: 80 }, people: 2, hp: 190, speed: 7, trainTicks: 20 * TICKS, damage: 18, range: 1.6, reload: 20, strong: ['archer', 'villager', 'ram'], counts: 'cavalry', sight: 11 },
-  hollowed: { cost: { food: 80, silver: 50 }, people: 1, hp: 130, speed: 3.5, trainTicks: 15 * TICKS, damage: 17, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
+  ram: { cost: { wood: 250 }, people: 3, hp: 500, speed: 2.5, trainTicks: 30 * TICKS, damage: 34, range: 1.6, reload: 40, strong: ['building'], sight: 7 },
+  greatblade: { cost: { food: 100, silver: 60 }, people: 2, hp: 190, speed: 3.3, trainTicks: 20 * TICKS, damage: 19, range: 1.6, reload: 24, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
+  oathshield: { cost: { food: 90, silver: 60 }, people: 2, hp: 190, speed: 3.2, trainTicks: 20 * TICKS, damage: 16, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
+  bloodrider: { cost: { food: 120, silver: 80 }, people: 2, hp: 340, speed: 7, trainTicks: 20 * TICKS, damage: 33, range: 1.6, reload: 20, strong: ['archer', 'villager', 'ram'], counts: 'cavalry', sight: 11 },
+  hollowed: { cost: { food: 80, silver: 50 }, people: 1, hp: 110, speed: 3.5, trainTicks: 15 * TICKS, damage: 15, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
 };
 
 // buildTicks: time for one villager; no buildTicks means it cannot be built.
@@ -108,9 +108,9 @@ export const BUILDINGS = {
   skewer: { ...turret, cost: { wood: 150, silver: 50 }, damage: 60, range: 10, reload: 5 * TICKS, shot: 'bolt' },
   dragon: { ...turret, cost: { wood: 200, silver: 250 }, damage: 70, range: 11, minRange: 4, reload: 6 * TICKS, shot: 'ball', blast: 2 },
   bell: { ...turret, cost: { silver: 150 }, range: 8, reload: 3 * TICKS, slow: 0.4 },
-  sunlance: { ...turret, cost: { wood: 150, silver: 150 }, range: 9, beam: 'sun', perSecond: 10, fullPerSecond: 60, fullAfter: 5 * TICKS },
-  thorn: { ...turret, cost: { wood: 150, silver: 50 }, damage: 10, range: 8, reload: 8 * TICKS, holds: 3, rootTicks: 3 * TICKS },
-  hive: { ...turret, cost: { wood: 100, silver: 150 }, range: 9, reload: 4 * TICKS, shot: 'swarm', spread: 1.6, stingTicks: 6 * TICKS, perSecond: 8 },
+  sunlance: { ...turret, cost: { wood: 150, silver: 150 }, range: 9, beam: 'sun', perSecond: 10, fullPerSecond: 35, fullAfter: 5 * TICKS },
+  thorn: { ...turret, cost: { wood: 150, silver: 50 }, damage: 20, range: 8, reload: 6 * TICKS, holds: 3, rootTicks: 3 * TICKS },
+  hive: { ...turret, cost: { wood: 100, silver: 150 }, range: 9, reload: 4 * TICKS, shot: 'swarm', spread: 1.6, stingTicks: 6 * TICKS, perSecond: 10 },
   pyre: { ...turret, cost: { wood: 100, silver: 100 }, damage: 10, range: 4, reload: 2 * TICKS, fire: { radius: 1.5, ticks: 5 * TICKS, perSecond: 12 } },
   soulwell: { ...turret, cost: { wood: 100, silver: 150 }, range: 8, beam: 'soul', perSecond: 16, heals: 6 },
 };

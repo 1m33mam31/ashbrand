@@ -1,5 +1,5 @@
 import { BUILDINGS, HOUSES, RECOVER_COST, RUBBLE_TICKS, TICKS, UNITS } from './data.js';
-import { apart, findPath, isClosed, landOf, passOf, searched, sendTo, sizeOf, tileOf, tilesAt } from './path.js';
+import { apart, findPath, isClosed, isLarge, landOf, passOf, searched, sendTo, sizeOf, tileOf, tilesAt } from './path.js';
 import { addUnit, maxHp, pay, putAside, removeBuilding, shortOf, takeUp } from './economy.js';
 
 const NOTICE = 8; // tiles at which soldiers go for an enemy by themselves
@@ -8,6 +8,7 @@ const LOOK_EVERY = 10; // ticks between looks around
 const STEP_EVERY = 8; // ticks between new paths to a moving enemy
 const SEARCH_BUDGET = 5000; // tiles searched for paths per tick, after which the rest wait for the next tick
 const CELL = 8; // tiles; units are sorted into squares this wide
+const SHUN_TICKS = 3 * TICKS; // how long a building with no room beside it is left to others
 const HAND = 2; // up to this range it is hand to hand
 const BUILDING_ARMOUR = 0.15; // part of the damage that gets through to a building, except from rams
 const TOWER_ON_RAM = 0.25;
@@ -18,7 +19,7 @@ const HELP = { reach: 1.6, danger: 6 }; // tiles: how near a friend must be, and
 const ALARM = { ticks: 10 * TICKS, range: 15 };
 const SHOT_SPEED = { arrow: 14, bolt: 24, ball: 12, swarm: 9 }; // tiles per second
 const CONVERTS = 3;
-const BLOOD_HEAL = 60;
+const BLOOD_HEAL = 80;
 const BURN_EVERY = 10;
 
 const isOn = (state, until) => until > state.tick;
@@ -45,10 +46,23 @@ export function damageOf(attacker, target) {
   return damage * (strong.includes(counts) ? 2 : 1) * (isBuilding && attacker !== 'ram' ? BUILDING_ARMOUR : 1);
 }
 
-export function speedOf(state, u) {
+// Whoever is right behind a friend who is also on the move drops back a little, so that nobody walks inside another.
+function isTooClose(now, u) {
+  if (u.type === 'villager' || !u.path.length) return false;
+  const room = isLarge(u) ? 1.1 : 0.8;
+  return unitsNear(now, u, room, (e) => {
+    if (e === u || e.empire !== u.empire || !e.path.length || e.type === 'villager') return false;
+    const ahead = (e.x - u.x) * u.facing.x + (e.y - u.y) * u.facing.y;
+    return ahead > 0.05 || (ahead > -0.05 && e.id < u.id);
+  }).length > 0;
+}
+
+export function speedOf(state, now, u) {
   const { rooted, hunt, slowed } = u.buffs;
   if (isOn(state, rooted)) return 0;
-  return UNITS[u.type].speed * (isOn(state, hunt) ? 1.5 : 1) * (isOn(state, slowed) ? 1 - BUILDINGS.bell.slow : 1);
+  const { speed } = UNITS[u.type];
+  const isMarching = u.order?.type === 'attackMove' && !u.foe && u.pace;
+  return (isMarching ? Math.min(speed, u.pace) : speed) * (isTooClose(now, u) ? 0.6 : 1) * (isOn(state, hunt) ? 1.5 : 1) * (isOn(state, slowed) ? 1 - BUILDINGS.bell.slow : 1);
 }
 
 // ---- what is where, made anew each tick ----
@@ -128,10 +142,20 @@ function slotFor(state, now, u, target, range) {
       const i = y * size + x;
       if (land[i] !== home || (target.kind === 'unit' && x === at.x && y === at.y) || gapTo({ x, y }, at) > range) continue;
       const crowd = now.crowd[i] - (i === mine ? 1 : 0);
-      const rank = crowd * 100 + distance({ x, y }, u);
+      const rank = crowd * 100 + distance({ x, y }, u) + (isLarge(u) ? 0.4 * besideOf(state, now, x, y, mine) : 0);
       if (!best || rank < best.rank) best = { x, y, crowd, rank };
     }
   return best;
+}
+// How many are already standing right beside a tile.
+function besideOf(state, now, x, y, mine) {
+  const { size } = state.map;
+  let count = 0;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const i = (y + dy) * size + x + dx;
+    if (i !== mine && x + dx >= 0 && x + dx < size && now.crowd[i]) count++;
+  }
+  return count;
 }
 function landFor(state, now, empire) {
   now.lands ??= [];
@@ -169,7 +193,8 @@ function rankOf(now, u, e) {
 function pickFoe(state, now, u, { isRaider, onlyInReach }) {
   const range = onlyInReach ? reachOf(u) : Math.max(NOTICE, reachOf(u));
   const post = u.post ?? u;
-  const fits = (e) => isFoe(state, u, e) && (onlyInReach || gapTo(post, e) <= LEASH);
+  const isShunned = (e) => u.shun?.id === e.id && isOn(state, u.shun.until);
+  const fits = (e) => isFoe(state, u, e) && !isShunned(e) && (onlyInReach || gapTo(post, e) <= LEASH);
   const choose = (list) => {
     const ranked = list.map((e) => ({ e, rank: rankOf(now, u, e) })).sort((a, b) => a.rank - b.rank || a.e.id - b.e.id);
     return ranked.find(({ e }) => canReach(state, now, u, e))?.e ?? null;
@@ -243,7 +268,7 @@ function carryOn(state, now, u) {
   else u.post = null;
   const goal = type === 'attackMove' ? u.order : u.post;
   if (here.x === goal.x && here.y === goal.y) {
-    if (type === 'attackMove') u.order = null;
+    if (type === 'attackMove' && !(u.shun && isOn(state, u.shun.until))) u.order = null;
     if (u.x !== here.x || u.y !== here.y) setPath(state, now, u, [here]);
     return null;
   }
@@ -368,10 +393,18 @@ function chase(state, now, u, foe, here) {
     }
     return;
   }
-  if (slot.crowd && u.order?.type === 'attack' && !u.wall && reachOf(u) <= HAND) {
-    // No room beside it: fight whoever else is close meanwhile.
+  const type = u.order?.type;
+  if (slot.crowd && reachOf(u) <= HAND && !u.wall && (type === 'attack' || (type === 'attackMove' && foe.kind === 'building'))) {
+    // No room beside it. Fight whoever else is close meanwhile, or on an advance go on past it.
+    u.shun = { id: foe.id, until: state.tick + SHUN_TICKS };
     const other = pickFoe(state, now, u, { isRaider: true });
-    if (other && other !== foe) {
+    if (type === 'attackMove') {
+      leaveFoe(u);
+      if (other) u.foe = other.id;
+      else u.post = null;
+      return;
+    }
+    if (other) {
       u.wall = u.foe = other.id;
       return;
     }
@@ -392,6 +425,9 @@ function entryTo(state, now, u, foe) {
 export function attackMove(state, units, at) {
   const { size } = state.map;
   sendTo(state, units, at, 'attackMove');
+  // An army arrives together: nobody marches ahead of its slowest soldiers. Rams follow behind.
+  const pace = Math.min(...units.map((u) => (u.type === 'ram' ? Infinity : UNITS[u.type].speed)));
+  for (const u of units) u.pace = Number.isFinite(pace) ? pace : null;
   if (isClosed(state, at.y * size + at.x, units[0].empire)) return;
   const land = landOf(state, units[0].empire);
   for (const u of units) {
@@ -786,7 +822,7 @@ export function fight(state, moveAll) {
   // Whoever is first gets a path first when many want one, so everyone takes a turn.
   const first = now.units.length ? (state.tick * 37) % now.units.length : 0;
   for (let i = 0; i < now.units.length; i++) act(state, now, now.units[(first + i) % now.units.length]);
-  moveAll();
+  moveAll(now);
   updateTowers(state, now);
   updateShots(state, now);
   updateBurns(state, now);

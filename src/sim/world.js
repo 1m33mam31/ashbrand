@@ -195,9 +195,10 @@ function obey(state, command) {
   // A new order ends whatever a unit was fighting, fleeing from or guarding.
   if (needs) mine.forEach((u, i) => {
     if (u.order === before[i] && type !== 'stop') return;
-    u.foe = u.wall = u.post = u.resume = null;
+    u.foe = u.wall = u.post = u.resume = u.shun = null;
     u.astray = false;
     if (type !== 'attack') u.chase = null;
+    if (type !== 'attackMove') u.pace = null;
   });
   const isMixed = needs === 'units' && ids.some((id) => { const u = state.entities.get(id); return u?.kind === 'unit' && u.empire !== empire; });
   return reason ?? (isMixed ? NOT_YOURS : null);
@@ -219,7 +220,7 @@ function openGround(state, unit) {
   return null;
 }
 
-function moveUnit(state, unit) {
+function moveUnit(state, now, unit) {
   if (unit.down) return;
   const { size } = state.map;
   const isShut = ({ x, y }) => isClosed(state, y * size + x, unit.empire);
@@ -228,7 +229,7 @@ function moveUnit(state, unit) {
     if (to) Object.assign(unit, { x: to.x, y: to.y });
     reroute(state, unit);
   }
-  let left = speedOf(state, unit) / TICKS;
+  let left = speedOf(state, now, unit) / TICKS;
   while (left > 0 && unit.path.length) {
     const [next] = unit.path;
     const dx = next.x - unit.x;
@@ -259,7 +260,7 @@ export function step(state, commands = []) {
     const reason = obey(state, command);
     if (reason) refused.push({ command, reason });
   }
-  fight(state, () => { for (const e of state.entities.values()) if (e.kind === 'unit') moveUnit(state, e); });
+  fight(state, (now) => { for (const e of state.entities.values()) if (e.kind === 'unit') moveUnit(state, now, e); });
   updateEconomy(state);
   if (state.tick % SIGHT_EVERY === 0) updateSight(state);
   state.tick++;

@@ -65,7 +65,7 @@ test('nobody strikes a player who does nothing before 4:30, then only a few come
   for (const seed of [1, 4, 9]) {
     const s = createWorld(seed);
     play(s, 4.5);
-    for (const e of own(s, 0)) assert.ok(!e.hurtAt, `${e.type} was struck`);
+    for (const e of own(s, 0)) assert.ok(!(e.hurtAt > 0), `${e.type} was struck`);
     let most = 0;
     play(s, 7, RIVALS, () => { most = Math.max(most, own(s, 1).concat(own(s, 2), own(s, 3)).filter((u) => u.kind === 'unit' && gap(u, s.map.starts[0]) < 18).length); });
     assert.ok(most <= 6, `${most} came`);
@@ -85,6 +85,7 @@ test('each hero uses their ability when it helps', () => {
   for (const house of ALL) {
     const s = play(createWorld(6, house), 3, []);
     const at = own(s, 0, 'hero')[0];
+    s.empires[0].popCap = 30;
     for (let i = 0; i < 4; i++) {
       addUnit(s, HOUSES[house].troop, 0, at.x + 3 + (i % 2), at.y + 4 + (i >> 1));
       addUnit(s, 'swordsman', 1, at.x + (i % 2), at.y + 1 + (i >> 1));
