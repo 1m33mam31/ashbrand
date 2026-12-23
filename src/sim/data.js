@@ -18,7 +18,7 @@ export const FARM = { gives: 'food', rate: 0.5 };
 
 // speed: tiles per second
 export const UNITS = {
-  villager: { cost: { food: 100 }, people: 1, hp: 150, speed: 4, trainTicks: 25 * TICKS },
+  villager: { cost: { food: 100 }, people: 1, hp: 150, speed: 4, trainTicks: 17 * TICKS },
   hero: { people: 0, hp: 600, speed: 4.5 },
 };
 

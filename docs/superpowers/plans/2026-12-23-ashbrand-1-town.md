@@ -130,14 +130,14 @@ Villagers gather from an adjacent tile, or standing on a farm. Income goes strai
 - Produces: commands `{ type: 'build', empire, ids, building, x, y }`, `{ type: 'train', empire, buildingId, unit }`, `{ type: 'cancelTrain', empire, buildingId }`
 - Building entities gain `progress` (0 to 1) and `queue: [{ unit, ticksLeft }]`
 
-Sizes: keep 4x4, house 2x2, farm 3x3. One villager builds a house in 10 seconds and a farm in 20; each extra builder adds half a villager's speed. A villager trains in 25 seconds; the queue holds 5. Payment is taken when the order is accepted.
+Sizes: keep 4x4, house 2x2, farm 3x3. One villager builds a house in 10 seconds and a farm in 20; each extra builder adds half a villager's speed. A villager trains in 17 seconds (was 25; playtesting showed the opening dragged); the queue holds 5. Payment is taken when the order is accepted.
 
 - [ ] **Step 1: Write failing tests:**
   - `house raises the limit only when finished`: `popCap` 10 during building, 20 after, 100 wood spent
   - `limit stops at 80`: ten houses give 80
-  - `bad placement is free`: on a unit, resource, building, blocked tile or edge, refused with wood unchanged
+  - `bad placement is free`: on another empire's unit, resource, building, blocked tile or edge, refused with wood unchanged
   - `two orders, money for one`: with 100 wood, two house orders in one tick leave one house and 0 wood
-  - `training`: 100 food spent, villager appears beside the keep after 500 ticks, `popUsed` 7
+  - `training`: 100 food spent, villager appears beside the keep after 340 ticks, `popUsed` 7
   - `full population waits`: at 10 of 10, a finished villager waits and appears once a house completes
   - `cancel refunds`: `cancelTrain` returns 100 food for the last item
   - `farm holds six`: the seventh villager is refused; the farm still produces after 6000 ticks
