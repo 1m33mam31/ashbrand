@@ -15,10 +15,11 @@ export const RESOURCES = {
   mine: { gives: 'silver', amount: 2000, rate: 0.6 },
 };
 export const FARM = { gives: 'food', rate: 0.5 };
+export const HERO_AURA = { range: 6, bonus: 0.15 }; // villagers gather faster this close to their hero
 
 // speed: tiles per second
 export const UNITS = {
-  villager: { cost: { food: 100 }, people: 1, hp: 150, speed: 4, trainTicks: 17 * TICKS },
+  villager: { cost: { food: 100 }, people: 1, hp: 150, speed: 4, trainTicks: 12 * TICKS },
   hero: { people: 0, hp: 600, speed: 4.5 },
 };
 

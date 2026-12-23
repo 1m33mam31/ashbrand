@@ -240,10 +240,19 @@ export function sendTo(state, units, target) {
     }
     group.forEach((u, i) => {
       u.order = { type: 'move', ...goals[i] };
+      u.job = null;
       walkTo(state, u, goals[i]);
       claims.set(goals[i].y * size + goals[i].x, 1);
     });
   }
+}
+
+// What a builder goes back to afterwards. The place is kept too, as a tree may be gone by then.
+function jobOf(state, { order, job }) {
+  if (order?.type === 'construct') return job;
+  if (order?.type !== 'gather') return null;
+  const { id, type, x, y } = state.entities.get(order.targetId);
+  return { targetId: id, type, x, y };
 }
 
 // Sends each unit to the first target with a free side it can reach. Targets are in order of preference.
@@ -272,6 +281,7 @@ export function sendToWork(state, units, type, targets) {
       stuck.push(u);
       continue;
     }
+    u.job = type === 'construct' ? jobOf(state, u) : null;
     u.order = { type, targetId: target.id };
     walkTo(state, u, spot);
     const i = spot.y * size + spot.x;

@@ -56,3 +56,22 @@ test('starts have room, and nothing overlaps', () => {
         for (let x = p.x - 6; x <= p.x + 6; x++) assert.equal(blocked[y * size + x], 0);
   }
 });
+
+test('berries by home are in plain sight below the keep', () => {
+  for (const s of seeds) {
+    const { size, starts, resources } = generateMap(s);
+    starts.forEach((start, turn) => {
+      const near = resources.filter((r) => r.type === 'berries' && apart(r, start) <= 16);
+      assert.equal(near.length, 2);
+      for (let { x, y } of near) {
+        for (let i = turn; i < 4 && turn; i++) [x, y] = [size - 1 - y, x]; // back to the first corner
+        const dx = x - starts[0].x;
+        const dy = y - starts[0].y;
+        const gap = Math.hypot(dx, dy);
+        assert.ok(gap >= 8 && gap <= 10, `seed ${s}: ${gap} tiles away`);
+        assert.ok(dx > 0 && dy > 0, `seed ${s}: not below the keep`);
+        assert.ok(Math.abs(dx - dy) > 2, `seed ${s}: on the road`);
+      }
+    });
+  }
+});

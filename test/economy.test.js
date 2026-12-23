@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, step } from '../src/sim/world.js';
-import { addBuilding, addUnit, canPlace } from '../src/sim/economy.js';
-import { TICKS, UNITS } from '../src/sim/data.js';
+import { addBuilding, addUnit, canPlace, isInspired } from '../src/sim/economy.js';
+import { HERO_AURA, TICKS, UNITS } from '../src/sim/data.js';
 
 const all = (s, type) => [...s.entities.values()].filter((e) => e.type === type);
 const own = (s, type, empire = 0) => all(s, type).filter((e) => e.empire === empire);
@@ -502,6 +502,100 @@ test('idle workers spread out', () => {
   check(mine);
 });
 
+const BACK = { type: 'gather' };
+test('builders go back to what they were gathering', () => {
+  const { s, vs: [a, b, c, d] } = crew(4);
+  const tree = add(s, 'tree', 41, 37);
+  const mine = add(s, 'mine', 43, 37);
+  ok(order(s, 'gather', { ids: ids([a, d]), targetId: tree.id }));
+  ok(order(s, 'gather', { ids: [b.id], targetId: mine.id }));
+  ok(order(s, 'build', { ids: ids([a, b, c]), building: 'house', x: 41, y: 42 }));
+  const [house] = own(s, 'house');
+  ok(order(s, 'construct', { ids: [d.id], targetId: house.id }));
+  assert.deepEqual(JSON.parse(JSON.stringify([...s.entities.values()])), [...s.entities.values()]);
+  run(s, 250);
+  assert.equal(house.progress, 1);
+  assert.deepEqual(a.order, { ...BACK, targetId: tree.id });
+  assert.deepEqual(b.order, { ...BACK, targetId: mine.id });
+  assert.equal(c.order, null); // had nothing to go back to
+  assert.deepEqual(d.order, { ...BACK, targetId: tree.id });
+});
+
+test('builders remember through a second site, and find another tree if theirs is gone', () => {
+  const { s, vs: [v, other], me } = crew(2);
+  const tree = add(s, 'tree', 41, 37, 2);
+  const next = add(s, 'tree', 45, 37);
+  ok(order(s, 'gather', { ids: [v.id], targetId: tree.id }));
+  for (const x of [40, 44]) ok(order(s, 'build', { ids: [v.id], building: 'house', x, y: 42 }));
+  ok(order(s, 'gather', { ids: [other.id], targetId: tree.id }));
+  run(s, 600);
+  assert.deepEqual(own(s, 'house').map((h) => h.progress), [1, 1]);
+  assert.equal(s.entities.has(tree.id), false);
+  assert.deepEqual(v.order, { ...BACK, targetId: next.id });
+  assert.ok(me.wood > 105);
+});
+
+test('any other order makes a builder forget', () => {
+  for (const [type, rest] of [['move', { x: 50, y: 40 }], ['stop', {}]]) {
+    const { s, vs: [v] } = crew(1);
+    ok(order(s, 'gather', { ids: [v.id], targetId: add(s, 'tree', 41, 37).id }));
+    ok(order(s, 'build', { ids: [v.id], building: 'house', x: 41, y: 42 }));
+    ok(order(s, type, { ids: [v.id], ...rest }));
+    run(s, 80);
+    ok(order(s, 'construct', { ids: [v.id], targetId: own(s, 'house')[0].id }));
+    run(s, 300);
+    assert.equal(own(s, 'house')[0].progress, 1);
+    assert.equal(v.order, null, type);
+  }
+});
+
+test('farm hands who build go back to a farm with room', () => {
+  const { s, vs } = crew(6);
+  const farm = addBuilding(s, 'farm', 0, 40, 42, 1);
+  const other = addBuilding(s, 'farm', 0, 46, 42, 1);
+  ok(order(s, 'gather', { ids: ids(vs), targetId: farm.id }));
+  ok(order(s, 'build', { ids: ids(vs.slice(0, 2)), building: 'house', x: 41, y: 38 }));
+  addUnit(s, 'villager', 0, 41, 43).order = { ...BACK, targetId: farm.id };
+  run(s, 250);
+  assert.deepEqual(vs.slice(0, 2).map((v) => v.order.targetId).sort(), [farm.id, other.id].sort());
+});
+
+test('a farm seventh hand goes to the nearest farm with room', () => {
+  const { s, vs, keep } = crew(6);
+  const far = addBuilding(s, 'farm', 0, 40, 53, 1);
+  const farm = addBuilding(s, 'farm', 0, 40, 42, 1);
+  const near = addBuilding(s, 'farm', 0, 46, 42, 1);
+  addBuilding(s, 'farm', 1, 43, 42, 1); // not ours
+  for (let i = 0; i < 15; i++) vs.push(addUnit(s, 'villager', 0, 40 + (i % 8), 38 + (i >> 3)));
+  const refused = order(s, 'gather', { ids: ids(vs), targetId: farm.id });
+  assert.deepEqual(refused.map((r) => r.reason), ['A farm only has room for 6']);
+  const on = (f) => vs.filter((v) => v.order?.targetId === f.id).length;
+  assert.deepEqual([farm, near, far].map(on), [6, 6, 6]);
+  assert.equal(vs.filter((v) => !v.order).length, 3);
+  ok(order(s, 'gather', { ids: ids(vs.filter((v) => v.order)), targetId: farm.id })); // everyone fits, nobody is lost
+  assert.deepEqual([farm, near, far].map(on), [6, 6, 6]);
+  assert.ok(keep);
+});
+
+test('the hero makes gatherers close by faster', () => {
+  assert.deepEqual(HERO_AURA, { range: 6, bonus: 0.15 });
+  for (const [x, factor] of [[46, 1.15], [47, 1]]) {
+    const { s, vs: [v], me } = crew(1);
+    Object.assign(own(s, 'hero')[0], { x, y: 40 });
+    Object.assign(own(s, 'hero', 1)[0], { x: 40, y: 39 }); // someone else's hero is no help
+    assert.equal(isInspired(s, v), false); // not gathering yet
+    ok(order(s, 'gather', { ids: [v.id], targetId: add(s, 'tree', 41, 41).id }));
+    run(s, 199);
+    near(me.wood, 300 + 5 * factor);
+    assert.equal(isInspired(s, v), factor > 1);
+  }
+  const { s, vs, me } = crew(6);
+  Object.assign(own(s, 'hero')[0], { x: 44, y: 44 });
+  ok(order(s, 'gather', { ids: ids(vs), targetId: add(s, 'tree', 42, 42, 1).id }));
+  run(s, 200);
+  near(me.wood, 301, 1e-9);
+});
+
 // A sensible opening: food first, then wood; always training, houses ahead of need, farms before the berries go.
 function playOpening(seed, ticks, watch = () => {}) {
   const s = createWorld(seed);
@@ -559,7 +653,7 @@ function playOpening(seed, ticks, watch = () => {}) {
   return { s, me, msPerStep: time / ticks };
 }
 
-// One keep trains one villager per 17 seconds, so 23 people is the most five minutes can give.
+// One keep trains one villager per 12 seconds, so 31 people is the most five minutes can give.
 test('a sensible opening keeps training, and passes 30 people', () => {
   const reached = {};
   let atFive;

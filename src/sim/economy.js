@@ -1,4 +1,4 @@
-import { BUILDINGS, FARM, FARM_SLOTS, MAX_POP, QUEUE_LIMIT, RESOURCES, SEARCH_RANGE, TICKS, UNITS } from './data.js';
+import { BUILDINGS, FARM, FARM_SLOTS, HERO_AURA, MAX_POP, QUEUE_LIMIT, RESOURCES, SEARCH_RANGE, TICKS, UNITS } from './data.js';
 import { apart, bestTile, claimedTiles, hasWayOut, sendTo, sendToWork, sizeOf, tileOf, tilesAt, tilesTowards } from './path.js';
 
 const DUST = 1e-6; // stocks are sums of fractions, so 100 can be 99.9999999
@@ -28,7 +28,7 @@ export function addBuilding(state, type, empire, x, y, progress) {
 }
 
 export function addUnit(state, type, empire, x, y) {
-  const u = { id: state.nextId++, kind: 'unit', type, empire, x, y, hp: UNITS[type].hp, order: null, path: [] };
+  const u = { id: state.nextId++, kind: 'unit', type, empire, x, y, hp: UNITS[type].hp, order: null, job: null, path: [] };
   state.entities.set(u.id, u);
   state.empires[empire].popUsed += UNITS[type].people;
   return u;
@@ -98,12 +98,19 @@ export function gather(state, empire, units, target) {
   if (target?.type !== 'farm') return 'There is nothing to gather there';
   if (target.empire !== empire) return 'That farm is not yours';
   if (!isDone(target)) return 'That farm is not finished yet';
-  const already = (u) => u.order?.type === 'gather' && u.order.targetId === target.id;
-  const others = workersOn(state, target, 'gather').filter((u) => !villagers.includes(u)).length;
-  const wanted = [...villagers.filter(already), ...villagers.filter((u) => !already(u))];
-  const crew = wanted.slice(0, Math.max(0, FARM_SLOTS - others));
-  if (sendToWork(state, crew, 'gather', [target]).length) return 'There is no way to reach that';
-  return crew.length < villagers.length ? `A farm only has room for ${FARM_SLOTS}` : notAll;
+  // Whoever does not fit goes on to the next nearest farm. Those already on a farm keep their place.
+  let left = villagers;
+  let stuck = 0;
+  for (const farm of buildingsNear(state, target).filter((b) => b.type === 'farm' && isDone(b))) {
+    const hands = workersOn(state, farm, 'gather');
+    const wanted = [...left.filter((u) => hands.includes(u)), ...left.filter((u) => !hands.includes(u))];
+    const room = Math.max(0, FARM_SLOTS - hands.filter((u) => !left.includes(u)).length);
+    const lost = sendToWork(state, wanted.slice(0, room), 'gather', [farm]);
+    stuck += lost.length;
+    left = [...lost, ...wanted.slice(room)];
+    if (!left.length) return notAll;
+  }
+  return stuck ? 'There is no way to reach that' : `A farm only has room for ${FARM_SLOTS}`;
 }
 
 export function construct(state, empire, units, target) {
@@ -172,14 +179,25 @@ export function cancelTrain(state, empire, building) {
   return null;
 }
 
+// Whether a villager is gathering faster because their hero is near.
+// shortcut: takes the first hero found, which is quick as heroes are added before the resources; one per empire.
+export function isInspired(state, villager) {
+  if (villager.order?.type !== 'gather' || villager.path.length) return false;
+  for (const e of state.entities.values())
+    if (e.type === 'hero' && e.empire === villager.empire)
+      return (e.x - villager.x) ** 2 + (e.y - villager.y) ** 2 <= HERO_AURA.range ** 2;
+  return false;
+}
+
 function harvest(state, villager, target) {
   const owner = state.empires[villager.empire];
+  const speed = (isInspired(state, villager) ? 1 + HERO_AURA.bonus : 1) / TICKS;
   if (target.type === 'farm') {
-    owner[FARM.gives] += FARM.rate / TICKS;
+    owner[FARM.gives] += FARM.rate * speed;
     return;
   }
   const { gives, rate } = RESOURCES[target.type];
-  const taken = Math.min(rate / TICKS, target.amount);
+  const taken = Math.min(rate * speed, target.amount);
   owner[gives] += taken;
   target.amount -= taken;
   if (target.amount <= 0) useUp(state, target);
@@ -197,6 +215,7 @@ function useUp(state, resource) {
 
 function idle(unit) {
   unit.order = null;
+  unit.job = null;
   unit.path = [];
 }
 
@@ -222,7 +241,14 @@ function finish(state, building) {
     sendToWork(state, crew.splice(0, FARM_SLOTS), 'gather', [building]);
   }
   for (const site of buildingsNear(state, building).filter((b) => !isDone(b))) crew = sendToWork(state, crew, 'construct', [site]);
-  rest(state, crew);
+  rest(state, crew.filter((u) => !returnToJob(state, u)));
+}
+
+function returnToJob(state, unit) {
+  const { job } = unit;
+  if (!job) return false;
+  if (job.type === 'farm') return !gather(state, unit.empire, [unit], state.entities.get(job.targetId));
+  return !sendToWork(state, [unit], 'gather', resourcesNear(state, job.type, job)).length;
 }
 
 function updateQueue(state, building) {
@@ -240,13 +266,10 @@ function updateQueue(state, building) {
   const unit = addUnit(state, first.unit, building.empire, at.x, at.y);
   if (!rally) return;
   const target = state.entities.get(rally.targetId);
-  if (target?.type === 'farm' && target.empire === building.empire && isDone(target)) {
-    // With no room on any farm nearby, waiting at the door beats standing in someone's crops.
-    buildingsNear(state, target).some((b) => b.type === 'farm' && !gather(state, building.empire, [unit], b));
-    return;
-  }
   const work = target?.kind === 'building' && !isDone(target) ? construct : gather;
-  if (work(state, building.empire, [unit], target)) sendTo(state, [unit], rally);
+  const refused = work(state, building.empire, [unit], target);
+  // With no room on any farm nearby, waiting at the door beats standing in someone's crops.
+  if (refused && target?.type !== 'farm') sendTo(state, [unit], rally);
 }
 
 export function updateEconomy(state) {

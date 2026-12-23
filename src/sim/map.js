@@ -31,8 +31,14 @@ export function generateMap(seed) {
       && !used.has(y * MAP_SIZE + x);
   };
 
+  // The player's own corner has more x and y below the keep on screen, so these are seen at once.
+  const inSight = (x, y) => {
+    const gap = Math.hypot(x - HOME, y - HOME);
+    return x > HOME && y > HOME && gap >= 8 && gap <= 10;
+  };
+
   // Grows one patch of touching tiles. Always places exactly `count`.
-  const patch = (type, count, near) => {
+  const patch = (type, count, near, fits = () => true) => {
     const spots = [];
     while (spots.length < count) {
       let x, y;
@@ -45,7 +51,7 @@ export function generateMap(seed) {
         x = near ? between(HOME - NEAR, HOME + NEAR) : between(2, HALF - 1);
         y = near ? between(HOME - NEAR, HOME + NEAR) : between(2, HALF - 1);
       }
-      if (!canUse(x, y, near)) continue;
+      if (!canUse(x, y, near) || !fits(x, y)) continue;
       used.add(y * MAP_SIZE + x);
       spots.push({ x, y });
       if (type === 'ruin') quarter.ruins.push({ x, y });
@@ -54,7 +60,7 @@ export function generateMap(seed) {
   };
 
   patch('mine', 1, true);
-  patch('berries', 2, true);
+  patch('berries', 2, true, inSight);
   patch('deer', 3, true);
   patch('tree', 16, true);
   patch('tree', 14, true);

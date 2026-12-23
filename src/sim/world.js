@@ -40,6 +40,7 @@ const UNIT_ORDERS = {
   stop(state, empire, units) {
     for (const u of units) {
       u.order = null;
+      u.job = null;
       u.path = [];
     }
     return null;
