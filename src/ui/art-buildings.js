@@ -381,7 +381,7 @@ export function buildingSprite(type, house, scale, stage = STAGES, variant = 0, 
     return {
       box: [-w - wide, -top - 44, w + wide, size * 16 + 14],
       seed,
-      rim: 0.25,
+      rim: type === 'wall' ? 0 : 0.25, // a lit edge would show as a seam at every tile
       line: type === 'wall' ? 0 : small ? 0.9 : 1.3,
       under: small ? null : (g, rng) => {
         // trodden earth so the building sits in the ground instead of on it
@@ -597,7 +597,10 @@ function drawTurret(ctx, b, house, scale, { now, tick, calm }) {
     const hot = Math.exp(-since / 10);
     halo(ctx, 0, -84, 46 + hot * 26, light.rgb, 0.4 + hot * 0.5);
     for (const [x, y, s] of [[-13, -58, 13], [13, -57, 12], [0, -53, 11], [-4, -92, 17]]) flame(ctx, x, y, s * (1 + hot * 0.5), calm ? 0 : now, x, WITCH);
-    if (since < 14) for (let i = 1; i < 6; i++) { const [x, y] = reach(far + i * 0.27 * Math.min(1, since / 5), z - i * 7); flame(ctx, x, y + 5, 11 + i * 4, now, i, WITCH); }
+    if (since < 14) for (let i = 7; i > 0; i--) { // far end first, so the jet pours out of the jaws
+      const [x, y] = reach(far + i * 0.2 * Math.min(1, since / 4), z - 6 - i * 5), r = 7 + i * 3.4;
+      faint(ctx, 1 - since / 16, () => { halo(ctx, x, y, r * 1.9, light.rgb, 0.45); flame(ctx, x + Math.sin(i * 2.3 + now / 90) * i, y + r * 0.4, r * 0.8, now, i, WITCH); });
+    }
   }
   if (type === 'hive') {
     const near = [reach(0.2, 0), reach(1.1, 0)], swarm = since < 26 ? since / 26 : 0;

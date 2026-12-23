@@ -233,7 +233,7 @@ const TURRET = {
       const strike = pose === 1 ? 1 : 0;
       for (let i = 0; i < 5; i++) { // a hand of five thorns, thumb at the back
         const t = i * 1.2566 + 0.63, a = Math.cos(t), b = Math.sin(t);
-        const v = [[a * 0.1, b * 0.1, 56], [a * 0.62, b * 0.7, 74 - strike * 6], [a * 0.72 + 0.1 + strike * 0.25, b * 0.8, 108 - strike * 22], [a * 0.3 + 0.4 + strike * 0.62, b * 0.34, 138 - strike * 50]];
+        const v = [[a * 0.1, b * 0.1, 56], [a * 0.62, b * 0.7, 74 - strike * 4], [a * 0.72 + 0.1 + strike * 0.25, b * 0.8, 108 - strike * 12], [a * 0.3 + 0.4 + strike * 0.62, b * 0.34, 138 - strike * 34]];
         const c = b - a > 0.2 ? '#8f765c' : BARK;
         r.beam(v, 17, 1, c, true);
         r.add(a * 0.62 + 0.02, b * 0.72, 100, () => { if (!p.shadow) thorns(p, 0, 0, 0, v.map((k) => { const [m, n] = iso(...r.spot(...k)); return [m, -n]; }), 13, 5, c); });
