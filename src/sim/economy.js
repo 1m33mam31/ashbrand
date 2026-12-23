@@ -3,9 +3,9 @@ import {
   SPECIALS, TICKS, TURRETS, UNITS, ageFor, boostOf, buildTicksOf, buildingOf, priceOf, trainsAt,
 } from './data.js';
 import { apart, bestTile, claimedTiles, hasWayOut, passOf, sendTo, sendToWork, sizeOf, tileOf, tilesAt, tilesTowards, walkTo } from './path.js';
-import { cancelStudy, earnForBuilding, groundRefusal, needsAge, ruleOf, streetBonus, treesBy, updateProgress } from './progress.js';
+import { cancelStudy, earnForBuilding, groundRefusal, needsAge, ruleOf, streetBonus, updateProgress } from './progress.js';
 
-export { inLight, isApart, lightsOf, streetBonus, treesBy } from './progress.js';
+export { lightsOf, streetBonus } from './progress.js';
 
 const LONG_AGO = -100000; // no strike or wound yet
 const CREW = 3; // villagers fetched when none were chosen
@@ -121,7 +121,7 @@ export function canPlace(state, empire, building, x, y, ignoreId) {
   if (gone?.kind === 'building') setBlocked(land = { ...state, blocked: state.blocked.slice() }, gone, false);
   for (let ty = y; ty < y + wide; ty++)
     for (let tx = x; tx < x + wide; tx++) if (land.blocked[ty * size + tx]) return 'Ruins are in the way';
-  const refused = groundRefusal(state, empire, building, x, y, ignoreId);
+  const refused = groundRefusal(state, building, x, y);
   return refused ?? (wallsInKeep(land, { kind: 'building', type: building, empire, x, y }) ? 'That would wall in your keep' : null);
 }
 
@@ -501,7 +501,7 @@ function useUp(state, resource) {
   state.blocked[resource.y * state.map.size + resource.x] = 0;
   const next = resourcesNear(state, resource.type, resource);
   const hands = workersOn(state, resource, 'gather');
-  rest(state, [...sendToWork(state, villagersIn(hands), 'gather', next), ...hands.filter((u) => u.type === 'hero')]);
+  rest(state, sendToWork(state, hands, 'gather', next));
   for (const b of state.entities.values())
     if (b.kind === 'building' && b.rally?.targetId === resource.id)
       b.rally = next.length ? { x: next[0].x, y: next[0].y, targetId: next[0].id } : { x: b.rally.x, y: b.rally.y };
@@ -530,10 +530,12 @@ function finish(state, building) {
   building.progress = 1;
   if (!building.moved) earnForBuilding(state, building);
   delete building.moved;
-  delete building.lush;
   updatePopCap(state, building.empire);
   let crew = workersOn(state, building, 'construct');
   if (isField(building)) {
+    // What was planted has nobody standing by, so the idle ones around take it up.
+    if (!crew.length && growsAlone(state, building.empire))
+      crew = listOf(state, building.empire, (u) => u.type === 'villager' && !u.order && apart(building, tileOf(u)) <= SEARCH_RANGE);
     // Those who worked here before it was moved come first, then those already there.
     const rank = (u) => (u.job?.targetId === building.id ? 0 : 1000) + u.path.length;
     crew.sort((a, b) => rank(a) - rank(b));
@@ -621,18 +623,11 @@ export function updateEconomy(state) {
     else if (u.order.type === 'construct') builders.set(target, (builders.get(target) ?? 0) + 1);
     else if (u.order.type === 'repair') menders.set(target, [...(menders.get(target) ?? []), u]);
   }
-  let trees;
   for (const site of buildings) {
     if (isDone(site)) continue;
     const count = builders.get(site) ?? 0;
     let work = count && 1 + (count - 1) / 2;
-    if (growsAlone(state, site.empire)) {
-      if (site.lush === undefined || state.tick % TICKS === 0) {
-        trees ??= [...state.entities.values()].filter((e) => e.type === 'tree');
-        site.lush = treesBy(state, site.x, site.y, sizeOf(site), trees) >= GROWTH.trees;
-      }
-      work += GROWTH.alone * (site.lush ? GROWTH.faster : 1);
-    }
+    if (growsAlone(state, site.empire)) work += GROWTH.alone;
     if (!work) continue;
     const speed = (site.moved ? 2 : 1) * (1 + (masons.has(site.empire) ? BUILDINGS.masons.faster : 0) + boostOf(state.empires[site.empire], 'build'));
     site.progress += (work * speed) / buildTicksOf(site.type);

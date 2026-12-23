@@ -18,14 +18,14 @@ const game = {
   cam: { x: 0, y: 0, zoom: 1, w: innerWidth, h: innerHeight },
   pending: [],
   paused: true,
-  ui: { selected: new Set(), hover: null, ghost: null, dragBox: null, marks: [], pendingBuilds: [], prev: new Map(), alpha: 0, now: performance.now(), floats: [], effects: [], aim: null, wallLine: null, ranges: new Set(), reveal: false, cardsOpen: false, placeHint: null },
+  ui: { selected: new Set(), hover: null, ghost: null, dragBox: null, marks: [], pendingBuilds: [], prev: new Map(), alpha: 0, now: performance.now(), floats: [], effects: [], aim: null, wallLine: null, ranges: new Set(), reveal: false, cardsOpen: false },
   groups: new Map(),
   goals: null,
   newMap(seed = Math.floor(Math.random() * 2 ** 32), house = game.state?.empires[ME].house ?? 0) {
     game.state = createWorld(seed, house);
     game.pending.length = 0;
     game.paused = !game.started;
-    Object.assign(game.ui, { ghost: null, aim: null, wallLine: null, dragBox: null, hover: null, marks: [], floats: [], effects: [], reveal: false, alpha: 0, cardsOpen: false, placeHint: null });
+    Object.assign(game.ui, { ghost: null, aim: null, wallLine: null, dragBox: null, hover: null, marks: [], floats: [], effects: [], reveal: false, alpha: 0, cardsOpen: false });
     game.ui.selected.clear();
     game.ui.prev.clear();
     game.groups.clear();

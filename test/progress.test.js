@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGES, CARDS, GRAVES, LIGHT, POST, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP, trainsAt } from '../src/sim/data.js';
-import { canPlace, inLight, isApart, lightsOf, maxHp, streetBonus, treesBy } from '../src/sim/economy.js';
+import { AGES, BUILDINGS, CARDS, GRAVES, GROWTH, LIGHT, POST, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP, trainsAt } from '../src/sim/data.js';
+import { canPlace, lightsOf, maxHp, streetBonus } from '../src/sim/economy.js';
 import { xpNeeded } from '../src/sim/progress.js';
 import { createWorld, step, whyNot } from '../src/sim/world.js';
 import { arena, building, ids, near, ok, order, own, run, squad, unit, why } from './arena.js';
@@ -290,7 +290,7 @@ test('a hero opens a treasure by standing there, at a price in blood', () => {
   assert.deepEqual([said.gives, me(s).silver, hero.hp, s.treasures], [{ silver: 150 }, 5150, 1, []]);
 });
 
-test('a hero hunts deer and nothing else, until it is empty or someone strikes', () => {
+test('a hero hunts deer and nothing else, one after another, until someone strikes', () => {
   const s = young();
   const hero = unit(s, 'hero', 0, 60, 60);
   const deer = add(s, 'deer', 61, 61, 400);
@@ -304,9 +304,7 @@ test('a hero hunts deer and nothing else, until it is empty or someone strikes',
   ok(order(s, 'gather', { ids: [v.id], targetId: deer.id }));
   deer.amount = 1;
   run(s, 40);
-  assert.equal(hero.order, null);
-  assert.equal(v.order.targetId, next.id);
-  ok(order(s, 'gather', { ids: [hero.id], targetId: next.id }));
+  assert.deepEqual([hero.order.targetId, v.order.targetId], [next.id, next.id]);
   run(s, 40);
   const foe = unit(s, 'swordsman', 1, Math.round(hero.x), Math.round(hero.y) - 1);
   run(s, 6); // until it is seen
@@ -318,71 +316,65 @@ test('a hero hunts deer and nothing else, until it is empty or someone strikes',
 
 // ---- how each race builds ----
 
-test('streets: houses close by make a workplace faster, up to four', () => {
+test('streets: every house, wherever it stands, makes the workplaces faster', () => {
   const s = young(0);
   const b = building(s, 'barracks', 0, 60, 60);
-  building(s, 'house', 0, 66, 60); // three tiles between them
-  building(s, 'house', 0, 67, 63); // four
+  building(s, 'house', 0, 66, 60);
+  building(s, 'house', 0, 100, 20);
   building(s, 'house', 1, 60, 64);
   building(s, 'house', 0, 56, 60).progress = 0.5;
-  near(streetBonus(s, b), 0.12);
-  for (let i = 0; i < 5; i++) building(s, 'house', 0, 56 + 2 * i, 57);
-  near(streetBonus(s, b), 0.48);
+  near(streetBonus(s, b), 2 * STREETS.bonus);
+  for (let i = 0; i < 9; i++) building(s, 'house', 0, 40 + 2 * i, 57);
+  near(streetBonus(s, b), STREETS.most * STREETS.bonus);
   assert.equal(streetBonus(s, keepOf(s)), 0);
   ok(order(s, 'train', { buildingId: b.id, unit: 'swordsman' }));
-  run(s, Math.ceil(UNITS.swordsman.trainTicks / 1.48) - 1);
+  run(s, Math.ceil(UNITS.swordsman.trainTicks / (1 + STREETS.most * STREETS.bonus)) - 1);
   assert.equal(own(s, 'swordsman').length, 1);
-  const elves = young(2);
-  const lodge = building(elves, 'barracks', 0, 60, 60);
-  building(elves, 'house', 0, 64, 60);
-  assert.equal(streetBonus(elves, lodge), 0);
+  assert.equal(streetBonus(young(2), building(young(2), 'barracks', 0, 60, 60)), 0);
 });
 
-test('light: angels build as a chain of lit islands, and mend in it', () => {
+test('every race may build anywhere, beside anything of its own', () => {
+  for (const house of [0, 1, 2, 3]) {
+    const s = young(house);
+    for (const type of ['house', 'farm', 'barracks', 'market', 'wall']) assert.equal(canPlace(s, 0, type, 45, 45), null);
+    building(s, 'house', 0, 43, 45);
+    assert.equal(canPlace(s, 0, 'house', 45, 45), null);
+  }
+});
+
+test('light: angels mend near any building of theirs, out of combat', () => {
   const s = young(1);
   const keep = keepOf(s);
   assert.deepEqual(lightsOf(s, 0), [{ x: keep.x + 1.5, y: keep.y + 1.5, r: LIGHT.keep }]);
-  assert.equal(canPlace(s, 0, 'farm', 45, 45), 'You can only build in your light');
-  assert.equal(canPlace(s, 0, 'wall', 45, 45), null);
-  assert.equal(canPlace(s, 0, 'house', 32, 22), null);
-  const spire = building(s, 'house', 0, 33, 22);
-  spire.progress = 0.5;
-  assert.equal(inLight(s, 0, 42, 22), false);
-  spire.progress = 1;
-  assert.equal(inLight(s, 0, 42, 22), true);
-  assert.equal(canPlace(s, 0, 'house', 42, 22, spire.id), 'You can only build in your light'); // not by its own light
-  const [near1, far, hit] = [unit(s, 'swordsman', 0, 38, 22), unit(s, 'swordsman', 0, 60, 60), unit(s, 'swordsman', 0, 38, 24)];
+  building(s, 'wall', 0, 80, 80);
+  building(s, 'barracks', 0, 60, 60);
+  assert.equal(lightsOf(s, 0).length, 2);
+  const [close, far, hit] = [unit(s, 'swordsman', 0, 64, 61), unit(s, 'swordsman', 0, 80, 82), unit(s, 'swordsman', 0, 64, 63)];
   s.tick = 1000;
-  for (const u of [near1, far, hit]) u.hp = 50;
+  for (const u of [close, far, hit]) u.hp = 50;
   hit.hurtAt = 1000;
   run(s, 2 * TICKS);
-  assert.deepEqual([near1.hp, far.hp, hit.hp], [50 + 2 * LIGHT.mend, 50, 50]);
+  assert.deepEqual([close.hp, far.hp, hit.hp], [50 + 2 * LIGHT.mend, 50, 50]);
   const [v] = squad(s, 'villager', 0, 1, 30, 28);
   ok(order(s, 'build', { ids: [v.id], building: 'house', x: 30, y: 30 }));
   assert.equal(me(s).wood, 4870);
   run(s, 300);
-  me(s).popCap = 0;
-  ok(order(s, 'demolish', { buildingId: spire.id }));
   assert.equal(me(s).popCap, 10 + LIGHT.housing);
 });
 
-test('growth: elves plant and go back to work; trees make it twice as fast', () => {
-  const timeOf = (trees) => {
-    const s = young(2);
-    const [v] = squad(s, 'villager', 0, 1, 40, 40);
-    ok(order(s, 'gather', { ids: [v.id], targetId: add(s, 'berries', 39, 41, 1000).id }));
-    const { order: job } = v;
-    for (let i = 0; i < trees; i++) add(s, 'tree', 60 + i, 57);
-    ok(order(s, 'build', { ids: [v.id], building: 'house', x: 60, y: 60 }));
-    assert.equal(v.order, job);
-    const [b] = own(s, 'house');
-    let ticks = 0;
-    while (b.progress < 1 && ticks < 1000) { run(s, 1); ticks++; }
-    assert.deepEqual([v.order, b.lush], [job, undefined]);
-    return ticks;
-  };
-  near(timeOf(3), 250, 2);
-  near(timeOf(4), 125, 2);
+test('growth: elves plant and go back to work; idle ones take up a grown farm', () => {
+  const s = young(2);
+  const [v, idler] = squad(s, 'villager', 0, 2, 40, 40);
+  ok(order(s, 'gather', { ids: [v.id], targetId: add(s, 'berries', 39, 41, 1000).id }));
+  const { order: job } = v;
+  ok(order(s, 'build', { ids: [v.id], building: 'farm', x: 44, y: 44 }));
+  assert.equal(v.order, job);
+  const [b] = own(s, 'farm');
+  let ticks = 0;
+  while (b.progress < 1 && ticks < 1000) { run(s, 1); ticks++; }
+  near(ticks, BUILDINGS.farm.buildTicks / GROWTH.alone, 2);
+  assert.equal(v.order, job);
+  assert.deepEqual([idler.order?.type, idler.order?.targetId], ['gather', b.id]);
 });
 
 test('growth: a planted wall, a helper, and a free walk elsewhere', () => {
@@ -396,7 +388,6 @@ test('growth: a planted wall, a helper, and a free walk elsewhere', () => {
   ok(order(s, 'construct', { ids: [v.id], targetId: b.id }));
   run(s, 300);
   assert.equal(b.progress, 1);
-  assert.equal(treesBy(s, 42, 42, 3), 0);
   me(s).wood = 0;
   ok(order(s, 'relocate', { ids: [], buildingId: b.id, x: 50, y: 50 }));
   assert.deepEqual([me(s).wood, b.x, v.order], [0, 50, null]);
@@ -410,24 +401,18 @@ test('growth: a planted wall, a helper, and a free walk elsewhere', () => {
   assert.deepEqual([me(s).wood, own(s, 'house').length, b.x], [500, 0, 50]);
 });
 
-test('graves: crypts far apart dig up thralls while there is room', () => {
+test('graves: every crypt digs up thralls while there is room', () => {
   const s = young(3);
-  const crypt = building(s, 'house', 0, 60, 60);
-  assert.equal(isApart(s, 0, 66, 60), false);
-  assert.equal(isApart(s, 0, 67, 60), true);
-  assert.equal(isApart(s, 0, 62, 60, crypt.id), true);
+  building(s, 'house', 0, 60, 60);
+  building(s, 'house', 0, 62, 60); // side by side
   const said = heard(s, 'dug', GRAVES.every);
-  assert.deepEqual([said.length, own(s, 'villager').length, crypt.dig], [1, 1, 0]);
+  assert.deepEqual([said.length, own(s, 'villager').length], [2, 2]);
   me(s).popUsed = me(s).popCap;
   run(s, GRAVES.every + 100);
-  assert.equal(own(s, 'villager').length, 1);
-  me(s).popUsed = 1;
+  assert.equal(own(s, 'villager').length, 2);
+  me(s).popUsed = 2;
   run(s, 1);
-  assert.equal(own(s, 'villager').length, 2);
-  const beside = building(s, 'house', 0, 63, 60);
-  run(s, GRAVES.every + 10);
-  assert.equal(own(s, 'villager').length, 2);
-  ok(order(s, 'demolish', { buildingId: beside.id }));
+  assert.equal(own(s, 'villager').length, 4);
   for (let i = own(s, 'villager').length; i < GRAVES.most; i++) unit(s, 'villager', 0, 80 + (i % 10), 80 + Math.floor(i / 10));
   me(s).popUsed = 40;
   run(s, GRAVES.every + 10);

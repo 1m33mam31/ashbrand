@@ -41,7 +41,7 @@ export const TIPS = {
   farm: ['Food that never runs out, for up to 6 villagers.'],
   barracks: ['Trains all your soldiers, healers and rams.', 'Rams bring it down.'],
   market: ['Trades one good for another, and teaches your villagers to gather faster.', 'Rams bring it down.'],
-  post: ['Stands on a way stone and brings in experience, food, wood or silver by itself.', 'Far from home, so guard it.'],
+  post: ['Brings in experience, food, wood or silver by itself. It needs a way stone: look for them by the roads.', 'Far from home, so guard it.'],
   forge: ['Makes the weapons and armour of all your soldiers better.', 'Rams bring it down.'],
   masons: ['Your buildings go up 25% faster and repairs are free. One at a time.', 'Rams bring it down.', 'Faster building, free repairs'],
   shrine: ['Slowly heals your people within 8 tiles. One at a time.', 'Rams bring it down.', 'Heals your people nearby'],
@@ -62,16 +62,16 @@ export const TIPS = {
   stop: ['Stop at once.'],
   hold: ['Stand still and fight only what comes within reach.'],
   rally: ['Click a place where new people should go. Right-click does the same.'],
-  move: ['Then click a new place. Villagers put it up again there in half the time. It keeps its damage.'],
+  move: ['Then click a new place. It goes up again there in half the time, and keeps its damage.'],
   repair: ['The nearest villager mends it, unless you have selected others. Paid as the work goes on.'],
   demolish: ['Pulls it down for good. Nothing is paid back. Asks for a second click.'],
   rebuild: ['Puts it up again on the same spot for half the price.'],
 };
 const HOUSE_RULES = {
-  streets: `Makes a barracks, market or forge within ${STREETS.range} tiles ${Math.round(STREETS.bonus * 100)}% faster.`,
-  light: 'Lights the ground around it, so you can build there.',
-  growth: '',
-  graves: `Digs up a free Thrall every ${GRAVES.every / TICKS} seconds if no other crypt is within ${GRAVES.apart} tiles.`,
+  streets: `Each one makes your barracks, markets and forges ${Math.round(STREETS.bonus * 100)}% faster, up to ${STREETS.most} houses.`,
+  light: 'Like all your buildings, its light mends your people nearby.',
+  growth: 'It grows by itself once planted.',
+  graves: `Digs up a free Thrall every ${GRAVES.every / TICKS} seconds.`,
 };
 export const houseTip = (house) => [`Room for ${buildingOf('house', house).housing} more people. ${HOUSE_RULES[HOUSES[house].town.rule]}`];
 

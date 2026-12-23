@@ -1,4 +1,4 @@
-import { BUILDINGS, HERO_AURA, HOUSES, STREETS, UNITS, buildingOf } from '../sim/data.js';
+import { BUILDINGS, HERO_AURA, HOUSES, UNITS, buildingOf } from '../sim/data.js';
 import { isInspired } from '../sim/economy.js';
 import { makeRng } from '../sim/map.js';
 import { canSee } from '../sim/sight.js';
@@ -343,7 +343,9 @@ export function draw(ctx, state, cam, ui) {
   // On the ground: worn earth, fields, shadows, rings, order marks.
   for (const i of tall) if (!wallish(i.e)) put(ctx, yardSprite(BUILDINGS[i.e.type].size, scale, i.house, i.e.type, hash(i.e.x, i.e.y, 4) % 3), i.x, i.y);
   streets(ctx, tall, scale);
-  for (const i of tall) if (i.house === 1 && !(i.e.progress < 1) && (i.e.type === 'house' || i.e.type === 'keep')) put(ctx, poolSprite(), i.x, i.y, i.e.type === 'keep' ? 2.7 : 1.9);
+  ctx.imageSmoothingEnabled = false; // far cheaper to draw, and a gradient this soft shows no steps
+  for (const i of tall) if (i.house === 1 && !wallish(i.e) && !(i.e.progress < 1)) put(ctx, poolSprite(), i.x, i.y, { keep: 2.6, house: 1.8 }[i.e.type] ?? 1.3);
+  ctx.imageSmoothingEnabled = true;
   for (const i of flat) paintBuilding(ctx, i.e, i.house, i.x, i.y, i.options);
   for (const r of state.rubble ?? []) {
     const half = (BUILDINGS[r.type].size - 1) / 2;
@@ -403,8 +405,6 @@ export function draw(ctx, state, cam, ui) {
     }
     ctx.globalAlpha = 1;
   }
-
-  if (ui.placeHint) hints(ctx, ui.placeHint, mineHouse, hint, calm ? 0 : now);
 
   // Everything that stands, back to front.
   const dying = corpses(state, ui, now);
@@ -598,48 +598,18 @@ function fallen(ctx, d, scale, calm) {
   ctx.restore();
 }
 
-// Human towns: pavement runs from every house to the workplaces it serves.
+// Pavement joins human houses and workplaces that happen to stand close. Looks only.
+const STREET = 3; // tiles between them
 const WORKPLACES = ['barracks', 'market', 'forge'];
 function streets(ctx, tall, scale) {
   const done = tall.filter((i) => i.house === 0 && !(i.e.progress < 1));
   for (const a of done) if (a.e.type === 'house') for (const b of done) {
     if (!WORKPLACES.includes(b.e.type) || a.e.empire !== b.e.empire) continue;
     const gap = (p, q) => Math.max(0, q.x - p.x - BUILDINGS[p.type].size, p.x - q.x - BUILDINGS[q.type].size);
-    if (Math.max(gap(a.e, b.e), gap({ x: a.e.y, type: a.e.type }, { x: b.e.y, type: b.e.type })) > STREETS.range) continue;
-    const n = Math.ceil(Math.hypot(b.x - a.x, (b.y - a.y) * 2) / 30);
+    if (Math.max(gap(a.e, b.e), gap({ x: a.e.y, type: a.e.type }, { x: b.e.y, type: b.e.type })) > STREET) continue;
+    const n = Math.ceil(Math.hypot(b.x - a.x, (b.y - a.y) * 2) / 36);
     for (let k = 0; k <= n; k++) { const j = hash(a.e.id, b.e.id, k); put(ctx, streetSprite(j % 3, scale), a.x + ((b.x - a.x) * k) / n + (j >> 4) % 5 - 2, a.y + ((b.y - a.y) * k) / n + (j >> 7) % 3 - 1); }
   }
-}
-
-// While placing: where a race's own rule helps (or, crossed in red, where it is broken).
-function hints(ctx, { circles = [], tiles = [] }, house, hint, now) {
-  const good = ['#f0d79a', '#ffd98a', '#c7e070', '#c79af0'][house];
-  for (const t of tiles) {
-    const [x, y] = iso(t.x, t.y), pts = [iso(-0.46, -0.46), iso(0.46, -0.46), iso(0.46, 0.46), iso(-0.46, 0.46)].map(([a, b]) => [x + a, y + b]);
-    ctx.globalAlpha = 0.34;
-    fill(ctx, pts, t.ok === false ? '#e0412f' : good);
-    ctx.globalAlpha = 0.9;
-    path(ctx, pts);
-    ctx.strokeStyle = t.ok === false ? '#ff6a55' : good;
-    ctx.lineWidth = 1.4 * hint;
-    ctx.stroke();
-  }
-  // one path for all, so that light on light does not pile up
-  for (const ok of [true, false]) {
-    const own = circles.filter((c) => (c.ok !== false) === ok);
-    if (!own.length) continue;
-    ctx.globalAlpha = ok ? 0.16 : 0.13;
-    ctx.fillStyle = ok ? good : '#e0412f';
-    ctx.beginPath();
-    for (const c of own) { const [x, y] = iso(c.x, c.y), r = c.r * 45.25; ctx.moveTo(x + r, y); ctx.ellipse(x, y, r, r / 2, 0, 0, 6.2832); }
-    ctx.fill();
-    ctx.setLineDash(ok ? [14, 7] : [5, 8]);
-    ctx.lineDashOffset = -now / 60;
-    for (const c of own) ring(ctx, ...iso(c.x, c.y), c.r * 45.25, ok ? good : '#ff6a55', 2.2 * hint, 0.9);
-    ctx.setLineDash([]);
-    ctx.lineDashOffset = 0;
-  }
-  ctx.globalAlpha = 1;
 }
 
 function reach(ctx, i, hint) {

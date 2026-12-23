@@ -30,11 +30,12 @@ Binding for parallel work, over the older contracts where they disagree. `src/si
 ## Commands (all through `step`; `whyNot` answers for each)
 `advance {gift: 0|1}` at the keep · `sendCard {id}` · `study {buildingId, id}` · `cancelStudy {buildingId}` · `trade {sell, buy}` (one lot, needs a finished market) · `postGives {buildingId, gives}` · `gather` now also takes the hero on **deer only** (`HUNT.rate`, food comes in directly like everyone's); the hero stops when the deer is empty or attacked.
 
-## Each race builds differently
-- **Humans, `streets`:** each finished house within `STREETS.range` tiles of a barracks, market or forge makes it train or study `bonus` faster, up to `most` houses. `streetBonus(state, b)` in `economy.js`.
-- **Angels, `light`:** everything but the keep, posts, walls and gates must have its middle inside the light of a finished keep or spire (their `house`, 15 people). Units of theirs in the light mend `LIGHT.mend` hp/s out of combat. `inLight(state, empire, x, y)`; `lightsOf(state, empire)` returns `[{x, y, r}]`. They spread as a chain of lit islands.
-- **Elves, `growth`:** villagers plant a site and go straight back to work: it grows alone at `GROWTH.alone` villagers' work, `faster` times that with at least `trees` living trees within `range`. Helpers may still be sent. Relocating costs nothing. `treesBy(state, x, y, size)`.
-- **Undead, `graves`:** each finished crypt at least `apart` tiles from every other own crypt digs up a free villager every `every` ticks if there is room (`b.dig` counts ticks). `isApart(state, empire, x, y, ignoreId)`.
+## Each race's town (changed: the layout is the player's own)
+The player does not want a race to dictate a layout. **Everyone builds anywhere**, no bonus depends on where a building stands, and the interface never says where one should go.
+- **Humans:** each finished house makes every barracks, market and forge `STREETS.bonus` faster, up to `most`.
+- **Angels:** every finished building sheds light (`lightsOf`) that mends their people out of combat. Their house holds 15.
+- **Elves:** planted sites grow alone at `GROWTH.alone` villagers' work; helpers may be sent; moving is free; idle villagers near take up a grown farm.
+- **Undead:** every finished crypt digs up a free villager every `GRAVES.every` ticks if there is room.
 
 ## Starts
 Within 16 tiles of every keep, equal for all: 2 mines, 3 berry bushes, 2 groups of 3 deer (one group seen at once, about 8 tiles from the keep), 3 woods of 16 trees. All four corners reachable. Nothing blocks the first houses.
@@ -42,7 +43,6 @@ Within 16 tiles of every keep, equal for all: 2 mines, 3 berry bushes, 2 groups 
 ## Interface
 - **Map by mouse:** hold the right (or middle) button and drag to pull the map; a right press moved less than 5 px stays an order, and no order is given after a drag. Moving the pointer to the window edge also scrolls, only while the window has focus and never while over a panel. Arrow keys and WASD stay as they are.
 - Keep panel: advance, with the two gifts and their effects. Always visible: age name, experience bar with a glowing card button that opens the race's cards. Forge and market: upgrades, trade buttons with the current rate. Post: what it gives. Locked things are shown greyed with the age they need.
-- While placing: angels see the light, elves the ring of trees that would help, undead whether the crypt is far enough, humans which workplaces a house would help. Data: `ui.placeHint: null | { circles: [{x, y, r, ok}], tiles: [] }`, drawn by `view.js`.
 - War orders teach the new loop: hunt with the hero, first card, first age, a post. The race card shows the race's `town` name and text.
 
 ## Art

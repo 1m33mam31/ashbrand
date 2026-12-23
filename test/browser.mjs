@@ -92,6 +92,7 @@ async function choose(id) {
   assert.ok(p, 'nothing of it can be clicked');
   await click(p);
   assert.deepEqual((await facts()).selected, [id]);
+  await page.waitForTimeout(150); // until the panel shows it
 }
 // Puts an enemy next to one of our things, as if it had marched there.
 const enemyAt = (type, x, y, empire = 1) => page.evaluate(async ([type, x, y, empire]) => {
@@ -271,8 +272,9 @@ try {
     await page.evaluate(() => { window.game.state.empires[0].xp = 119.5; }); // nearly there
     await page.waitForSelector('#open-cards.ready');
     await page.keyboard.press('d');
+    await page.waitForSelector('#cards .open');
     assert.equal(await page.locator('#cards [data-card]').count(), 8);
-    assert.equal(await page.locator('#cards .locked').count(), 4);
+    assert.equal(await page.locator('#cards .locked').count(), 5);
     await shot('cards');
     const { wood } = await facts();
     await page.click('[data-card=wood]');
@@ -285,6 +287,7 @@ try {
   await check('the keep advances to the next age with a gift', async () => {
     await give();
     await choose((await mine('keep'))[0].id);
+    await page.waitForSelector('.rich');
     assert.equal(await page.locator('.rich').count(), 2);
     await page.hover('[data-act=gift1]');
     await page.waitForTimeout(150);
@@ -359,17 +362,17 @@ try {
     assert.match(await text('.card p'), /72 wood a minute/);
   });
 
-  await check('each race sees its own rule while placing a house', async () => {
-    for (const [house, says] of [/faster/, /light|dark/i, /trees/, /Thralls|crypt/].entries()) {
+  await check('each race has its own houses, and nobody is told where to build', async () => {
+    for (const [house, says] of [/faster, up to \d+ houses/, /mends your people/, /grows by itself/, /free Thrall every/].entries()) {
       await page.evaluate((house) => window.game.newMap(7, house), house);
       await give();
-      await raise(house === 0 ? ['barracks'] : ['house']);
+      await page.hover('[data-act=house]');
+      await page.waitForTimeout(150);
+      assert.match(await text('#tip'), says);
+      await shot(`house-${house}`);
       await page.keyboard.press('h');
-      await page.mouse.move(460, 330);
-      await page.waitForTimeout(200);
-      assert.match(await text('#hint'), says);
-      await shot(`rule-${house}`);
-      await page.keyboard.press('Escape');
+      await placeSomewhere(); // anywhere open will do
+      await until(() => [...window.game.state.entities.values()].some((e) => e.type === 'house' && e.empire === 0));
     }
     await page.evaluate(() => window.game.newMap(7, 0));
   });
@@ -602,7 +605,7 @@ try {
     await finished('house');
     await choose((await mine('barracks'))[0].id);
     await page.keyboard.press('z');
-    assert.equal(await page.locator('[data-act=greatblade].locked').count(), 1, 'greyed until its age');
+    await page.waitForSelector('[data-act=greatblade].locked'); // greyed until its age
     await page.evaluate(() => { window.game.state.empires[0].age = 2; }); // the age only
     await page.click('[data-act=archer]');
     await page.click('[data-act=greatblade]');
@@ -772,18 +775,21 @@ try {
   await check('an attack raises one alarm, J jumps there, and a lost building can be rebuilt from its rubble', async () => {
     const [house] = await mine('house');
     await page.evaluate(() => { window.game.cam.x = window.game.cam.y = 64; });
-    const raiders = [];
-    for (const [dx, dy] of [[-1, 0], [-1, 1], [2, 0]]) raiders.push(await enemyAt('ram', house.x + dx, house.y + dy, 2));
-    await page.evaluate(([ids, targetId]) => { // the raiders' orders, given as a rival would
-      window.game.state.entities.get(targetId).hp = 120;
-      window.game.pending.push({ type: 'attack', empire: 2, ids, targetId });
-    }, [raiders, house.id]);
+    const raiders = await page.evaluate(async (house) => { // with their orders at once, or they pick the keep
+      const { addUnit } = await import(new URL('src/sim/economy.js', location.href).href);
+      const { state, pending } = window.game;
+      const ids = [[-1, 0], [-1, 1], [2, 0]].map(([dx, dy]) => addUnit(state, 'ram', 2, house.x + dx, house.y + dy).id);
+      state.entities.get(house.id).hp = 120;
+      pending.push({ type: 'attack', empire: 2, ids, targetId: house.id });
+      return ids;
+    }, house);
     await until(() => document.querySelector('#alerts li'));
     assert.match(await text('#alerts'), / is attacking your /);
     await shot('alert');
     await page.keyboard.press('j');
     const { cam } = await facts();
-    assert.ok(Math.hypot(cam.x - house.x, cam.y - house.y) < 6, 'J goes to the alarm');
+    const [keep] = await mine('keep'); // a ram without room at the house may have struck the keep first
+    assert.ok([house, keep].some((b) => Math.hypot(cam.x - b.x, cam.y - b.y) < 6), 'J goes to the alarm');
     await until((id) => !window.game.state.entities.has(id), house.id, 40000);
     await until(() => document.getElementById('alerts').innerText.includes('You lost your house'));
     await shot('lost');

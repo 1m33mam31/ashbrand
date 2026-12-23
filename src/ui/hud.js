@@ -1,11 +1,11 @@
 import {
   AGES, BUILDINGS, CARDS, FARM_SLOTS, GRAVES, HERO_AURA, HOUSES, MAX_POP, POST, RECOVER_COST, RESOURCES, TICKS, UNITS, UPGRADES, UPGRADE_TICKS,
 } from '../sim/data.js';
-import { isApart, streetBonus } from '../sim/economy.js';
+import { streetBonus } from '../sim/economy.js';
 import { xpNeeded } from '../sim/progress.js';
 import { drawCaptain, drawMinimap, minimapToTile } from './view.js';
 import {
-  ME, ICONS, STREET_WORK, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
+  ME, ICONS, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
   myKeep, order, raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
 } from './input.js';
 import { warNews } from './alerts.js';
@@ -69,7 +69,7 @@ const DOING = {
 function describe(game, e) {
   if (e.kind === 'resource') return `${Math.ceil(e.amount)} ${RESOURCES[e.type].gives} left`;
   if (e.kind === 'stone') return 'A trading post can stand here, and nowhere else.';
-  if (e.kind === 'treasure') return `Holds ${effectOf(e)}. Its guard bites, so bring your hero in good health and let them stand beside it.`;
+  if (e.kind === 'treasure') return `Holds ${effectOf(e)}. Stand your hero beside it to open it. That costs them some health.`;
   if (e.empire !== ME) return `Belongs to the ${houseOf(game, e.empire).name}`;
   if (e.kind === 'rubble') return `Can be rebuilt for ${clock(e.until - game.state.tick)} more`;
   if (e.kind === 'unit') {
@@ -93,13 +93,10 @@ function describe(game, e) {
   if (e.type === 'keep' && aging) return `Reaching the ${houseOf(game).ages[age + 1]} age, ${seconds(aging.ticksLeft)} left`;
   if (e.study) return `Studying ${UPGRADES[e.study.id].name}, ${seconds(e.study.ticksLeft)} left`;
   if (e.type === 'post') return `Brings in ${Math.round((e.gives === 'xp' ? POST.xp : POST.goods) * 60)} ${e.gives === 'xp' ? 'experience' : e.gives} a minute`;
-  if (e.type === 'house' && rule === 'graves') {
-    return isApart(game.state, ME, e.x, e.y, e.id) ? `Digs up a free Thrall in ${seconds(GRAVES.every - (e.dig ?? 0))}` : 'Too close to another crypt to dig up Thralls';
-  }
-  if (rule === 'streets' && STREET_WORK.includes(e.type)) {
+  if (e.type === 'house' && rule === 'graves') return `Digs up a free Thrall in ${seconds(GRAVES.every - (e.dig ?? 0))}`;
+  if (rule === 'streets' && ['barracks', 'market', 'forge'].includes(e.type)) {
     const faster = Math.round(streetBonus(game.state, e) * 100);
-    if (faster) return `Works ${faster}% faster, thanks to the houses near it`;
-    if (!e.queue.length) return 'Houses close by would make it faster';
+    if (faster) return `Works ${faster}% faster, thanks to your houses`;
   }
   if (e.type === 'house') return houseTip(raceOf(game))[0];
   if (BUILDINGS[e.type].trains) return e.rally ? 'New people go to the rally point' : 'Right-click the land to set a rally point';
@@ -542,8 +539,7 @@ export function renderHud(root, game) {
         html = `${good} ${good === 1 ? 'tile' : 'tiles'} ${priceHtml(costOf(game, orders))}${reason ? `<b>${reason}</b>` : ''}`;
       } else if (ghost) {
         const price = ghost.moving ? costOf(game, { type: 'relocate', buildingId: ghost.moving }) : costOf(game, { type: 'build', building: ghost.building });
-        html = `${ghost.moving ? 'Move here' : ''} ${priceHtml(price)}${ghost.reason ? `<b>${ghost.reason}</b>` : ''}${
-  game.ui.placeHint ? `<small class="${game.ui.placeHint.good ? 'good' : ''}">${game.ui.placeHint.text}</small>` : ''}`;
+        html = `${ghost.moving ? 'Move here' : ''} ${priceHtml(price)}${ghost.reason ? `<b>${ghost.reason}</b>` : ''}`;
       } else if (aim) html = aim === 'rally' ? 'Send new people here' : 'Attack towards here';
     }
     hint.hidden = !html;

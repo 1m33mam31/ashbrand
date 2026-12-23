@@ -1,7 +1,7 @@
 // What makes an empire more than its people: ages, experience and cards, upgrades, trade, way stones, treasures,
 // and the four ways to build a town.
 import {
-  AGES, BUILDINGS, CARDS, GIFTS, GRAVES, GROWTH, HOUSES, LIGHT, POST, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP,
+  AGES, BUILDINGS, CARDS, GIFTS, GRAVES, HOUSES, LIGHT, POST, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP,
   boostOf, priceOf,
 } from './data.js';
 import { emerge, maxHp, pay, refund, shortOf } from './economy.js';
@@ -30,51 +30,29 @@ function tell(state, type, at, empire, rest) {
 
 // ---- how each race builds ----
 
-// Whether a house stands close enough to a workplace to help it; the gap is in tiles between their walls.
-export function isBeside(house, b) {
-  const gap = (axis) => Math.max(b[axis] - house[axis] - BUILDINGS.house.size, house[axis] - b[axis] - BUILDINGS[b.type].size);
-  return Math.max(gap('x'), gap('y')) <= STREETS.range;
-}
-// Humans: how much faster a workplace trains or studies, for the houses around it.
+// Humans: how much faster a workplace trains or studies, for every house they have.
 export function streetBonus(state, b, among = state.entities.values()) {
   if (!['barracks', 'market', 'forge'].includes(b.type) || ruleOf(state, b.empire) !== 'streets') return 0;
   let houses = 0;
-  for (const h of among) if (h.type === 'house' && h.empire === b.empire && isDone(h) && isBeside(h, b)) houses++;
+  for (const h of among) if (h.type === 'house' && h.empire === b.empire && isDone(h)) houses++;
   return Math.min(houses, STREETS.most) * STREETS.bonus;
 }
 
-// Angels: circles in which they can build. `ignoreId` is a building that is being moved.
-export function lightsOf(state, empire, ignoreId) {
+// Angels: circles in which their people mend.
+export function lightsOf(state, empire) {
   if (ruleOf(state, empire) !== 'light') return [];
-  return buildingsOf(state, empire).filter((b) => isDone(b) && b.id !== ignoreId && (b.type === 'keep' || b.type === 'house'))
-    .map((b) => ({ ...middleOf(b), r: LIGHT[b.type] }));
-}
-export const inLight = (state, empire, x, y, ignoreId) => lightsOf(state, empire, ignoreId).some((l) => distance(l, { x, y }) <= l.r);
-
-// Elves: living trees around a site of this size.
-export function treesBy(state, x, y, size, among = state.entities.values()) {
-  const middle = { x: x + (size - 1) / 2, y: y + (size - 1) / 2 };
-  let trees = 0;
-  for (const r of among) if (r.type === 'tree' && distance(r, middle) <= GROWTH.range + size / 2) trees++;
-  return trees;
+  return buildingsOf(state, empire).filter((b) => isDone(b) && b.type !== 'wall' && b.type !== 'gate')
+    .map((b) => ({ ...middleOf(b), r: LIGHT[b.type] ?? LIGHT.other }));
 }
 
-// Undead: whether a crypt here is far enough from every other.
-export function isApart(state, empire, x, y, ignoreId, among = state.entities.values()) {
-  for (const b of among) if (b.type === 'house' && b.empire === empire && b.id !== ignoreId && distance(b, { x, y }) < GRAVES.apart) return false;
-  return true;
-}
-
-// Why the town's own rule or a way stone forbids this place, or null.
-export function groundRefusal(state, empire, type, x, y, ignoreId) {
+// Why a way stone or a treasure forbids this place, or null.
+export function groundRefusal(state, type, x, y) {
   const { size } = BUILDINGS[type];
   const covers = (at, wide) => at.x < x + size && at.y < y + size && at.x + wide > x && at.y + wide > y;
   if (type === 'post') {
     if (!state.stones.some((s) => s.x === x && s.y === y)) return 'That can only stand on a way stone';
   } else if (state.stones.some((s) => covers(s, BUILDINGS.post.size))) return 'Keep the way stone clear';
-  if (state.treasures.some((t) => covers(t, 1))) return 'Open the treasure there first';
-  const isFree = ['keep', 'post', 'wall', 'gate'].includes(type) || ruleOf(state, empire) !== 'light';
-  return isFree || inLight(state, empire, x + (size - 1) / 2, y + (size - 1) / 2, ignoreId) ? null : 'You can only build in your light';
+  return state.treasures.some((t) => covers(t, 1)) ? 'Open the treasure there first' : null;
 }
 
 // ---- gifts, boosts and experience ----
@@ -270,7 +248,6 @@ function updateStudy(state, b, buildings) {
 }
 
 function dig(state, b, units, buildings) {
-  if (!isApart(state, b.empire, b.x, b.y, b.id, buildings)) return;
   b.dig = Math.min(GRAVES.every, (b.dig ?? 0) + 1);
   const owner = state.empires[b.empire];
   if (b.dig < GRAVES.every || owner.popUsed + UNITS.villager.people > owner.popCap) return;

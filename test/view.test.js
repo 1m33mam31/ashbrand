@@ -101,6 +101,20 @@ test('nothing hidden by the dark can be picked', () => {
 });
 
 test('every soldier can be clicked at chest height', () => {
-  for (const type of ['swordsman', 'archer', 'cavalry', 'ram', 'greatblade', 'oathshield', 'bloodrider', 'hollowed', 'hero'])
+  for (const type of ['swordsman', 'archer', 'cavalry', 'ram', 'greatblade', 'oathshield', 'bloodrider', 'hollowed', 'mage', 'healer', 'hero'])
     assert.equal(at(world({ kind: 'unit', type, empire: 0, x: 30, y: 30 }), 30, 30, 25)?.type, type);
+});
+
+test('way stones and treasures can be picked, but not through a post or in the dark', () => {
+  const w = { ...world(), stones: [{ id: 90, x: 30, y: 30 }], treasures: [{ id: 91, x: 20, y: 20, gives: { food: 100 }, opening: 0 }] };
+  assert.deepEqual([at(w, 30.5, 30.5, 30).kind, at(w, 30.5, 30.5, 30).id], ['stone', 90]);
+  assert.deepEqual([at(w, 20, 20, 8).kind, at(w, 20, 20, 8).gives.food], ['treasure', 100]);
+  w.entities.set(1, { id: 1, kind: 'unit', type: 'hero', empire: 0, x: 20, y: 20, hp: 1 });
+  assert.equal(at(w, 20, 20, 8).type, 'hero');
+  w.entities.set(2, { id: 2, kind: 'building', type: 'post', empire: 0, x: 30, y: 30, hp: 1, progress: 1 });
+  assert.equal(at(w, 30.5, 30.5, 10).type, 'post');
+  w.entities.clear();
+  w.sight = [new Uint8Array(128 * 128)];
+  assert.equal(at(w, 30.5, 30.5, 30), null);
+  assert.equal(at(w, 20, 20, 8), null);
 });

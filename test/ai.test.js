@@ -31,7 +31,7 @@ test('rivals move and work within 5 seconds', () => {
     assert.ok(own(s, id).filter((u) => before.has(u.id) && gap(u, before.get(u.id)) > 1).length >= 5, 'the town stands still');
     assert.notEqual(own(s, id, 'keep')[0].queue.length, 0);
   }
-  assert.ok(own(s, 1, 'hero').every((h) => gap(h, before.get(h.id)) > 5), 'the hero stands still');
+  assert.ok(own(s, 1, 'hero').every((h) => gap(h, before.get(h.id)) > 3 && s.entities.get(h.order.targetId).type === 'deer'), 'the hero does not hunt');
 });
 
 test('towns grow on time, and nobody idles for 10 seconds', () => {
@@ -61,14 +61,16 @@ test('towns grow on time, and nobody idles for 10 seconds', () => {
   }
 });
 
-test('nobody strikes a player who does nothing before 4:30, then only a few come', () => {
+test('nobody strikes a player who does nothing before 5:30, then only a few come, and they last 10 minutes', () => {
   for (const seed of [1, 4, 9]) {
     const s = createWorld(seed);
-    play(s, 4.5);
+    play(s, 5.5);
     for (const e of own(s, 0)) assert.ok(!(e.hurtAt > 0), `${e.type} was struck`);
     let most = 0;
     play(s, 7, RIVALS, () => { most = Math.max(most, own(s, 1).concat(own(s, 2), own(s, 3)).filter((u) => u.kind === 'unit' && gap(u, s.map.starts[0]) < 18).length); });
     assert.ok(most <= 6, `${most} came`);
+    play(s, 10);
+    assert.ok(s.empires[0].alive, `gone at ${s.tick / MINUTE}`);
   }
 });
 
@@ -121,8 +123,10 @@ test('the same seed gives the same match', () => {
 });
 
 test('whole matches end with a winner, cleanly and quickly', () => {
+  const grown = HOUSES.map(() => []); // when each race reached the third age
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const s = createWorld(seed, seed % 4);
+    const done = ALL.map(() => ({ ages: [], cards: 0, studies: 0, posts: 0, healers: 0, treasures: 0 }));
     let refusals = 0;
     let time = 0;
     let slow = 0;
@@ -139,8 +143,24 @@ test('whole matches end with a winner, cleanly and quickly', () => {
         if (c.type === 'build') built.add(c.building);
       }
       refusals += step(s, commands).length;
+      for (const e of s.events) {
+        const d = done[e.empire];
+        if (e.type === 'age') d.ages.push(s.tick / MINUTE);
+        else if (e.type === 'arrived') d.cards++;
+        else if (e.type === 'studied') d.studies++;
+        else if (e.type === 'treasure') d.treasures++;
+        else if (e.type === 'trained' && e.unit === 'healer') d.healers++;
+      }
+      if (s.tick % 200 === 0) for (const b of s.entities.values()) if (b.type === 'post' && b.progress >= 1) done[b.empire].posts++;
       for (const e of s.empires) assert.ok(e.food >= 0 && e.wood >= 0 && e.silver >= 0);
     }
+    s.empires.forEach(({ house }, id) => {
+      const { ages, ...rest } = done[id];
+      const who = `seed ${seed}, ${HOUSES[house].race}`;
+      assert.ok(ages[0] > 3.5 && ages[0] < 6.5, `${who}: second age at ${ages[0]}`);
+      if (ages.length > 1) grown[house].push(ages[1]);
+      for (const [what, count] of Object.entries(rest)) assert.ok(count > 0, `${who}: no ${what}`);
+    });
     const minutes = s.tick / MINUTE;
     assert.notEqual(s.winner, null, `seed ${seed} has no winner`);
     assert.ok(minutes > 10, `seed ${seed} was over after ${minutes}`);
@@ -150,4 +170,5 @@ test('whole matches end with a winner, cleanly and quickly', () => {
     for (const { special } of HOUSES) assert.ok(built.has(special), `${special} never built`);
     assert.ok(TURRETS.some((t) => built.has(t)), 'no special turret');
   }
+  grown.forEach((times, house) => assert.ok(times.length >= 3 && Math.min(...times) < 13, `${HOUSES[house].race}: third age at ${times}`));
 });

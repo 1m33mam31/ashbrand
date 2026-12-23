@@ -1,9 +1,8 @@
 import {
-  AGES, BUILDINGS, GIFTS, GRAVES, GROWTH, HOUSES, LIGHT, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, RESOURCES, STREETS, TRADE, UNITS, UPGRADES,
+  AGES, BUILDINGS, GIFTS, HOUSES, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, RESOURCES, TRADE, UNITS, UPGRADES,
   ageFor, buildingOf, priceOf, trainsAt,
 } from '../sim/data.js';
-import { canPlace, inLight, isApart, lightsOf, maxHp as mostHp, treesBy } from '../sim/economy.js';
-import { isBeside } from '../sim/progress.js';
+import { canPlace, maxHp as mostHp } from '../sim/economy.js';
 import { whyNot } from '../sim/world.js';
 import { effectOf, nameOf } from './names.js';
 import { toScreen, toTile, pick } from './view.js';
@@ -149,47 +148,6 @@ export function cancelTrain(game) {
   if (mine(building) && building.queue) order(game, { type: 'cancelTrain', buildingId: building.id });
 }
 
-// The race rule a new building should follow, shown while it is being placed.
-function placeHint(game) {
-  const { state, ui: { ghost } } = game;
-  const { building: type, x, y } = ghost;
-  if (x < 0) return null;
-  const { size } = BUILDINGS[type];
-  const at = { x: x + (size - 1) / 2, y: y + (size - 1) / 2 };
-  const hint = (circles, text, good) => ({ circles, tiles: [], text, good });
-  if (type === 'post') return hint(freeStones(game).map((s) => ({ x: s.x + 0.5, y: s.y + 0.5, r: 1.6, ok: true })), 'Only on a way stone', !ghost.reason);
-  if (type === 'wall' || type === 'gate') return null;
-  switch (houseOf(game).town.rule) {
-    case 'light': {
-      const lit = inLight(state, ME, at.x, at.y, ghost.moving);
-      const circles = lightsOf(state, ME, ghost.moving).map((c) => ({ ...c, ok: true }));
-      if (type === 'house') circles.push({ ...at, r: LIGHT.house, ok: lit });
-      return hint(circles, type === 'house' && lit ? 'Will light the ground around it' : lit ? 'In the light' : 'Too dark here. Spires carry the light further.', lit);
-    }
-    case 'growth': {
-      const trees = treesBy(state, x, y, size);
-      const ok = trees >= GROWTH.trees;
-      return hint([{ ...at, r: GROWTH.range + size / 2, ok }], ok ? `Grows ${GROWTH.faster} times as fast beside these trees` : `${trees} of ${GROWTH.trees} trees near, so it grows slowly`, ok);
-    }
-    case 'graves': {
-      if (type !== 'house') return null;
-      const ok = isApart(state, ME, x, y, ghost.moving);
-      return hint([{ ...at, r: GRAVES.apart, ok }], ok ? 'Will dig up free Thralls' : 'Too close to another crypt to dig', ok);
-    }
-    default: {
-      const isWork = STREET_WORK.includes(type);
-      if (!isWork && type !== 'house') return null;
-      const ghostSite = { type, x, y };
-      const near = all(game, (e) => mine(e) && e.id !== ghost.moving && e.progress >= 1
-        && (isWork ? e.type === 'house' && isBeside(e, ghostSite) : STREET_WORK.includes(e.type) && isBeside(ghostSite, e)));
-      const part = Math.round(STREETS.bonus * 100);
-      const text = isWork ? `${near.length ? Math.min(near.length, STREETS.most) * part : 0}% faster from ${near.length} ${near.length === 1 ? 'house' : 'houses'} near`
-        : near.length ? `Makes your ${near.map((e) => nameOf(e.type, raceOf(game)).toLowerCase()).join(' and ')} ${part}% faster` : 'Beside a barracks, market or forge it makes that faster';
-      return hint(near.map((e) => ({ ...centreOf(e), r: BUILDINGS[e.type].size / 2 + 0.6, ok: true })), text, near.length > 0);
-    }
-  }
-}
-export const STREET_WORK = ['barracks', 'market', 'forge'];
 const freeStones = (game) => (game.state.stones ?? []).filter((s) => !all(game, (e) => e.type === 'post' && e.x === s.x && e.y === s.y).length);
 
 export function startPlacing(game, building) {
@@ -720,7 +678,7 @@ export function attachInput(canvas, game) {
   function cancelAim() {
     const { ui } = game;
     const had = Boolean(ui.ghost || ui.aim);
-    ui.ghost = ui.aim = ui.wallLine = ui.placeHint = wallFrom = null;
+    ui.ghost = ui.aim = ui.wallLine = wallFrom = null;
     return had;
   }
 
@@ -835,7 +793,6 @@ export function attachInput(canvas, game) {
       ui.hover = pickAt(pointer.x, pointer.y)?.id ?? null;
       icon = ui.aim === 'attackMove' ? 'sword' : rightClick(game, targetAt(pointer.x, pointer.y), tileAt(pointer.x, pointer.y))?.icon ?? '';
     }
-    ui.placeHint = ui.ghost ? placeHint(game) : null;
     if (pan?.moved) icon = 'grab';
     ui.pointer = pointer;
     if (canvas.dataset.cursor !== icon) {

@@ -98,7 +98,8 @@ test('a duel between equals takes 8 to 12 seconds of blows', () => {
     run(s, 6);
     let ticks = 0;
     for (; ticks < 600 && alive(s, pair).length === 2; ticks++) run(s, 1);
-    assert.ok(ticks / TICKS >= 7.5 && ticks / TICKS <= 12.5, `${type}: ${ticks / TICKS} s`);
+    assert.ok(ticks / TICKS >= 7.5 && ticks / TICKS <= (type === 'hollowed' ? 13.5 : 12.5), // who rises once lasts a little longer
+      `${type}: ${ticks / TICKS} s`);
   }
 });
 
@@ -690,7 +691,7 @@ test('Ember Shrine heals its own people within eight tiles', () => {
   for (const u of [close, far, enemy]) still(s, u);
   for (const u of [close, far, enemy]) u.hp = 20;
   run(s, 100);
-  assert.deepEqual([close.hp, far.hp, enemy.hp], [35, 20, 20]);
+  assert.deepEqual([close.hp, far.hp, enemy.hp], [42.5, 20, 20]); // 3 a second, and 1.5 from the light every building sheds
 });
 
 test('Elder Grove: wood for six, for ever', () => {

@@ -506,7 +506,7 @@ const LIVE = {
   grove: [null, null, [['leaves', 0, 110, 90], ['motes', 0, 20, 90]]],
   ossuary: [null, null, null, [['light', -44, 10, 34], ['light', 0, 82, 32], ['wisps', 0, 30, 70]]],
 };
-const PENNANTS = [[[-99, 140], [35, 208]], [[-103, 76], [94, 40]], [[-67, 74], [68, 100]], [[-102, 124], [96, 148]]]; // a second at age III, a third at IV
+const PENNANTS = [[[-99, 140], [35, 208]], [[-103, 76], [60, 48]], [[-67, 74], [68, 100]], [[-102, 124], [96, 148]]]; // a second at age III, a third at IV
 function houseSmoke(b, house) { // chimneys sit elsewhere on each kind of home
   const v = variantOf(b);
   return house === HUMAN ? ['smoke', [10, 28, 10][v], [92, 80, 92][v], 1] : house === ELF ? ['smoke', 10, 74, 0.7] : null;

@@ -40,6 +40,7 @@ test('every building of every race draws in every state', () => {
     for (const progress of [0, 0.3, 0.99]) paint(make(type, { progress }), house);
     for (const hurt of [0.4, 0.8, 1]) paint(make(type), house, { hurt, mending: true });
     paint(make(type), house, { still: true });
+    for (const age of [1, 2, 3]) paint(make(type), house, { age });
     paint(make(type, { kind: 'rubble' }), house);
   }
 });
@@ -73,4 +74,11 @@ test('a gate turns with the wall it stands in', () => {
 
 test('still pictures are drawn once and kept', () => {
   assert.equal(buildingSprite('barracks', 2, 1), buildingSprite('barracks', 2, 1, STAGES));
+});
+
+test('a finished town building changes with every age, a building site does not', () => {
+  for (const house of races) {
+    assert.equal(new Set([0, 1, 2, 3].map((age) => spriteOf(make('house'), house, 1, { age }))).size, 4);
+    assert.equal(spriteOf(make('house', { progress: 0.3 }), house, 1, { age: 3 }), spriteOf(make('house', { progress: 0.3 }), house, 1, { age: 0 }));
+  }
 });

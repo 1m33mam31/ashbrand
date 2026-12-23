@@ -199,7 +199,6 @@ export const treasureSprite = (kind, open, scale) => sprite(`treasure-${kind}${o
     const p = solids(g, rng), heart = { food: '#e8a33c', wood: '#c08a50', silver: '#e6eef4', xp: '#8fd0ff' }[kind];
     if (kind === 'wood') for (let i = 0; i < 4; i++) { const y = -10 + (i % 2) * 5 - (i > 1 ? 5 : 0); limb(g, [[-26, y - 2], [-6, y - 10]], 7, INK); limb(g, [[-26, y - 2], [-6, y - 10]], 5, i % 2 ? '#8a6a45' : '#a5835a'); blob(g, -26, y - 2, 2.6, 2.8, '#e0c08e'); }
     if (kind === 'food') { sack(p, -0.42, 0.1, 0, '#c4ad7c', 1.1); sack(p, -0.3, 0.32, 0, '#a98f62', 0.9); }
-    const lid = open ? 0 : 9;
     p.box(-0.32, -0.24, 0.32, 0.24, 0, 13, planks, '#7a5637', INK);
     const [cx, cy] = iso(0, 0, 13);
     if (open) { // thrown back, and shining
@@ -207,11 +206,15 @@ export const treasureSprite = (kind, open, scale) => sprite(`treasure-${kind}${o
       outline(g, [iso(-0.32, -0.24, 13), iso(0.32, -0.24, 13), iso(0.32, -0.34, 28), iso(-0.32, -0.34, 28)], rng, 1.4);
     }
     for (let i = 0; i < 16; i++) { const x = cx + (rng() - 0.5) * 24, y = cy + (rng() - 0.5) * 8 - (open ? 2 : 0); blob(g, x, y, 3, 2.5, INK); blob(g, x, y - 0.4, 2.2, 1.6, i % 3 ? heart : GOLD); }
-    if (!open) { // lid a hand's breadth ajar
-      const l = [iso(-0.36, 0.28, 14), iso(0.36, 0.28, 14), iso(0.36, 0, 14 + lid), iso(-0.36, 0, 14 + lid)], r = [iso(0.36, 0.28, 14), iso(0.36, -0.28, 15), iso(0.36, 0, 14 + lid)], b = [iso(-0.36, 0, 14 + lid), iso(0.36, 0, 14 + lid), iso(0.36, -0.28, 15), iso(-0.36, -0.28, 15)];
-      for (const [f, c] of [[b, '#5d3f28'], [l, '#8f683f'], [r, '#4a3221']]) { fill(g, f, c); outline(g, f, rng, 1.2); }
+    if (!open) { // a barrel lid, a hand's breadth ajar
+      const bow = (x, r = 1) => Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * Math.PI; return iso(x, Math.cos(a) * 0.28 * r, 14 + Math.sin(a) * 13 * r); });
+      const near = bow(0.36), far = bow(-0.36);
+      for (let i = 0; i < 6; i++) { const f = [near[i], near[i + 1], far[i + 1], far[i]]; fill(g, f, [ '#7c5733', '#966d43', '#aa8152', '#a27a4d', '#8a643d', '#6d4c2e'][i]); }
+      fill(g, near, '#4a3221'); outline(g, near, rng, 1.3); outline(g, [...near.slice(0, 7), ...far.slice(0, 7).reverse()], rng, 1.3);
+      for (const x of [-0.2, 0.2]) { const band = bow(x, 1.03).slice(0, 6); limb(g, band, 3.4, INK); limb(g, band, 1.8, GOLD); }
+      limb(g, near, 1.4, GOLD);
     }
-    for (const x of [-0.2, 0.2]) { limb(g, [iso(x, 0.25, 0), iso(x, 0.25, 13)], 3.6, INK); limb(g, [iso(x, 0.25, 0.5), iso(x, 0.25, 13)], 1.9, GOLD); if (!open) { limb(g, [iso(x, 0.29, 14), iso(x, 0, 23)], 3.4, INK); limb(g, [iso(x, 0.29, 14), iso(x, 0, 23)], 1.8, GOLD); } }
+    for (const x of [-0.2, 0.2]) { limb(g, [iso(x, 0.25, 0), iso(x, 0.25, 13)], 3.6, INK); limb(g, [iso(x, 0.25, 0.5), iso(x, 0.25, 13)], 1.9, GOLD); }
     const [u, v] = iso(0, 0.26, 9); blob(g, u, v, 3.6, 4, INK); blob(g, u, v, 2.4, 2.8, GOLD);
     limb(g, [[12, 9], [19, 12], [25, 9]], 3.4, INK); limb(g, [[12, 9], [19, 12], [25, 9]], 1.8, BONES); // the last one's arm
     skull(p, 0.62, -0.08, 0, 0.62);
@@ -257,8 +260,8 @@ export const AGED = new Set(['keep', 'house', 'barracks', 'market', 'forge', 'po
 export function finery(p, type, house, age, half) {
   if (!age) return;
   const big = type === 'keep', h = big ? 2.06 : half - 0.06, s = big ? 1.55 : half < 1.2 ? 0.8 : 1;
-  const spots = big ? [[-1, h, 1], [1, h, 1], [h, -1, 2], [h, 1, 2], [-h + 0.05, h, 3], [h, -h + 0.05, 3]] : [[-h, h, 1], [h, -h, 2], [h, h, 3]];
-  for (const [x, y, from] of spots) if (age >= from) MARKS[house](p, house, x, y, big ? age : Math.min(age, from === 3 ? 2 : 3), s);
+  const spots = big ? [[-1, h, 1], [1, h, 1], [h, -1, 2], [h, 1, 2], [-h + 0.05, h, 3], [h, -h + 0.05, 3]] : [[-h, h, 1], [h, -h, 2]];
+  for (const [x, y, from] of spots) if (age >= from) MARKS[house](p, house, x, y, age, s);
 }
 
 // ---- the ground of a town ----------------------------------------------------
@@ -272,7 +275,7 @@ export function yardSprite(size, scale, house = 0, type = '', n = 0) {
     paint: (g, rng) => {
       for (let i = 0; i < 40; i++) { // earth trodden in overlapping patches, so there is no hard rim
         const a = i * 2.4, r = rx * (0.35 + 0.55 * Math.sqrt(i / 40)), w = rx * (0.16 + rng() * 0.14);
-        g.globalAlpha = 0.22;
+        g.globalAlpha = 0.27 * (1 - i / 48);
         blob(g, Math.cos(a) * r, Math.sin(a) * r * 0.5 + 3, w * 1.5, w * 0.7, base);
       }
       g.globalAlpha = 1;
@@ -300,7 +303,7 @@ export function yardSprite(size, scale, house = 0, type = '', n = 0) {
     },
   }));
 }
-// A stretch of paved street, laid end to end between a house and the workplace it serves.
+// A stretch of paved street, laid end to end between two human buildings.
 export const streetSprite = (n, scale) => sprite(`street${n}`, scale, () => ({
   box: [-34, -18, 34, 18], line: 0, rim: 0, cast: false, seed: 80 + n,
   paint: (g, rng) => {
@@ -309,4 +312,4 @@ export const streetSprite = (n, scale) => sprite(`street${n}`, scale, () => ({
   },
 }));
 // Lamplight lying on the ground: soft, and wide enough for neighbouring pools to meet.
-export const poolSprite = () => sprite('pool', 1, () => ({ box: [-128, -64, 128, 64], line: 0, rim: 0, cast: false, paint: (g) => { g.scale(1, 0.5); const f = g.createRadialGradient(0, 0, 0, 0, 0, 128); for (const [t, a] of [[0, 0.62], [0.45, 0.4], [0.75, 0.2], [0.9, 0.09], [1, 0]]) f.addColorStop(t, `rgba(255,214,132,${a})`); g.fillStyle = f; g.fillRect(-128, -128, 256, 256); } }));
+export const poolSprite = () => sprite('pool', 1, () => ({ box: [-128, -64, 128, 64], line: 0, rim: 0, cast: false, paint: (g) => { g.scale(1, 0.5); const f = g.createRadialGradient(0, 0, 0, 0, 0, 128); for (const [t, a] of [[0, 0.52], [0.45, 0.33], [0.75, 0.16], [0.9, 0.07], [1, 0]]) f.addColorStop(t, `rgba(255,214,132,${a})`); g.fillStyle = f; g.fillRect(-128, -128, 256, 256); } }));

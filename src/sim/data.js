@@ -35,7 +35,7 @@ const COMMON = {
 export const HOUSES = [
   {
     race: 'Humans', name: 'Ashen Company', captain: 'Brannoch Vael', title: 'the Gravedigger', troop: 'greatblade', ranged: 'archer', style: 'balanced',
-    town: { rule: 'streets', name: 'Guild Streets', text: 'Houses close to a workplace make it faster. Build a tight, walled town.' },
+    town: { rule: 'streets', name: 'Guild Streets', text: 'Every house you build makes your barracks, market and forge work faster.' },
     ages: ['Ruin', 'Banner', 'Bastion', 'Crown'],
     special: 'masons', turrets: ['skewer', 'dragon'], wall: { cost: { wood: 5 }, hp: 780 },
     names: { ...COMMON, hero: 'Brannoch Vael', wall: 'Stone Wall', healer: 'Field Surgeon' },
@@ -43,7 +43,7 @@ export const HOUSES = [
   },
   {
     race: 'Angels', name: 'Ember Choir', captain: 'Isolde Marrow', title: 'the Lantern Saint', troop: 'oathshield', ranged: 'mage', style: 'defend',
-    town: { rule: 'light', name: 'The Light', text: 'You can only build in the light of your cathedral and its spires. The light mends your people.' },
+    town: { rule: 'light', name: 'The Light', text: 'Every building sheds a light that mends your people near it.' },
     ages: ['Embers', 'Vigil', 'Procession', 'Dawn'],
     special: 'shrine', turrets: ['bell', 'sunlance'], wall: { cost: { wood: 5 }, hp: 600, mend: 2 },
     names: {
@@ -55,7 +55,7 @@ export const HOUSES = [
   },
   {
     race: 'Elves', name: 'Red Fen', captain: 'Maren Sedge', title: 'the Marsh Wolf', troop: 'bloodrider', ranged: 'archer', style: 'raid',
-    town: { rule: 'growth', name: 'Living Wood', text: 'Buildings are planted and grow by themselves, twice as fast beside living trees. They can walk elsewhere for free.' },
+    town: { rule: 'growth', name: 'Living Wood', text: 'Buildings are planted and grow by themselves. They can walk elsewhere for free, as often as you like.' },
     ages: ['Seed', 'Thicket', 'Wildwood', 'Red Moon'],
     special: 'grove', turrets: ['thorn', 'hive'], wall: { cost: { wood: 5 }, hp: 600, thorns: 4 },
     names: {
@@ -67,7 +67,7 @@ export const HOUSES = [
   },
   {
     race: 'Undead', name: 'Hollow Crown', captain: 'Lucen Vire', title: 'the Pale Prince', troop: 'hollowed', ranged: 'mage', style: 'swarm',
-    town: { rule: 'graves', name: 'Open Graves', text: 'Crypts dig up a free Thrall now and then, but only when they stand well apart. Spread wide.' },
+    town: { rule: 'graves', name: 'Open Graves', text: 'Every crypt digs up a free Thrall now and then.' },
     ages: ['Grave', 'Procession', 'Court', 'Long Night'],
     special: 'ossuary', turrets: ['pyre', 'soulwell'], wall: { cost: { wood: 3 }, hp: 480 },
     names: {
@@ -94,7 +94,7 @@ export const UNITS = {
   greatblade: { cost: { food: 100, silver: 60 }, people: 2, hp: 190, speed: 3.3, trainTicks: 20 * TICKS, damage: 19, range: 1.6, reload: 24, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
   oathshield: { cost: { food: 90, silver: 60 }, people: 2, hp: 190, speed: 3.2, trainTicks: 20 * TICKS, damage: 16, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
   bloodrider: { cost: { food: 120, silver: 80 }, people: 2, hp: 340, speed: 7, trainTicks: 20 * TICKS, damage: 33, range: 1.6, reload: 20, strong: ['archer', 'villager', 'ram'], counts: 'cavalry', sight: 11 },
-  hollowed: { cost: { food: 80, silver: 50 }, people: 1, hp: 110, speed: 3.5, trainTicks: 15 * TICKS, damage: 15, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
+  hollowed: { cost: { food: 80, silver: 50 }, people: 1, hp: 100, speed: 3.5, trainTicks: 15 * TICKS, damage: 13, range: 1.6, reload: 20, strong: ['cavalry', 'ram', 'building'], counts: 'swordsman', sight: 9 },
 };
 
 // buildTicks: time for one villager; no buildTicks means it cannot be built.
@@ -136,11 +136,11 @@ export const RUBBLE_TICKS = 180 * TICKS;
 export const REPAIR_RATE = 12; // hp per second for one villager
 export const RECOVER_COST = { silver: 200 };
 
-// How each race builds. See docs/contract-conquest.md.
-export const STREETS = { range: 3, bonus: 0.12, most: 4 }; // per house beside a barracks, market or forge
-export const LIGHT = { keep: 15, house: 10, mend: 1.5, housing: 15, cost: { wood: 130 } }; // tiles from the middle; hp per second
-export const GROWTH = { alone: 0.8, trees: 4, range: 4, faster: 2 }; // work of so many villagers, unattended
-export const GRAVES = { apart: 7, every: 70 * TICKS, most: 40 }; // no more villagers than `most` this way
+// What each race's town does by itself. None of it depends on where things stand: the layout is the player's own.
+export const STREETS = { bonus: 0.05, most: 8 }; // per finished house, for every barracks, market and forge
+export const LIGHT = { keep: 15, house: 10, other: 7, mend: 1.5, housing: 15, cost: { wood: 130 } }; // tiles from the middle; hp per second
+export const GROWTH = { alone: 1.2 }; // work of so many villagers, unattended
+export const GRAVES = { every: 110 * TICKS, most: 32 }; // no more villagers than `most` this way
 
 // ---- ages, experience, cards, upgrades ----
 // `boost` adds to empire.boosts: gather food wood silver (gathering), attack, armour (part of damage taken off), health,
