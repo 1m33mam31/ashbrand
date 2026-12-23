@@ -6,7 +6,7 @@ import { isInspired } from './sim/economy.js';
 import { draw } from './ui/view.js';
 import { ticksToRun, TICK_MS } from './ui/loop.js';
 import { attachInput, centreOnKeep, centreOf, idleVillagers, isFoe, raceOf, selection, thing, ME } from './ui/input.js';
-import { nameOf } from './ui/names.js';
+import { spoken } from './ui/names.js';
 import { renderHud } from './ui/hud.js';
 
 const FLOAT_EACH = 10; // a "+10 wood" rises every time a patch of land has given this much
@@ -31,6 +31,7 @@ const game = {
     game.groups.clear();
     game.goals = { done: new Map(), ability: 0, keeps: 0, endedAt: null, dismissed: null };
     game.news?.reset();
+    game.say?.('', 'news');
     given.clear();
     carryMs = 0;
     broken = false;
@@ -79,7 +80,7 @@ const GONE = { tree: 'The trees are gone.', berries: 'The berries are gone.', de
 
 // News of one tick: what was finished, and who ran out of work without being told to stop.
 function tellNews(state, unfinished, busy) {
-  const news = unfinished.filter((b) => b.progress >= 1 && b.type !== 'wall').map((b) => `Your ${nameOf(b.type, raceOf(game))} is finished.`);
+  const news = unfinished.filter((b) => b.progress >= 1 && b.type !== 'wall').map((b) => `Your ${spoken(b.type, raceOf(game))} is finished.`);
   const left = busy.filter(({ unit }) => !unit.order);
   if (left.length) {
     const gone = left.find(({ job, source }) => job === 'gather' && !state.entities.has(source.id));
@@ -115,10 +116,10 @@ function keepSelection(state, before) {
   if (!gone.length || ui.selected.size) return;
   const [{ id, type, kind, empire }] = gone;
   const now = thing(game, id);
-  const name = nameOf(type, state.empires[empire]?.house, gone.length).toLowerCase();
+  const name = spoken(type, state.empires[empire]?.house, gone.length);
   if (kind === 'rubble') return game.say(`The ruined ${name} is gone`, 'news');
   if (kind === 'resource') return; // told as news already
-  if (now && now.empire === empire) return game.say(`You lost sight of the ${name}`, 'news');
+  if (now && now.empire === empire) return game.say(`You lost sight of ${type === 'hero' ? '' : 'the '}${name}`, 'news');
   if (empire !== ME) return game.say(`The enemy ${name} ${now ? 'has changed sides' : 'is dead'}`, 'news');
   const many = gone.length > 1;
   game.say(many ? `All ${gone.length} you had selected are ${now ? 'gone' : 'dead'}` : `Your ${name} ${now ? 'has changed sides' : kind === 'unit' ? 'has died' : 'is gone'}`, 'loss');

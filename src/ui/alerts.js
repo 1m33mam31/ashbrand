@@ -1,6 +1,6 @@
 import { TICKS } from '../sim/data.js';
 import { ME, centreOf, centreOn, houseOf, mine, raceOf, rebuild } from './input.js';
-import { NAMES, nameOf } from './names.js';
+import { spoken } from './names.js';
 
 const SHOWN = 3;
 const LASTS = 8000, OFFER_LASTS = 20000; // an offer to rebuild waits longer
@@ -52,12 +52,14 @@ export function warNews(root, game) {
     const target = mine(victim) ? victim : nearestOwn(game, e);
     if (!target) return;
     const { type } = target;
+    if (['attack', 'attackMove'].includes(target.order?.type)) return; // you sent them, so it is no surprise
     const by = e.by ?? game.state.events.find((h) => h.type === 'hit' && h.id === e.id)?.by;
     const { tick } = game.state;
     const key = `${by} ${type} ${e.x >> 4} ${e.y >> 4}`;
     if (tick < (raised.get(key) ?? -Infinity) + SAME_WAIT || tick < (raised.get('any') ?? -Infinity) + ANY_WAIT) return;
     raised.set(key, tick).set('any', tick);
-    const what = type === 'hero' ? houseOf(game).captain : `your ${NAMES[type][type === 'keep' ? 0 : 1].toLowerCase()}`;
+    const isSoldier = target.kind === 'unit' && type !== 'villager';
+    const what = type === 'hero' ? houseOf(game).captain : `your ${isSoldier ? 'soldiers' : spoken(type, raceOf(game), type === 'keep' ? 1 : 2)}`;
     raise({ text: `${who(by)} is attacking ${what}`, at: e });
   }
 
@@ -66,7 +68,7 @@ export function warNews(root, game) {
     down: (e) => e.empire === ME && raise({ text: `${houseOf(game).captain} has fallen`, at: e }),
     recovered: (e) => e.empire === ME && e.unit === 'hero' && raise({ text: `${houseOf(game).captain} stands again`, tone: 'good' }),
     converted(e) { // `by` is the empire they left
-      const name = nameOf(e.unit, raceOf(game, e.by));
+      const name = spoken(e.unit, raceOf(game, e.by));
       if (e.empire === ME) raise({ text: `A ${name} has joined you`, tone: 'good' });
       else if (e.by === ME) raise({ text: `The ${who(e.empire)} has turned one of yours: ${name}`, at: e });
     },
@@ -74,7 +76,7 @@ export function warNews(root, game) {
       if (e.empire !== ME || !game.state.empires[ME].alive) return;
       const heap = game.state.rubble.findLast((r) => r.empire === ME && Math.hypot(r.x - e.x, r.y - e.y) < 4);
       if (!heap || heap.type === 'wall') return;
-      const name = nameOf(heap.type, raceOf(game));
+      const name = spoken(heap.type, raceOf(game));
       raise({ text: `You lost your ${name}`, at: centreOf({ ...heap, kind: 'rubble' }), offer: () => rebuild(game, heap) });
     },
     eliminated: (e) => e.empire !== ME && raise({ text: `${who(e.empire)} is no more${e.by === ME ? ', and by your hand' : ''}`, tone: 'good' }),

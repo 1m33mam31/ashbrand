@@ -5,7 +5,7 @@ import {
   raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
 } from './input.js';
 import { warNews } from './alerts.js';
-import { NAMES, TIPS, WALLS, clock, nameOf } from './names.js';
+import { NAMES, TIPS, WALLS, clock, nameOf, spoken } from './names.js';
 import { drawSigil, paintType, raceChoice, sharpContext } from './races.js';
 
 const BEST_KEY = 'ashbrand.conquest.';
@@ -65,7 +65,7 @@ function describe(game, e) {
     return e.type === 'villager' ? 'Idle. Right-click something to gather.' : 'Waiting for orders';
   }
   if (e.progress < 1) return `${Math.floor(e.progress * 100)}% built`;
-  if (e.upgrade) return `Becoming a ${nameOf(e.upgrade.to)}`;
+  if (e.upgrade) return `Becoming a ${spoken(e.upgrade.to, raceOf(game))}`;
   if (e.type === 'farm' || e.type === 'grove') {
     const hands = villagers(game).filter((v) => v.order?.targetId === e.id).length;
     return `${hands} of ${FARM_SLOTS} villagers working here`;
@@ -198,7 +198,7 @@ export function renderHud(root, game) {
       setText(li.lastElementChild, done ? 'done' : goal.of > 1 ? `${Math.min(count, goal.of)}/${goal.of}` : '');
     });
     setText($('#goals summary small'), `${goals.done.size} of ${GOALS.length}`);
-    $('#goals').hidden = !open && [...goalList.children].every((li) => li.hidden);
+    $('#goals').hidden = goals.endedAt !== null || (!open && [...goalList.children].every((li) => li.hidden));
   }
 
   // ---- the end ----
@@ -311,7 +311,7 @@ export function renderHud(root, game) {
     health.title = single?.hp === undefined ? '' : `${Math.ceil(single.hp)} of ${maxHp(game, single)} health`;
 
     const name = single?.type === 'hero' ? houseOf(game, owner).captain
-      : single?.kind === 'rubble' ? `Ruined ${nameOf(single.type, raceOf(game, owner))}` : single && nameOf(single.type, raceOf(game, owner));
+      : single?.kind === 'rubble' ? `Ruined ${spoken(single.type, raceOf(game, owner))}` : single && nameOf(single.type, raceOf(game, owner));
     setText(facts.querySelector('h2'), name || (first ? `${chosen.length} selected` : houseOf(game).name));
     setText(facts.querySelector('p'), single ? describe(game, single) : first ? '' : 'Click someone, or drag a box around several.');
 
@@ -346,7 +346,7 @@ export function renderHud(root, game) {
       const button = kinds.children[i];
       const members = groups[type];
       setText(button.querySelector('b'), members.length);
-      button.title = `${members.length} ${NAMES[type][members.length > 1 ? 1 : 0]}. Click to select only these.`;
+      button.title = `${members.length} ${nameOf(type, raceOf(game), members.length)}. Click to select only these.`;
       button.setAttribute('aria-label', button.title);
       button.querySelector('i').style.transform = `scaleX(${(members.reduce((sum, e) => sum + share(game, e), 0) / members.length).toFixed(3)})`;
     });
@@ -362,6 +362,7 @@ export function renderHud(root, game) {
   let items = new Map(); // what the shown buttons do now
   let shownActions = null;
   function updateActions() {
+    actions.hidden = !game.state.empires[ME].alive;
     const groups = actionsFor(game);
     items = new Map(Object.values(groups).flat().map((item) => [item.id, item]));
     const key = raceOf(game) + JSON.stringify(Object.entries(groups).map(([name, list]) => [name, list.map((i) => i.id + (i.picture ?? ''))]));
@@ -410,7 +411,8 @@ export function renderHud(root, game) {
     tip.hidden = false;
     const box = tipFor.getBoundingClientRect();
     tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, box.left + box.width / 2 - tip.offsetWidth / 2))}px`;
-    tip.style.top = `${Math.min(box.top, (box.top > innerHeight / 2 && tipFor.closest('footer') ? $('.actions').getBoundingClientRect().top : box.top)) - tip.offsetHeight - 8}px`;
+    const panel = tipFor.closest('.actions, #hero') ?? tipFor;
+    tip.style.top = `${panel.getBoundingClientRect().top - tip.offsetHeight - 8}px`;
   }
   root.addEventListener('pointerover', (e) => { tipFor = e.target.closest?.('[data-tip]') ?? null; });
   root.addEventListener('pointerleave', hideTip);
@@ -453,7 +455,7 @@ export function renderHud(root, game) {
       if (name === 'people') {
         const left = empire.popCap - empire.popUsed;
         setText(li.querySelector('b'), `${empire.popUsed}/${empire.popCap}`);
-        const warn = left <= 2 && empire.popCap < MAX_POP;
+        const warn = empire.alive && left <= 2 && empire.popCap < MAX_POP;
         li.classList.toggle('warn', warn);
         setText(li.querySelector('small'), warn ? 'build houses' : '');
       } else {

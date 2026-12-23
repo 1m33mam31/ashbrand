@@ -464,7 +464,7 @@ try {
   await check('a fallen hero can be brought back for silver', async () => {
     await give();
     const [h] = await mine('hero');
-    await enemyAt('swordsman', Math.round(h.x) + 1, Math.round(h.y));
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [-1, 0]]) await enemyAt('swordsman', Math.round(h.x) + dx, Math.round(h.y) + dy);
     await page.evaluate((id) => { window.game.state.entities.get(id).hp = 1; }, h.id);
     await until(() => !document.querySelector('.fallen').hidden);
     assert.match(await text('#alerts'), /Brannoch Vael has fallen/);
@@ -568,7 +568,7 @@ try {
     const [house] = await mine('house');
     await page.evaluate(() => { window.game.cam.x = window.game.cam.y = 64; });
     const raiders = [];
-    for (const [dx, dy] of [[-1, 0], [-1, 1], [2, 0]]) raiders.push(await enemyAt('swordsman', house.x + dx, house.y + dy, 2));
+    for (const [dx, dy] of [[-1, 0], [-1, 1], [2, 0]]) raiders.push(await enemyAt('ram', house.x + dx, house.y + dy, 2));
     await page.evaluate(([ids, targetId]) => { // the raiders' orders, given as a rival would
       window.game.state.entities.get(targetId).hp = 120;
       window.game.pending.push({ type: 'attack', empire: 2, ids, targetId });
@@ -621,8 +621,11 @@ try {
   const strikeKeep = async (empire, by) => {
     const keep = await page.evaluate((empire) => { const { id, x, y } = [...window.game.state.entities.values()].find((e) => e.type === 'keep' && e.empire === empire); return { id, x, y }; }, empire);
     await fell([empire]);
-    const id = await enemyAt('swordsman', keep.x - 1, keep.y + 1, by);
-    await page.evaluate(([id, targetId, empire]) => window.game.pending.push({ type: 'attack', empire, ids: [id], targetId }), [id, keep.id, by]);
+    const ids = [];
+    for (const dy of [0, 1, 2, 3]) ids.push(await enemyAt('swordsman', keep.x - 1, keep.y + dy, by));
+    await page.waitForTimeout(400); // until they have seen it
+    await page.evaluate(([ids, targetId, empire]) => window.game.state.entities.has(targetId)
+      && window.game.pending.push({ type: 'attack', empire, ids, targetId }), [ids, keep.id, by]);
     await until((empire) => !window.game.state.empires[empire].alive, empire);
   };
 

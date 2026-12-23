@@ -33,10 +33,7 @@ export function sharpContext(canvas, w, h) {
   return ctx;
 }
 
-// A type the painters have not reached yet leaves its frame empty.
-export function paintType(canvas, type, empire, house, w, h) {
-  try { drawPortrait(sharpContext(canvas, w, h), type, empire, w, h, house); } catch (error) { console.warn(type, error); }
-}
+export const paintType = (canvas, type, empire, house, w, h) => drawPortrait(sharpContext(canvas, w, h), type, empire, w, h, house);
 
 // Fills the choice screen and returns open(), which offers the four races.
 export function raceChoice(game) {

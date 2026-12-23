@@ -21,6 +21,8 @@ export const NAMES = {
 };
 // Names given by a race have no plural, so several of a kind keep the common word.
 export const nameOf = (type, house, count = 1) => (count === 1 && HOUSES[house]?.names?.[type]) || NAMES[type][count === 1 ? 0 : 1];
+// The same inside a sentence. Only heroes go by a real name.
+export const spoken = (type, house, count = 1) => (type === 'hero' ? nameOf(type, house) : nameOf(type, house, count).toLowerCase());
 
 // What each thing does, what beats it, and for what only one race has, the short version.
 export const TIPS = {

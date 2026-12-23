@@ -157,6 +157,7 @@ kbd {
 #alerts button { font-size: 15px; padding: 1px 8px 2px; }
 
 #ending { position: absolute; top: 50%; left: 50%; translate: -50% -56%; display: flex; gap: 24px; width: 600px; padding: 20px 26px 20px 20px; animation: rise .5s ease-out; }
+#hud:has(#ending:not([hidden])) :is(#alerts, #message, #tip) { display: none; }
 #ending canvas { flex: none; border: 1px solid #120d08; box-shadow: 0 0 0 2px #6b5a3f; }
 #ending:not(.won) canvas { filter: grayscale(.9) brightness(.7); }
 #ending h2 { font-size: 42px; line-height: .95; font-weight: 700; }
@@ -235,7 +236,7 @@ footer { position: absolute; left: 10px; bottom: 10px; display: flex; align-item
 .actions [role=group] { display: grid; grid-auto-flow: column; grid-template-rows: 18px 1fr; gap: 0 4px; justify-content: start; }
 .actions [role=group] + [role=group] { padding-left: 6px; border-left: 1px solid #0009; }
 .actions h3 { grid-column: 1 / -1; grid-row: 1; font-size: 15px; line-height: 18px; color: var(--bone-dim); white-space: nowrap; }
-.actions button { grid-row: 2; position: relative; display: flex; flex-direction: column; align-items: center; width: 59px; padding: 4px 1px 3px; font-size: 13.5px; line-height: .95; white-space: normal; text-align: center; }
+.actions button { grid-row: 2; position: relative; display: flex; flex-direction: column; align-items: center; width: 59px; padding: 4px 1px 3px; font-size: 13.5px; letter-spacing: -.02em; line-height: .95; white-space: normal; text-align: center; }
 .actions canvas, .actions i { flex: none; height: 36px; margin-bottom: 3px; }
 .actions i { font-size: 28px; padding-top: 7px; font-style: normal; }
 .actions em { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 4px; margin-top: auto; font-style: normal; font-size: 13px; line-height: 1; }
