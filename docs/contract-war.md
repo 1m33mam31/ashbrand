@@ -52,3 +52,24 @@ Costs, people and matchups are in the design's tables. Until ages arrive **every
 
 ## Pace and difficulty
 A match lasts 20 to 40 minutes. Rivals visibly gather, build and train from the first minute. No attack reaches the player before 4:30, the first raid is small, and a newcomer who builds a few soldiers or a tower survives it. Rivals fight each other too.
+
+# Four races (overrides anything above that disagrees)
+
+The player asked for **four races to pick from: humans, angels, elves, undead**, each with its own buildings, towers, defences and hero, while villagers keep the same duties and only look different, "so it's really like Age of Empires". See "Four races" in the design for every rule and number.
+
+- A **house is a race**: 0 Humans (Ashen Company), 1 Angels (**Ember Choir**, was Iron Vow), 2 Elves (Red Fen), 3 Undead (Hollow Crown). `HOUSES[i]` adds `race`, `names` (display names of common things in that race, for example `{ keep, house, barracks, villager }`), `turrets: [type, type]`, `special` (unique building type), `wall: { cost, hp, ... }`.
+- Everything common has **identical rules and costs** for all races. Only the look and display name change.
+- Code types stay `oathshield` and `bloodrider`; they are shown as **Wingshield** and **Stagrider**.
+- New turret types: `sunlance thorn hive soulwell`. `skewer dragon` belong to 0, `bell sunlance` to 1, `thorn hive` to 2, `pyre soulwell` to 3. `upgradeTower` refuses another race's turret.
+- New building types: `masons shrine grove ossuary`, size 3, one standing or under construction per empire, refused for other races.
+- New unit buffs (until-tick): `rooted`, `stung`, `slowed`, `burning`. `state.shots` types add `swarm`. Continuous beams: `state.beams: [{ type:'sun'|'soul', from:id, to:id, empire }]`, rebuilt each tick.
+- The player chooses a **race**; the card shows race, hero, ability, troop, building, turrets and wall.
+- The word "captain" is replaced by "hero" in what the player reads.
+
+## Art is now two people
+| Owner | Files |
+|---|---|
+| Art: people | `view.js`, `art.js`, `art-units.js`, `art-heroes.js`, `art-effects.js`, `art-ground.js`, `art-nature.js`, view tests. Villagers and soldiers of four races, heroes and portraits, shots, beams, abilities, fog, drawing order |
+| Art: buildings | `art-buildings.js`, `art-towers.js`, `test/art-buildings.test.js`. Every building, turret, wall, gate, construction, damage and rubble in four race styles |
+
+Buildings are drawn through one function in `art-buildings.js`: `drawBuilding(ctx, b, house, { now, tick, hurt, neighbours, still })` with the origin at the centre of the footprint on the ground, in the same local pixels as today's sprites, and `buildingHeight(type, house)` for picking and health bars. `neighbours` is a bit mask for walls (1 = x+1, 2 = y+1, 4 = x-1, 8 = y-1). `view.js` calls it, with ground shadows and earth drawn by `view.js`.

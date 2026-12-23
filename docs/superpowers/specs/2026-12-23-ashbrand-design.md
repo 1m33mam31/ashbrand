@@ -74,42 +74,79 @@ v villager, T tower, H hero, ☠ $ guarded treasure
 - **Rebuild:** a destroyed building leaves rubble for 3 minutes. Its owner can rebuild it there for half the price. Rubble does not block the way.
 - **Demolish:** any building except the keep, with no refund.
 
-## Special turrets
+## Four races
 
-Build a watchtower, then turn it into one of four special turrets. Each does a different job, so a good defence mixes them. The change is permanent, and an empire can have eight special turrets at most.
+Requested after the town was played: pick one of four races, as you pick a civilisation in Age of Empires. **Villagers do the same work at the same speed and cost in every race; they only look different.** So do the common buildings and soldiers. Each race then has its own hero, troop, building, two turrets and wall.
 
-| Turret | Age | Upgrade cost | What it does | Weakness |
+| | **Humans** | **Angels** | **Elves** | **Undead** |
 |---|---|---|---|---|
-| **Skewer** | II | 150 wood, 50 silver | Giant crossbow; its bolt passes through everyone in a line | Slow to reload |
-| **Pyre** | II | 100 wood, 100 silver | Sprays fire and leaves the ground burning for 5 seconds | Very short range |
-| **Dirge Bell** | II | 150 silver | Does no damage; tolls to slow nearby enemies by 40% | Needs other defences beside it |
-| **Dragon Mouth** | III | 200 wood, 250 silver | Iron cannon with a large blast | Cannot hit enemies close to it |
+| Empire | Ashen Company | Ember Choir | Red Fen | Hollow Crown |
+| Look | Dark stone, timber, iron, bone-white banners | Weathered white stone, broken spires, lanterns, torn ash-grey wings | Living dead-wood, thorns, hides, red moss, antlers | Bone, black iron, cracked porcelain, violet witch-light |
+| Hero | Brannoch Vael | Isolde Marrow | Maren Sedge | Lucen Vire |
+| Unique troop | Greatblade | Wingshield | Stagrider | Hollowed |
+| Unique building | Mason's Yard | Ember Shrine | Elder Grove | Ossuary |
+| Turrets | Skewer, Dragon Mouth | Dirge Bell, Sunlance | Thornspire, Hive Tree | Pyre, Soul Well |
+| Wall | Stone wall: 30% tougher | Hallowed wall: slowly mends itself | Thorn hedge: hurts whoever strikes it up close | Bone wall: 3 wood instead of 5, 20% weaker |
+| Computer style | Balanced | Heavy defences | Raids early | Large late army |
 
-Rams resist all four, so turrets delay an army but don't replace one. Turrets never hurt their own side.
+They are grim, not storybook: the angels are earthbound and burnt, the elves are marsh raiders, the undead are a proud, decaying court.
 
-## Empires and their unique troops
+### Unique troops
 
-All empires share the units below, plus one unique troop each, trained at the barracks from Age II.
+Trained at the barracks (the Stagrider at the stable).
 
-| Empire | Unique troop | Cost | People | What makes it special | Computer style |
-|---|---|---|---|---|---|
-| **Ashen Company**, mercenaries | Greatblade | 100 food, 60 silver | 2 | Each swing hits up to three enemies | Balanced |
-| **Iron Vow**, zealot knights | Oathshield | 90 food, 60 silver | 2 | Halves arrow damage to itself and allies right beside it | Heavy defences |
-| **Red Fen**, marsh raiders | Bloodrider | 120 food, 80 silver | 2 | Fast cavalry that heals with every kill | Raids early |
-| **Hollow Crown**, a cursed court | Hollowed | 80 food, 50 silver | 1 | Rises once at half health after dying | Large late army |
+| Troop | Cost | People | What makes it special |
+|---|---|---|---|
+| Greatblade | 100 food, 60 silver | 2 | Each swing hits up to three enemies |
+| Wingshield | 90 food, 60 silver | 2 | Halves arrow damage to itself and allies right beside it |
+| Stagrider | 120 food, 80 silver | 2 | Fast cavalry that heals with every kill |
+| Hollowed | 80 food, 50 silver | 1 | Rises once at half health after dying |
 
-Greatblades, Oathshields and Hollowed count as swordsmen for matchups; Bloodriders count as cavalry.
+Greatblades, Wingshields and Hollowed count as swordsmen for matchups; Stagriders count as cavalry.
+
+### Unique buildings
+
+One each at a time, 200 wood and 100 silver, 3 by 3.
+
+| Building | What it does |
+|---|---|
+| Mason's Yard | Your buildings go up 25% faster and repairs are free |
+| Ember Shrine | Slowly heals your people within 8 tiles |
+| Elder Grove | Six villagers can gather wood here for ever, as food on a farm |
+| Ossuary | Every sixth soldier of any side to die within 12 tiles rises as a Hollowed for you, if you have room |
+
+### Special turrets
+
+Build a watchtower, then turn it into one of your race's two special turrets. The change is permanent, with at most eight special turrets per empire. Rams resist them all, and turrets never hurt their own side.
+
+| Turret | Race | Upgrade cost | What it does | Weakness |
+|---|---|---|---|---|
+| **Skewer** | Humans | 150 wood, 50 silver | Giant crossbow; its bolt passes through everyone in a line | Slow to reload |
+| **Dragon Mouth** | Humans | 200 wood, 250 silver | Iron cannon with a large blast | Cannot hit enemies close to it |
+| **Dirge Bell** | Angels | 150 silver | Tolls to slow nearby enemies by 40% | Does no damage |
+| **Sunlance** | Angels | 150 wood, 150 silver | A burning beam that grows stronger the longer it holds one target | Poor against crowds |
+| **Thornspire** | Elves | 150 wood, 50 silver | Roots burst up and hold up to three enemies still for 3 seconds | Little damage |
+| **Hive Tree** | Elves | 100 wood, 150 silver | A swarm that stings over time and spreads to those beside the target | Slow to kill; useless against buildings |
+| **Pyre** | Undead | 100 wood, 100 silver | Sprays witch-fire and leaves the ground burning for 5 seconds | Very short range |
+| **Soul Well** | Undead | 100 wood, 150 silver | Drains life from an enemy and gives it to your nearby hurt soldiers | One target at a time |
+
+## Moving, repairing and rebuilding
+
+- **Move:** any building except the keep can be moved. It is taken down at once and villagers put it up again at the new place in half the usual time, for a quarter of its price. Damage stays, and anyone in training is refunded. Not while it is under attack (hit in the last 10 seconds). A farm's workers follow it.
+- **Repair:** villagers right-click a damaged building to repair it; a full repair costs half its price.
+- **Rebuild:** a destroyed building leaves rubble for 3 minutes. Its owner can rebuild it there for half the price. Rubble does not block the way.
+- **Demolish:** any building except the keep, with no refund.
 
 ## Captains
 
-Requested after the town was played: choose one of four leaders, each with a special ability. All are original characters. Choosing a captain chooses their empire and its unique troop; the other three captains lead the rivals.
+Requested after the town was played: four original heroes, each with a special ability. Each leads one race, so choosing a race chooses its hero; the other three lead the rivals.
 
-| Captain | Empire | Who they are | Special ability (key Q) | Wait |
+| Hero | Race | Who they are | Special ability (key Q) | Wait |
 |---|---|---|---|---|
-| **Brannoch Vael**, the Gravedigger | Ashen Company | Hulking mercenary who buried his own company; slab of a greatsword, iron jaw-guard, shaved head, ragged pelt | **Red Hour:** for 10 seconds he strikes twice as fast and twice as hard, hitting everyone around him, friend or foe | 75 s |
-| **Isolde Marrow**, the Lantern Saint | Iron Vow | Knight who swore never to step back; tower shield, war hammer, a lantern burning at her belt | **Unbroken Vow:** for 10 seconds allies within 6 tiles take 60% less damage | 75 s |
-| **Maren Sedge**, the Marsh Wolf | Red Fen | Raider queen of the drowned lands; twin hooked blades, wolf-skull hood, red war paint | **The Hunt:** for 12 seconds allies within 6 tiles move 50% faster and strike 30% faster | 60 s |
-| **Lucen Vire**, the Pale Prince | Hollow Crown | Charming heir nobody dares refuse; slim sabre, cracked porcelain half-mask, long violet coat | **Golden Tongue:** up to three nearby enemy soldiers join your side for good, if you have room for them | 90 s |
+| **Brannoch Vael**, the Gravedigger | Human | Hulking mercenary who buried his own company; slab of a greatsword, iron jaw-guard, shaved head, ragged pelt | **Red Hour:** for 10 seconds he strikes twice as fast and twice as hard, hitting everyone around him, friend or foe | 75 s |
+| **Isolde Marrow**, the Lantern Saint | Angel | Fallen angel who swore never to step back; torn ash-grey wings, tower shield, war hammer, a lantern burning at her belt | **Unbroken Vow:** for 10 seconds allies within 6 tiles take 60% less damage | 75 s |
+| **Maren Sedge**, the Marsh Wolf | Elf | Raider queen of the drowned woods; long notched ears, twin hooked blades, wolf-skull hood, red war paint | **The Hunt:** for 12 seconds allies within 6 tiles move 50% faster and strike 30% faster | 60 s |
+| **Lucen Vire**, the Pale Prince | Undead | Heir who charmed his court even after death; slim sabre, cracked porcelain half-mask over bone, long violet coat | **Golden Tongue:** up to three nearby enemy soldiers join your side for good, if you have room for them | 90 s |
 
 Every captain also makes villagers within 6 tiles gather 15% faster.
 
@@ -183,7 +220,7 @@ Automatic tests cover gathering, costs, combat matchups, each turret and unique 
 
 ## Not in version 1
 
-Multiplayer, campaign, empire differences beyond the unique troop, deck building, trade routes, ships and water, saving a match, sound and music, phones and tablets, difficulty levels. Closing the tab loses the match.
+Multiplayer, campaign, a second hero for each race, deck building, trade routes, ships and water, saving a match, sound and music, phones and tablets, difficulty levels. Closing the tab loses the match.
 
 ## Left to the builder
 
