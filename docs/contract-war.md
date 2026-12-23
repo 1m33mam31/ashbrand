@@ -31,6 +31,13 @@ Edit the repo directly, only your own files; keep them loading at all times. Rea
 ## New commands
 `attack {ids,targetId}` · `attackMove {ids,x,y}` · `hold {ids}` · `ability {}` (the empire's captain) · `buildWall {ids,tiles:[{x,y}]}` (5 wood each, skips tiles that can't be used) · `upgradeTower {buildingId,to}` · `demolish {buildingId}` (never the keep, no refund) · `recoverHero {}` (200 silver, back at the keep). `build`, `train` and `rally` cover the rest. `whyNot(state, empire, command)` in `world.js` returns the refusal reason without acting, for buttons.
 
+### Moving, repairing, rebuilding
+- `relocate {ids,buildingId,x,y}`: keeps the entity's `id`; sets the new place, `progress` 0, `moved: true` (half build time, hp ratio kept). `ids` go to build it; empty `ids` means the nearest villagers, idle first. `canPlace(state, empire, type, x, y, ignoreId)` ignores the building being moved, so it can shift by one tile.
+- `repair {ids,buildingId}`: order `{type:'repair',targetId}`; paid gradually, stops politely when the stock runs out. Builders and `gather` job memory work as with construction.
+- `state.rubble: [{ id, type, empire, x, y, until }]` and `rebuild {ids,rubbleId}`. Placing anything over rubble clears it. Not left by demolishing, moving, or when an empire is eliminated.
+- Interface: a selected building has Move (key M, then the placement outline), Repair and Demolish; right-clicking a damaged own building with villagers repairs; clicking own rubble offers Rebuild; `pick` returns rubble as `{ kind:'rubble', ...entry }`. Moving needs no villager selected.
+- Rivals repair, and rebuild what they lost when it is safe.
+
 ## Costs and unlocks
 Costs, people and matchups are in the design's tables. Until ages arrive **everything is unlocked**. Barracks: swordsman, archer, unique troop. Stable: cavalry; for Red Fen the Bloodrider is trained here instead of the barracks. Forge: ram. Its upgrades wait for step 3. Gate 30 wood.
 

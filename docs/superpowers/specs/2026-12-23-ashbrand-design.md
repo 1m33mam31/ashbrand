@@ -67,6 +67,13 @@ v villager, T tower, H hero, ☠ $ guarded treasure
 | Stable | II | 200 wood | Cavalry |
 | Forge | II | 200 wood, 100 silver | Two attack and two armour upgrades; builds rams |
 
+**Moving, repairing and rebuilding** (requested after the town was played)
+
+- **Move:** any building except the keep can be moved. It is taken down at once and villagers put it up again at the new place in half the usual time, for a quarter of its price. Damage stays, and anyone in training is refunded. Not while it is under attack (hit in the last 10 seconds). A farm's workers follow it.
+- **Repair:** villagers right-click a damaged building to repair it; a full repair costs half its price.
+- **Rebuild:** a destroyed building leaves rubble for 3 minutes. Its owner can rebuild it there for half the price. Rubble does not block the way.
+- **Demolish:** any building except the keep, with no refund.
+
 ## Special turrets
 
 Build a watchtower, then turn it into one of four special turrets. Each does a different job, so a good defence mixes them. The change is permanent, and an empire can have eight special turrets at most.
