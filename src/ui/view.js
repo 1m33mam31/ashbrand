@@ -866,7 +866,7 @@ export function drawPortrait(ctx, type, empire, w, h, house = empire ?? 0) {
     if (people) {
       // a hero's picture fills the frame, everyone else keeps their whole head in it
       const isHero = type === 'hero', s = (isHero ? Math.max(w, h) : Math.min(w, h) * 1.08) / 100;
-      g.translate((w - 100 * s) / 2, (h - 100 * s) * (isHero ? 0.35 : 0.5));
+      g.translate((w - 100 * s) / 2, (h - 100 * s) / 2);
       g.scale(s, s);
       bust(g, type, house);
       return { img };

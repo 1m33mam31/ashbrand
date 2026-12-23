@@ -274,7 +274,7 @@ const ABILITIES = [
   },
   function vow(ctx, x, y, t, still, range) { // a dome of lamplight, shields standing along its rim
     const r = range * (still ? 1 : ease(Math.min(1, t * 1.8))), a = t < 0.6 ? 1 : (1 - t) / 0.4;
-    ctx.globalAlpha = 0.2 * a;
+    ctx.globalAlpha = 0.13 * a;
     ctx.fillStyle = '#ffd98a';
     ctx.beginPath();
     ctx.ellipse(x, y, r, r / 2, 0, 0, Math.PI);
