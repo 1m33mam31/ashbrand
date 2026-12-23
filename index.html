@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ashbrand</title>
-<meta name="claude:search" content="Ashbrand is a real-time strategy game set in a grim medieval land of ash and dead trees. You lead a small company: send villagers to gather food, wood and silver, build houses and farms, and grow your town around its keep. It is played in the browser with a mouse and keyboard.">
+<meta name="claude:search" content="Ashbrand is a real-time strategy game set in a grim medieval land of ash and dead trees. Pick one of four races, humans, angels, elves or undead, each with its own hero, turrets and troops. Send villagers to gather food, wood and silver, raise walls and turrets around your keep, and lead an army against three rival empires. It is played in the browser with a mouse and keyboard.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="./src/ui/style.css">
 </head>
@@ -19,6 +19,8 @@
       <li data-stock="people"><i data-icon="people"></i><span class="name">People</span><b></b><small></small></li>
     </ul>
     <button type="button" id="idle"><span>Idle villagers</span> <b>0</b> <kbd>.</kbd></button>
+    <button type="button" id="idle-soldiers"><span>Idle soldiers</span> <b>0</b> <kbd>,</kbd></button>
+    <button type="button" id="army"><span>Army</span> <b>0</b> <kbd>U</kbd></button>
     <span class="gap"></span>
     <time id="clock" aria-label="Time played">0:00</time>
     <button type="button" id="pause"><span>Pause</span> <kbd>Space</kbd></button>
@@ -26,19 +28,31 @@
     <button type="button" class="new-land">New land</button>
   </header>
 
+  <ul id="empires" aria-label="The four empires"></ul>
+
   <details id="goals" class="parchment" open>
-    <summary>First orders <small></small></summary>
+    <summary>War orders <small></small></summary>
     <ol></ol>
   </details>
 
   <p id="paused" hidden>Paused. You can still give orders.</p>
 
-  <section id="victory" class="parchment" aria-live="polite" hidden>
-    <h2>The town stands</h2>
-    <p class="rank"></p>
-    <p class="time"></p>
-    <p class="next"></p>
-    <div><button type="button" id="keep-playing">Keep playing</button><button type="button" class="new-land">New land</button></div>
+  <ul id="alerts" aria-live="polite" aria-label="News of the war"></ul>
+
+  <section id="ending" class="parchment" aria-live="polite" hidden>
+    <canvas aria-hidden="true"></canvas>
+    <div>
+      <h2></h2>
+      <p class="story"></p>
+      <dl>
+        <div><dt>Time</dt><dd class="time"></dd></div>
+        <div><dt>Enemies beaten</dt><dd class="kills"></dd></div>
+        <div><dt>Units lost</dt><dd class="lost"></dd></div>
+      </dl>
+      <p class="best"></p>
+      <button type="button" class="primary new-land">New land</button>
+      <button type="button" id="keep-watching">Keep watching</button>
+    </div>
   </section>
 
   <section id="fault" class="parchment" role="alert" hidden>
@@ -49,49 +63,63 @@
 
   <p id="message" role="status" aria-live="polite"></p>
 
+  <section id="hero" aria-label="Your hero">
+    <button type="button" class="face"><canvas></canvas><span class="life"><i></i></span><span class="sr"></span></button>
+    <button type="button" class="ability"><i class="sweep"></i><b></b><small></small><kbd>Q</kbd></button>
+    <div class="fallen parchment" hidden><p>Fallen. Send someone to their side, or pay.</p><button type="button" id="recover">Bring back <span></span></button></div>
+  </section>
+
+  <p id="hint" hidden></p>
+  <div id="tip" class="parchment" role="tooltip" hidden></div>
+
   <footer>
     <div class="map-frame"><canvas id="minimap" aria-label="Map of the land. Click to move the view."></canvas></div>
     <section class="card parchment" aria-label="Selection">
-      <canvas id="portrait"></canvas>
+      <div class="likeness"><canvas id="portrait"></canvas><div class="meter health" hidden><i></i></div></div>
       <div class="facts">
         <h2></h2>
         <p></p>
-        <div class="meter" hidden><i></i></div>
+        <div class="meter work" hidden><i></i></div>
         <div class="queue" hidden><ol></ol><button type="button" id="cancel-train">Cancel last</button></div>
         <div class="kinds" hidden></div>
       </div>
     </section>
-    <section class="actions iron" aria-label="Actions">
-      <button type="button" data-act="house"><canvas></canvas><span>House</span><em></em><kbd>H</kbd></button>
-      <button type="button" data-act="farm"><canvas></canvas><span>Farm</span><em></em><kbd>F</kbd></button>
-      <button type="button" data-act="villager"><canvas></canvas><span>Villager</span><em></em><kbd>V</kbd><b class="count"></b></button>
-      <button type="button" data-act="stop"><i data-icon="no"></i><span>Stop</span><em></em><kbd>X</kbd></button>
-    </section>
+    <section class="actions iron" aria-label="Actions"></section>
   </footer>
 </div>
 
 <dialog id="start" class="parchment" aria-labelledby="start-title">
   <h1 id="start-title">Ashbrand</h1>
-  <p class="premise">The old kingdom burned. Your company holds one keep in the ash. Raise a town before the others do.</p>
-  <p class="first">First, drag a box around your villagers and right-click the berries below the keep.</p>
+  <p class="premise">The old kingdom burned. Four races hold what is left, one keep each. Raise a town, arm it, and be the last still standing.</p>
   <dl>
     <dt>Left-click or drag</dt><dd>Select your people</dd>
-    <dt>Right-click</dt><dd>Move, gather or help build</dd>
+    <dt>Right-click</dt><dd>Move, gather, build, repair or attack</dd>
     <dt>Arrows or screen edge</dt><dd>Move the view. The wheel zooms.</dd>
-    <dt><kbd>H</kbd> <kbd>F</kbd> <kbd>V</kbd></dt><dd>House, farm, train a villager</dd>
-    <dt><kbd>.</kbd> <kbd>K</kbd></dt><dd>Next idle villager, back to the keep</dd>
+    <dt><kbd>Q</kbd></dt><dd>Your hero’s special ability</dd>
+    <dt><kbd>A</kbd> then click</dt><dd>March, fighting whoever is in the way</dd>
+    <dt><kbd>S</kbd> <kbd>G</kbd></dt><dd>Stop, or hold your ground</dd>
+    <dt><kbd>M</kbd> <kbd>R</kbd> <kbd>Del</kbd></dt><dd>Move, repair or demolish the selected building</dd>
+    <dt><kbd>.</kbd> <kbd>,</kbd> <kbd>U</kbd></dt><dd>Next idle villager, next idle soldier, whole army</dd>
+    <dt><kbd>K</kbd> <kbd>J</kbd></dt><dd>Back to the keep, or to the last alarm</dd>
     <dt><kbd>Shift</kbd>+<kbd>1</kbd> to <kbd>9</kbd></dt><dd>Save a group. The number alone recalls it.</dd>
     <dt><kbd>Space</kbd></dt><dd>Pause. Orders still work while paused.</dd>
-    <dt>The Captain</dt><dd>Villagers near the Captain work faster</dd>
   </dl>
   <p class="touch">This game needs a mouse and keyboard. Open it on a computer to play.</p>
   <button type="button" class="primary">Start</button>
 </dialog>
 
-<dialog id="confirm" class="parchment" aria-labelledby="confirm-title">
-  <h2 id="confirm-title">Leave this land?</h2>
-  <p>Your town will be lost and a new map begins.</p>
-  <div><button type="button" class="primary" value="yes">Start a new land</button><button type="button" value="no">Stay here</button></div>
+<dialog id="races" aria-labelledby="races-title">
+  <h2 id="races-title">Choose your race</h2>
+  <div class="cards" role="radiogroup" aria-labelledby="races-title"></div>
+  <section class="about parchment" aria-live="polite">
+    <div class="hero-lines"><p class="who"></p><p class="ability"></p></div>
+    <ul class="only"></ul>
+    <div class="go">
+      <button type="button" class="primary"></button>
+      <button type="button" class="stay" hidden>Stay here</button>
+      <p class="warning" hidden>Your town will be lost.</p>
+    </div>
+  </section>
 </dialog>
 
 <script type="module" src="./src/main.js"></script>

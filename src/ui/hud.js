@@ -1,99 +1,88 @@
-import { UNITS, BUILDINGS, RESOURCES, FARM_SLOTS, HERO_AURA, MAX_POP, TICKS } from '../sim/data.js';
-import { drawMinimap, minimapToTile, drawPortrait, EMPIRES } from './view.js';
+import { UNITS, BUILDINGS, RESOURCES, FARM_SLOTS, HERO_AURA, HOUSES, MAX_POP, RECOVER_COST, TICKS } from '../sim/data.js';
+import { drawCaptain, drawMinimap, minimapToTile } from './view.js';
 import {
-  ME, ICONS, selection, villagers, idleVillagers, myKeep, whyNot, select, centreOn, giveOrder,
-  startPlacing, train, cancelTrain, stop, nextIdle, togglePause,
+  ME, ICONS, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
+  raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
 } from './input.js';
+import { warNews } from './alerts.js';
+import { NAMES, TIPS, WALLS, clock, nameOf } from './names.js';
+import { drawSigil, paintType, raceChoice, sharpContext } from './races.js';
 
-const NAMES = {
-  villager: ['Villager', 'Villagers'], hero: ['Captain', 'Captains'],
-  keep: ['Keep', 'Keeps'], house: ['House', 'Houses'], farm: ['Farm', 'Farms'],
-  tree: ['Dead wood'], berries: ['Bramble berries'], deer: ['Deer'], mine: ['Silver vein'],
-};
-const PEOPLE_GOAL = 30, FARM_GOAL = 3, SILVER_GOAL = 200;
-// Best first. A rank is earned by finishing the first orders in under this many seconds.
-export const RANKS = [
-  { name: 'Lord of Embers', under: 5.75 * 60 },
-  { name: 'Hearthwarden', under: 7 * 60 },
-  { name: 'Ash Pilgrim', under: Infinity },
-];
-const BEST_KEY = 'ashbrand.best';
+const BEST_KEY = 'ashbrand.conquest.';
+const GOALS_SHOWN = 3, DONE_MS = 2500;
+const KEYS = { delete: 'Del' };
 
 const working = (game, v) => {
   const target = v.order?.type === 'gather' && game.state.entities.get(v.order.targetId);
   if (!target) return null;
-  return target.kind === 'resource' ? RESOURCES[target.type].gives : 'food';
+  return target.kind === 'resource' ? RESOURCES[target.type].gives : target.type === 'grove' ? 'wood' : 'food';
 };
-const built = (game, type) => [...game.state.entities.values()]
-  .filter((e) => e.empire === ME && e.type === type && e.progress >= 1).length;
-const people = (game) => game.state.empires[ME].popUsed;
+const built = (game, types) => [...game.state.entities.values()]
+  .filter((e) => e.empire === ME && types.includes(e.type) && e.progress >= 1).length;
 
 const GOALS = [
-  { text: 'Send villagers to gather food', now: (g) => +villagers(g).some((v) => working(g, v) === 'food'), of: 1 },
-  { text: 'Build a house', now: (g) => built(g, 'house'), of: 1 },
-  { text: 'Train until you have 10 people', now: people, of: 10 },
-  { text: 'Plough a farm', now: (g) => built(g, 'farm'), of: 1 },
-  { text: `Mine ${SILVER_GOAL} silver`, now: (g) => Math.floor(g.goals.silver + 1e-6), of: SILVER_GOAL },
-  { text: 'Reach 20 people', now: people, of: 20 },
-  { text: `Reach ${PEOPLE_GOAL} people with ${FARM_GOAL} farms`, now: people, of: PEOPLE_GOAL, also: (g) => built(g, 'farm') >= FARM_GOAL },
+  { text: () => 'Send villagers to gather food', now: (g) => +villagers(g).some((v) => working(g, v) === 'food'), of: 1 },
+  { text: () => 'Build a house', now: (g) => built(g, ['house']), of: 1 },
+  { text: () => 'Train until you have 10 people', now: (g) => g.state.empires[ME].popUsed, of: 10 },
+  { text: () => 'Build a barracks', now: (g) => built(g, ['barracks']), of: 1 },
+  { text: () => 'Have 5 soldiers', now: (g) => soldiers(g).length - soldiers(g).filter((e) => e.type === 'hero').length, of: 5 },
+  { text: (h) => `Build a watchtower and turn it into a ${h.turrets.map((t) => NAMES[t][0]).join(' or ')}`, now: (g) => built(g, houseOf(g).turrets), of: 1 },
+  { text: (h) => `Use ${h.ability.name}, your hero’s ability`, now: (g) => g.goals.ability, of: 1 },
+  { text: () => 'Destroy a rival keep', now: (g) => g.goals.keeps, of: 1 },
 ];
 
-export const clock = (ticks) => {
-  const s = Math.floor(ticks / TICKS);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
 // The host may forbid storage; the best time then lasts only as long as the page.
-let best = Infinity;
-function saveBest(ticks) {
-  try { best = Math.min(best, Number(localStorage.getItem(BEST_KEY)) || Infinity); } catch { /* not allowed here */ }
-  best = Math.min(best, ticks);
-  try { localStorage.setItem(BEST_KEY, best); } catch { /* not allowed here */ }
-  return best;
+const best = {};
+function saveBest(house, ticks) {
+  const key = BEST_KEY + house;
+  try { best[house] = Math.min(best[house] ?? Infinity, Number(localStorage.getItem(key)) || Infinity); } catch { /* not allowed here */ }
+  best[house] = Math.min(best[house] ?? Infinity, ticks);
+  try { localStorage.setItem(key, best[house]); } catch { /* not allowed here */ }
+  return best[house];
 }
 
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const setText = (el, text) => { if (el.textContent !== String(text)) el.textContent = text; };
+const setHtml = (el, html) => { if (el.shown !== html) el.innerHTML = el.shown = html; };
+const priceHtml = (cost) => Object.entries(cost).filter(([, n]) => n > 0)
+  .map(([name, n]) => `<span>${icon(name)}${n}<span class="sr"> ${name}</span></span>`).join('');
+const share = (game, e) => Math.max(0, Math.min(1, e.hp / maxHp(game, e)));
 
-function sharpContext(canvas, w, h) {
-  const scale = Math.min(devicePixelRatio || 1, 2);
-  canvas.width = w * scale;
-  canvas.height = h * scale;
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(scale, scale);
-  return ctx;
-}
+const DOING = {
+  construct: ['Going to build', 'Building'], repair: ['Going to repair', 'Repairing'], attack: ['Closing in', 'Fighting'],
+  attackMove: ['Marching to fight', 'Marching to fight'], hold: ['Holding this ground', 'Holding this ground'], move: ['Walking', 'Walking'],
+};
 
 function describe(game, e) {
   if (e.kind === 'resource') return `${Math.ceil(e.amount)} ${RESOURCES[e.type].gives} left`;
-  if (e.empire !== ME) return `Belongs to the ${EMPIRES[e.empire].name}`;
+  if (e.empire !== ME) return `Belongs to the ${houseOf(game, e.empire).name}`;
+  if (e.kind === 'rubble') return `Can be rebuilt for ${clock(e.until - game.state.tick)} more`;
   if (e.kind === 'unit') {
-    if (e.type === 'hero') return `Villagers near the Captain work ${Math.round(HERO_AURA.bonus * 100)}% faster`;
+    if (e.type === 'hero') return e.down ? 'Fallen. Send someone to their side.' : `Villagers near your hero work ${Math.round(HERO_AURA.bonus * 100)}% faster`;
     const gives = working(game, e);
     if (gives) return `${e.path.length ? 'Going to gather' : 'Gathering'} ${gives}`;
-    const { order } = e;
-    if (order?.type === 'construct') return e.path.length ? 'Going to build' : 'Building';
-    if (order) return 'Walking';
-    return 'Idle. Right-click something to gather.';
+    if (e.order) return (DOING[e.order.type] ?? DOING.move)[e.path.length ? 0 : 1];
+    return e.type === 'villager' ? 'Idle. Right-click something to gather.' : 'Waiting for orders';
   }
   if (e.progress < 1) return `${Math.floor(e.progress * 100)}% built`;
-  if (e.type === 'farm') {
+  if (e.upgrade) return `Becoming a ${nameOf(e.upgrade.to)}`;
+  if (e.type === 'farm' || e.type === 'grove') {
     const hands = villagers(game).filter((v) => v.order?.targetId === e.id).length;
     return `${hands} of ${FARM_SLOTS} villagers working here`;
   }
   const { popUsed, popCap } = game.state.empires[ME];
-  if (e.type === 'keep' && e.queue.length && popUsed >= popCap) return popCap < MAX_POP ? 'No room. Build a house first.' : 'Your town is full';
-  if (e.type === 'keep') return e.rally ? 'New villagers go to the rally point' : 'Right-click the land to set a rally point';
-  return `Shelters ${BUILDINGS[e.type].housing} people`;
+  if (e.queue.length && popUsed >= popCap) return popCap < MAX_POP ? 'No room. Build a house first.' : 'Your town is full';
+  if (BUILDINGS[e.type].trains) return e.rally ? 'New people go to the rally point' : 'Right-click the land to set a rally point';
+  if (e.type === 'watchtower') return 'Turn it into one of your special turrets';
+  return e.type === 'wall' ? `${WALLS[raceOf(game)]}.` : TIPS[e.type][0];
 }
 
 export function renderHud(root, game) {
   const $ = (q) => root.querySelector(q);
   const $$ = (q) => [...root.querySelectorAll(q)];
   const startDialog = document.getElementById('start');
-  const confirmDialog = document.getElementById('confirm');
+  const chooseRace = raceChoice(game);
+  const portraitOf = (canvas, type, empire, w, h) => paintType(canvas, type, empire, raceOf(game, empire), w, h);
 
   for (const el of $$('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
   // Mouse clicks must not focus a button, or Space would press it again. Tab still focuses them.
@@ -102,45 +91,43 @@ export function renderHud(root, game) {
   root.addEventListener('pointerdown', () => window.focus());
 
   // ---- buttons ----
-  const acts = {
-    house: () => startPlacing(game, 'house'),
-    farm: () => startPlacing(game, 'farm'),
-    villager: () => train(game),
-    stop: () => stop(game),
-  };
-  const actButtons = $$('[data-act]');
-  for (const button of actButtons) {
-    const type = button.dataset.act;
-    button.addEventListener('click', acts[type]);
-    const cost = (BUILDINGS[type] ?? UNITS[type])?.cost;
-    if (!cost) continue;
-    button.querySelector('em').innerHTML = Object.entries(cost)
-      .map(([name, n]) => `${icon(name)}${n}<span class="sr"> ${name}</span>`).join(' ');
-    drawPortrait(sharpContext(button.querySelector('canvas'), 54, 42), type, ME, 54, 42);
-  }
   $('#idle').addEventListener('click', () => nextIdle(game));
+  $('#idle-soldiers').addEventListener('click', () => nextIdle(game, 'soldier'));
+  $('#army').addEventListener('click', () => selectArmy(game));
   $('#pause').addEventListener('click', () => togglePause(game));
   $('#cancel-train').addEventListener('click', () => cancelTrain(game));
   $('#controls').addEventListener('click', () => startDialog.showModal());
-  $('#keep-playing').addEventListener('click', () => {
-    game.goals.dismissed = true;
-  });
-  for (const b of $$('.new-land')) b.addEventListener('click', () => confirmDialog.showModal());
-  for (const b of confirmDialog.querySelectorAll('button')) {
-    b.addEventListener('click', () => {
-      confirmDialog.close();
-      if (b.value !== 'yes') return;
-      game.newMap();
-      $('#goals').open = true;
-    });
-  }
+  $('#keep-watching').addEventListener('click', () => { game.goals.dismissed = game.state.winner ?? 'lost'; });
+  $('#recover').addEventListener('click', () => recoverHero(game));
+  $('#recover span').innerHTML = priceHtml(RECOVER_COST);
+  for (const b of $$('.new-land')) b.addEventListener('click', chooseRace);
   startDialog.querySelector('button').addEventListener('click', () => startDialog.close());
   startDialog.addEventListener('close', () => {
-    if (!game.started) game.paused = false;
-    game.started = true;
     setText(startDialog.querySelector('button'), 'Back to the land');
+    if (!game.started) chooseRace();
   });
   startDialog.showModal();
+
+  // ---- the four empires ----
+  const empireRows = HOUSES.map((_, i) => {
+    $('#empires').insertAdjacentHTML('beforeend', '<li><button type="button"><canvas></canvas><span></span><small></small></button></li>');
+    const li = $('#empires').lastElementChild;
+    li.firstElementChild.addEventListener('click', () => centreOn(game, game.state.map.starts[i]));
+    return li;
+  });
+  function updateEmpires() {
+    empireRows.forEach((li, i) => {
+      const { alive, house } = game.state.empires[i];
+      if (li.dataset.house !== String(house)) {
+        li.dataset.house = house;
+        drawSigil(sharpContext(li.querySelector('canvas'), 18, 18), house, 18);
+        setText(li.querySelector('span'), HOUSES[house].name);
+        li.firstElementChild.title = `Look at where the ${HOUSES[house].name} began`;
+      }
+      li.classList.toggle('out', !alive);
+      setText(li.querySelector('small'), alive ? (i === ME ? 'you' : '') : 'fallen');
+    });
+  }
 
   // ---- minimap ----
   const MAP_W = 248, MAP_H = 124;
@@ -151,7 +138,11 @@ export function renderHud(root, game) {
     return minimapToTile(e.clientX - box.left, e.clientY - box.top, MAP_W, MAP_H);
   };
   minimap.addEventListener('pointerdown', (e) => {
-    if (e.button === 2) return giveOrder(game, null, tileAt(e));
+    const charge = game.ui.aim === 'attackMove';
+    if (e.button === 2 || (e.button === 0 && game.ui.aim)) {
+      game.ui.aim = null;
+      return giveOrder(game, null, tileAt(e), charge || (e.button === 2 && e.ctrlKey));
+    }
     if (e.button !== 0) return;
     minimap.setPointerCapture(e.pointerId);
     centreOn(game, tileAt(e));
@@ -184,113 +175,270 @@ export function renderHud(root, game) {
       setTimeout(() => li.classList.remove('short'), 900);
     }
   };
+  game.news = warNews(root, game);
 
-  // ---- first orders ----
+  // ---- war orders ----
   const goalList = $('#goals ol');
-  goalList.innerHTML = GOALS.map((g) => `<li><span>${g.text}</span> <small></small></li>`).join('');
-  const goalItems = [...goalList.children];
-
+  let goalsOf = null;
   function updateGoals() {
     const { goals } = game;
+    if (goalsOf !== goals) {
+      goalsOf = goals;
+      $('#goals').open = true;
+      goalList.innerHTML = GOALS.map((g) => `<li><span>${g.text(houseOf(game))}</span> <small></small></li>`).join('');
+    }
+    let open = 0;
     GOALS.forEach((goal, i) => {
+      const li = goalList.children[i];
       const count = goal.now(game);
-      if (!goals.done.has(i) && count >= goal.of && (!goal.also || goal.also(game))) goals.done.add(i);
+      if (!goals.done.has(i) && count >= goal.of) goals.done.set(i, game.ui.now);
       const done = goals.done.has(i);
-      goalItems[i].classList.toggle('done', done);
-      const farms = goal.also ? `, ${Math.min(built(game, 'farm'), FARM_GOAL)}/${FARM_GOAL}` : '';
-      setText(goalItems[i].lastElementChild, done ? 'done' : goal.of > 1 ? `${Math.min(count, goal.of)}/${goal.of}${farms}` : '');
+      li.classList.toggle('done', done);
+      li.hidden = done ? game.ui.now - goals.done.get(i) > DONE_MS : ++open > GOALS_SHOWN;
+      setText(li.lastElementChild, done ? 'done' : goal.of > 1 ? `${Math.min(count, goal.of)}/${goal.of}` : '');
     });
     setText($('#goals summary small'), `${goals.done.size} of ${GOALS.length}`);
-    if (goals.done.size === GOALS.length && goals.finishedAt === null) {
-      goals.finishedAt = game.state.tick;
-      $('#goals').open = false;
-      const record = saveBest(goals.finishedAt);
-      const rank = RANKS.findIndex((r) => goals.finishedAt < r.under * TICKS);
-      const better = RANKS[rank - 1];
-      setText($('#victory .rank'), RANKS[rank].name);
-      setText($('#victory .time'), `Finished in ${clock(goals.finishedAt)}. ${record === goals.finishedAt ? 'Your best time.' : `Your best is ${clock(record)}.`}`);
-      setText($('#victory .next'), better ? `Finish under ${clock(better.under * TICKS)} to be named ${better.name}.` : 'No higher name is given in this land.');
+    $('#goals').hidden = !open && [...goalList.children].every((li) => li.hidden);
+  }
+
+  // ---- the end ----
+  let endShown = null;
+  function updateEnding() {
+    const { state, goals } = game;
+    const { alive, kills, lost, house } = state.empires[ME];
+    const end = state.winner ?? (alive ? null : 'lost');
+    // Someone who watches on after losing need not be told again who won.
+    $('#ending').hidden = end === null || goals.dismissed !== null;
+    if (end === null) endShown = null;
+    if (end === null || (endShown?.goals === goals && endShown.end === end)) return;
+    const first = endShown?.goals !== goals;
+    endShown = { goals, end };
+    game.ui.reveal = true;
+    const won = end === ME;
+    if (goals.dismissed !== null) {
+      if (end !== 'lost') game.news.raise({ text: `The ${houseOf(game, end).name} rules the ash`, tone: 'good' });
+      return;
     }
-    $('#victory').hidden = goals.finishedAt === null || goals.dismissed;
+    if (first) goals.endedAt = state.tick;
+    $('#ending').classList.toggle('won', won);
+    setText($('#ending h2'), won ? 'The land is yours' : 'Your keep has fallen');
+    const { captain, name, race } = houseOf(game);
+    setText($('#ending .story'), won ? `Three keeps lie in the ash and ${captain} stands over them. The ${name} rules alone.`
+      : `The ${name} is scattered, and ${captain} walks into the ash without an army.`);
+    setText($('#ending .time'), clock(goals.endedAt));
+    setText($('#ending .kills'), kills);
+    setText($('#ending .lost'), lost);
+    const record = won ? saveBest(house, goals.endedAt) : null;
+    setText($('#ending .best'), !won ? '' : record === goals.endedAt ? `Your fastest conquest with the ${race}.` : `Your fastest with the ${race} is ${clock(record)}.`);
+    setText($('#keep-watching'), won ? 'Stay a while' : 'Keep watching');
+    drawCaptain(sharpContext($('#ending canvas'), 190, 240), house, 190, 240);
+  }
+
+  // ---- the hero, always in reach ----
+  const heroBox = $('#hero');
+  const face = heroBox.querySelector('.face');
+  const ability = heroBox.querySelector('.ability');
+  let faceOf = null;
+  let faceClick = -Infinity;
+  face.addEventListener('click', () => {
+    const h = hero(game);
+    if (!h) return;
+    select(game, [h.id]);
+    if (game.ui.now - faceClick < 400) centreOn(game, h);
+    faceClick = game.ui.now;
+  });
+  ability.addEventListener('click', () => useAbility(game));
+  function updateHero() {
+    const h = hero(game);
+    heroBox.hidden = !h;
+    if (!h) return;
+    const house = houseOf(game);
+    if (faceOf !== house) {
+      faceOf = house;
+      portraitOf(face.querySelector('canvas'), 'hero', ME, 78, 84);
+      setText(ability.querySelector('b'), house.ability.name);
+      ability.dataset.tip = 'ability';
+      face.title = `${house.captain}, ${house.title}. Click to select, double-click to go there.`;
+    }
+    const { tick } = game.state;
+    const wait = Math.max(0, h.abilityAt - tick);
+    const { ticks } = house.ability;
+    const active = !h.down && ticks > 0 && wait > house.ability.wait - ticks;
+    heroBox.classList.toggle('down', Boolean(h.down));
+    face.classList.toggle('chosen', game.ui.selected.has(h.id));
+    face.querySelector('i').style.transform = `scaleX(${share(game, h).toFixed(3)})`;
+    setText(face.querySelector('.sr'), `Select ${house.captain}, ${Math.ceil(h.hp)} health`);
+    ability.classList.toggle('ready', !h.down && !wait);
+    ability.classList.toggle('active', active);
+    ability.setAttribute('aria-disabled', Boolean(h.down || wait));
+    ability.style.setProperty('--left', (wait / house.ability.wait).toFixed(3));
+    setText(ability.querySelector('small'), h.down ? 'fallen' : active ? 'active' : wait ? `${Math.ceil(wait / TICKS)} s` : 'ready');
+    heroBox.querySelector('.fallen').hidden = !h.down;
+    if (h.down) $('#recover').setAttribute('aria-disabled', Boolean(refusal(game, { type: 'recoverHero' })));
   }
 
   // ---- selection card ----
   const portrait = $('#portrait');
   const facts = $('.facts');
-  const meter = facts.querySelector('.meter');
+  const work = facts.querySelector('.work');
+  const health = $('.health');
   const queue = facts.querySelector('.queue');
   const kinds = facts.querySelector('.kinds');
-  const trainCount = $('[data-act=villager] .count');
   let shownPortrait = null;
   let shownKinds = null;
 
   function showPortrait(type, empire) {
-    const key = `${type} ${empire}`;
+    const key = `${type} ${raceOf(game, empire)}`;
     if (key === shownPortrait) return;
     shownPortrait = key;
-    const ctx = sharpContext(portrait, 88, 100);
-    if (type) drawPortrait(ctx, type, empire, 88, 100);
+    portraitOf(portrait, type, empire, 88, 88);
+  }
+  function showMeter(meter, part) {
+    meter.hidden = part === null;
+    if (part === null) return;
+    meter.firstElementChild.style.transform = `scaleX(${part.toFixed(3)})`;
+    if (meter === health) meter.classList.toggle('poor', part < 0.35);
   }
 
-  function showMeter(share) {
-    meter.hidden = share === null;
-    if (share !== null) meter.firstElementChild.style.transform = `scaleX(${share.toFixed(3)})`;
-  }
-
-  function updateCard() {
-    const chosen = selection(game);
+  function updateCard(chosen) {
     const [first] = chosen;
     const single = chosen.length === 1 ? first : null;
-    showPortrait(first?.type ?? 'keep', first ? first.empire ?? ME : ME);
+    const owner = first?.empire ?? ME;
+    $('.card').classList.toggle('many', chosen.length > 1);
+    showPortrait(first?.type ?? 'keep', owner);
     portrait.classList.toggle('faded', !first);
+    showMeter(health, single?.hp === undefined ? null : share(game, single));
+    health.title = single?.hp === undefined ? '' : `${Math.ceil(single.hp)} of ${maxHp(game, single)} health`;
 
-    setText(facts.querySelector('h2'), single ? NAMES[single.type][0] : first ? `${chosen.length} selected` : EMPIRES[ME].name);
+    const name = single?.type === 'hero' ? houseOf(game, owner).captain
+      : single?.kind === 'rubble' ? `Ruined ${nameOf(single.type, raceOf(game, owner))}` : single && nameOf(single.type, raceOf(game, owner));
+    setText(facts.querySelector('h2'), name || (first ? `${chosen.length} selected` : houseOf(game).name));
     setText(facts.querySelector('p'), single ? describe(game, single) : first ? '' : 'Click someone, or drag a box around several.');
 
-    const keep = myKeep(game);
-    const planned = game.pending.reduce((n, c) => n + (c.type === 'train') - (c.type === 'cancelTrain'), 0);
-    const waiting = keep ? Math.max(0, keep.queue.length + planned) : 0;
-    const next = keep?.queue[0];
-    const trained = next ? 1 - next.ticksLeft / UNITS[next.unit].trainTicks : 0;
-    const keepChosen = single !== null && single === keep;
-    queue.hidden = !keepChosen || !waiting;
-    const pips = queue.firstElementChild;
-    while (pips.children.length < waiting) pips.insertAdjacentHTML('beforeend', `<li>${icon('people')}</li>`);
-    while (pips.children.length > waiting) pips.lastElementChild.remove();
-    showMeter(single?.progress < 1 ? single.progress : keepChosen && next ? trained : null);
-    // V works without the keep selected, so its button always shows how training goes.
-    setText(trainCount, waiting || '');
-    trainCount.parentElement.style.setProperty('--trained', trained.toFixed(3));
+    const trainer = mine(single) && single.queue ? single : null;
+    const next = trainer?.queue[0];
+    queue.hidden = !next;
+    if (next) {
+      const pips = queue.firstElementChild;
+      const line = trainer.queue.map((q) => q.unit).join();
+      if (pips.dataset.line !== line) {
+        pips.dataset.line = line;
+        pips.innerHTML = trainer.queue.map((q) => `<li title="${nameOf(q.unit, raceOf(game))}"><canvas></canvas></li>`).join('');
+        trainer.queue.forEach((q, i) => portraitOf(pips.children[i].firstElementChild, q.unit, ME, 24, 24));
+      }
+    }
+    showMeter(work, single?.progress < 1 ? single.progress
+      : mine(single) && single.upgrade ? 1 - single.upgrade.ticksLeft / BUILDINGS[single.upgrade.to].upgradeTicks
+        : next ? 1 - next.ticksLeft / UNITS[next.unit].trainTicks : null);
 
-    const counts = {};
-    if (!single) for (const e of chosen) counts[e.type] = (counts[e.type] ?? 0) + 1;
-    const key = JSON.stringify(counts);
+    const groups = {};
+    if (!single) for (const e of chosen) (groups[e.type] ??= []).push(e);
+    const types = Object.keys(groups);
+    const key = types.join();
     const refocus = key !== shownKinds && kinds.contains(document.activeElement);
     if (key !== shownKinds) {
       shownKinds = key;
-      kinds.hidden = !Object.keys(counts).length;
-      kinds.innerHTML = Object.entries(counts)
-        .map(([type, n]) => `<button type="button" data-kind="${type}"><b>${n}</b> ${NAMES[type][n > 1 ? 1 : 0]}</button>`).join('');
+      kinds.hidden = !types.length;
+      kinds.innerHTML = types.map((type) => `<button type="button" data-kind="${type}"><canvas></canvas><b></b><span class="life"><i></i></span></button>`).join('');
+      types.forEach((type, i) => portraitOf(kinds.children[i].firstElementChild, type, ME, 32, 34));
     }
-
-    const own = chosen.filter((e) => e.empire === ME);
-    const units = own.filter((e) => e.kind === 'unit');
-    const canBuild = !own.length || units.some((e) => e.type === 'villager');
-    const shown = { house: canBuild, farm: canBuild, villager: !units.length, stop: units.length > 0 };
-    for (const button of actButtons) {
-      const type = button.dataset.act;
-      button.hidden = !shown[type];
-      const reason = type === 'stop' ? null : whyNot(game, type);
-      button.setAttribute('aria-disabled', Boolean(reason));
-      button.title = reason ?? '';
-      button.classList.toggle('active', game.ui.ghost?.building === type);
-    }
-    if (refocus) (kinds.querySelector('button') ?? actButtons.find((b) => !b.hidden))?.focus();
+    types.forEach((type, i) => {
+      const button = kinds.children[i];
+      const members = groups[type];
+      setText(button.querySelector('b'), members.length);
+      button.title = `${members.length} ${NAMES[type][members.length > 1 ? 1 : 0]}. Click to select only these.`;
+      button.setAttribute('aria-label', button.title);
+      button.querySelector('i').style.transform = `scaleX(${(members.reduce((sum, e) => sum + share(game, e), 0) / members.length).toFixed(3)})`;
+    });
+    if (refocus) (kinds.querySelector('button') ?? actions.querySelector('button'))?.focus();
   }
   kinds.addEventListener('click', (e) => {
     const type = e.target.closest('button')?.dataset.kind;
     if (type) select(game, selection(game).filter((u) => u.type === type).map((u) => u.id));
   });
+
+  // ---- actions ----
+  const actions = $('.actions');
+  let items = new Map(); // what the shown buttons do now
+  let shownActions = null;
+  function updateActions() {
+    const groups = actionsFor(game);
+    items = new Map(Object.values(groups).flat().map((item) => [item.id, item]));
+    const key = raceOf(game) + JSON.stringify(Object.entries(groups).map(([name, list]) => [name, list.map((i) => i.id + (i.picture ?? ''))]));
+    if (key !== shownActions) {
+      const focused = document.activeElement?.closest?.('[data-act]')?.dataset.act;
+      shownActions = key;
+      hideTip();
+      actions.innerHTML = Object.entries(groups).map(([name, list]) => `<div role="group" aria-label="${name}"><h3>${name}</h3>${list.map((i) => `
+        <button type="button" data-act="${i.id}" data-tip="${i.id}" class="${i.rich ? 'rich' : ''}">${i.picture ? '<canvas></canvas>' : `<i>${icon(i.icon)}</i>`}<span class="label"></span>${
+  i.rich ? `<span class="does">${TIPS[i.id][2]}</span>` : ''}<em></em><kbd>${KEYS[i.key] ?? i.key.toUpperCase()}</kbd><b class="count"></b></button>`).join('')}</div>`).join('');
+      for (const [id, item] of items) if (item.picture) portraitOf(actions.querySelector(`[data-act=${id}] canvas`), item.picture, ME, item.rich ? 66 : 48, item.rich ? 66 : 36);
+      if (focused) actions.querySelector(`[data-act=${focused}]`)?.focus();
+    }
+    for (const [id, item] of items) {
+      const button = actions.querySelector(`[data-act=${id}]`);
+      button.setAttribute('aria-disabled', Boolean(item.reason));
+      button.classList.toggle('active', Boolean(item.active));
+      setText(button.querySelector('.label'), id === 'demolish' && item.active ? 'Sure?' : nameOf(id, raceOf(game)));
+      setHtml(button.querySelector('em'), item.cost ? priceHtml(item.cost) : '');
+      // V works without the keep selected, so its button always shows how training goes.
+      const queued = item.trainer?.queue.filter((q) => q.unit === id) ?? [];
+      const planned = game.pending.filter((c) => c.type === 'train' && c.unit === id && c.buildingId === item.trainer?.id).length;
+      setText(button.querySelector('.count'), queued.length + planned || '');
+      const first = item.trainer?.queue[0];
+      button.style.setProperty('--trained', first?.unit === id ? (1 - first.ticksLeft / UNITS[id].trainTicks).toFixed(3) : 0);
+    }
+  }
+  actions.addEventListener('click', (e) => items.get(e.target.closest('button')?.dataset.act)?.run());
+
+  // ---- what a button does, shown while the pointer or the focus is on it ----
+  const tip = $('#tip');
+  let tipFor = null;
+  function hideTip() {
+    tipFor = null;
+    tip.hidden = true;
+  }
+  function updateTip() {
+    if (!tipFor?.isConnected) return hideTip();
+    const id = tipFor.dataset.tip;
+    const house = houseOf(game);
+    const item = items.get(id);
+    const [does, beaten] = id === 'ability' ? [`${house.ability.text} Ready again after ${house.ability.wait / TICKS} seconds.`]
+      : id === 'wall' ? [`${TIPS.wall[0]} ${WALLS[raceOf(game)]}.`, TIPS.wall[1]] : TIPS[id];
+    setHtml(tip, `<b>${id === 'ability' ? house.ability.name : nameOf(id, raceOf(game))}</b><p>${does}</p>${beaten ? `<p class="beaten">${beaten}</p>` : ''}${
+      item?.reason ? `<p class="reason">${item.reason}</p>` : ''}`);
+    tip.hidden = false;
+    const box = tipFor.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, box.left + box.width / 2 - tip.offsetWidth / 2))}px`;
+    tip.style.top = `${Math.min(box.top, (box.top > innerHeight / 2 && tipFor.closest('footer') ? $('.actions').getBoundingClientRect().top : box.top)) - tip.offsetHeight - 8}px`;
+  }
+  root.addEventListener('pointerover', (e) => { tipFor = e.target.closest?.('[data-tip]') ?? null; });
+  root.addEventListener('pointerleave', hideTip);
+  root.addEventListener('focusin', (e) => { tipFor = e.target.closest('[data-tip]'); });
+  root.addEventListener('focusout', hideTip);
+
+  // ---- price or refusal beside the pointer while placing ----
+  const hint = $('#hint');
+  function updateHint() {
+    const { ghost, wallLine, aim, pointer } = game.ui;
+    let html = '';
+    if (pointer?.inside && pointer.onMap) {
+      if (wallLine) {
+        const good = wallLine.filter((t) => t.ok).length;
+        const orders = { type: 'buildWall', ids: villagers(game).slice(0, 1).map((v) => v.id), tiles: wallLine.filter((t) => t.ok) };
+        const reason = good ? refusal(game, orders) : 'No wall can stand there';
+        html = `${good} ${good === 1 ? 'tile' : 'tiles'} ${priceHtml(costOf(game, orders))}${reason ? `<b>${reason}</b>` : ''}`;
+      } else if (ghost) {
+        const price = ghost.moving ? costOf(game, { type: 'relocate', buildingId: ghost.moving }) : costOf(game, { type: 'build', building: ghost.building });
+        html = `${ghost.moving ? 'Move here' : ''} ${priceHtml(price)}${ghost.reason ? `<b>${ghost.reason}</b>` : ''}`;
+      } else if (aim) html = aim === 'rally' ? 'Send new people here' : 'Attack towards here';
+    }
+    hint.hidden = !html;
+    if (!html) return;
+    setHtml(hint, html);
+    hint.style.left = `${Math.min(innerWidth - hint.offsetWidth - 8, pointer.x + 26)}px`;
+    hint.style.top = `${pointer.y + 26}px`;
+  }
 
   // ---- top bar ----
   function updateBar() {
@@ -313,23 +461,45 @@ export function renderHud(root, game) {
         setText(li.querySelector('small'), `${hands[name]} at work`);
       }
     }
-    const idle = idleVillagers(game).length;
-    setText($('#idle b'), idle);
-    $('#idle').classList.toggle('waiting', idle > 0);
+    const count = (id, n) => {
+      setText($(`${id} b`), n);
+      return n > 0;
+    };
+    $('#idle').classList.toggle('waiting', count('#idle', idleVillagers(game).length));
+    count('#idle-soldiers', idleSoldiers(game).length);
+    count('#army', soldiers(game).length);
     setText($('#clock'), clock(game.state.tick));
     setText($('#pause span'), game.paused && game.started ? 'Resume' : 'Pause');
     $('#paused').hidden = !game.paused || !game.started;
   }
 
   let mapDrawnAt = -Infinity;
+  let slowAt = -Infinity;
+  let slowKey = null;
   return function update() {
-    updateBar();
-    updateGoals();
-    updateCard();
-    if (game.ui.now - mapDrawnAt > 60) {
-      mapDrawnAt = game.ui.now;
+    updateTip();
+    updateHint();
+    const { ui } = game;
+    const chosen = selection(game);
+    // Asking the rules about every button is slow work, so without a change ten times a second is enough.
+    const key = `${[...ui.selected].join()} ${ui.ghost?.building} ${ui.ghost?.moving} ${ui.aim} ${game.pending.length} ${chosen.length === 1 && isSure(game, chosen[0])}`;
+    if (key !== slowKey || ui.now - slowAt > 100) {
+      slowKey = key;
+      slowAt = ui.now;
+      updateBar();
+      updateEmpires();
+      updateGoals();
+      updateHero();
+      updateCard(chosen);
+      updateActions();
+      updateEnding();
+      game.news.update();
+    }
+    if (ui.now - mapDrawnAt > 60) {
+      mapDrawnAt = ui.now;
       mapCtx.clearRect(0, 0, MAP_W, MAP_H);
-      drawMinimap(mapCtx, game.state, game.cam, MAP_W, MAP_H);
+      drawMinimap(mapCtx, game.state, game.cam, MAP_W, MAP_H, ui);
+      game.news.drawPings(mapCtx, MAP_W, MAP_H);
     }
   };
 }

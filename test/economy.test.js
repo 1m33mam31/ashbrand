@@ -584,12 +584,14 @@ test('the hero makes gatherers close by faster', () => {
   for (const [x, factor] of [[46, 1.15], [47, 1]]) {
     const { s, vs: [v], me } = crew(1);
     Object.assign(own(s, 'hero')[0], { x, y: 40 });
-    Object.assign(own(s, 'hero', 1)[0], { x: 40, y: 39 }); // someone else's hero is no help
     assert.equal(isInspired(s, v), false); // not gathering yet
     ok(order(s, 'gather', { ids: [v.id], targetId: add(s, 'tree', 41, 41).id }));
     run(s, 199);
     near(me.wood, 300 + 5 * factor);
     assert.equal(isInspired(s, v), factor > 1);
+    own(s, 'hero')[0].x = 90;
+    Object.assign(own(s, 'hero', 1)[0], { x: 40, y: 39 });
+    assert.equal(isInspired(s, v), false); // someone else's hero is no help
   }
   const { s, vs, me } = crew(6);
   Object.assign(own(s, 'hero')[0], { x: 44, y: 44 });

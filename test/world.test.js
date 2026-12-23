@@ -24,7 +24,7 @@ test('start matches the design', () => {
   assert.equal(s.tick, 0);
   assert.equal(s.empires.length, 4);
   s.empires.forEach((e, i) => {
-    assert.deepEqual(e, { id: i, food: 300, wood: 300, silver: 100, popUsed: 6, popCap: 10 });
+    assert.deepEqual(e, { id: i, house: i, alive: true, food: 300, wood: 300, silver: 100, popUsed: 6, popCap: 10, lost: 0, kills: 0 });
     assert.deepEqual(['keep', 'villager', 'hero'].map((t) => own(s, t, i).length), [1, 6, 1]);
     const [keep] = own(s, 'keep', i);
     assert.deepEqual([keep.x + 2, keep.y + 2], [s.map.starts[i].x, s.map.starts[i].y]);
@@ -187,6 +187,7 @@ test('bad input is refused', () => {
   }
   for (const type of ['keep', 'villager']) bad.push({ ...base, type: 'build', building: type });
   bad.push({ ...base, type: 'train', unit: 'hero' });
+  step(s);
   const before = JSON.stringify([...s.entities.values()]) + JSON.stringify(s.empires);
   const refused = step(s, bad);
   bad.forEach((c, i) => assert.ok(refused[i]?.command === c, `accepted #${i}`));

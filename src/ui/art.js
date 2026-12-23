@@ -6,7 +6,7 @@ export const BLOOD = '#c22420';
 export const BONE = '#e6dcc3';
 export const EMPIRES = [
   { name: 'Ashen Company', colour: '#dccfae', symbol: 'sword' },
-  { name: 'Iron Vow', colour: '#5f8fb8', symbol: 'tower' },
+  { name: 'Ember Choir', colour: '#5f8fb8', symbol: 'ember' },
   { name: 'Red Fen', colour: '#b5302a', symbol: 'fang' },
   { name: 'Hollow Crown', colour: '#8d6bb0', symbol: 'crown' },
 ];
@@ -73,17 +73,19 @@ export const has = (key) => cache.has(key);
 export const SHADOW = { x: 0.72, y: 0.2 }; // where a point one pixel up lands on the ground; light comes from the left
 
 const SCALES = [0.5, 1, 2, 4];
+const sizeFor = (scale) => SCALES.find((s) => s >= scale * 0.98) ?? 4;
+// Whether a sprite is still missing with no time left this frame to paint it.
+export const busy = (name, scale) => !has(name + '@' + sizeFor(scale)) && outOfTime();
 
-// `make()` returns { box:[l,t,r,b], paint, under?, over?, cast?, line?, rim?, seed }.
+// `make()` returns { box:[l,t,r,b], paint, under?, over?, cast?, line?, rim?, halo?, seed }.
 // under/over skip the heavy outline; `cast` draws a custom shadow, `cast:false` none.
 export function sprite(name, scale, make) {
-  let i = SCALES.findIndex((s) => s >= scale * 0.98);
-  if (i < 0) i = SCALES.length - 1;
-  if (!has(name + '@' + SCALES[i]) && outOfTime()) {
+  const size = sizeFor(scale);
+  if (busy(name, scale)) {
     // A zoom step needs every sprite again at once: borrow another size and catch up over the next frames.
     for (const s of SCALES) if (has(name + '@' + s)) return cached(name + '@' + s);
   }
-  return cached(name + '@' + SCALES[i], () => render(name, make(), SCALES[i]));
+  return cached(name + '@' + size, () => render(name, make(), size));
 }
 
 // The part of a sprite's box that has anything in it: empty margins still cost time to draw.
@@ -108,7 +110,7 @@ function trim(name, d) {
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
-  const pad = (d.line ?? 1.3) + 2;
+  const pad = (d.line ?? 1.3) + 2 + (d.halo?.[1] ?? 0);
   const even = (v) => 2 * Math.round(v / 2); // whole pixels at every scale
   const box = x1 < x0 ? d.box : [
     Math.max(l, even(l + x0 * 2 - pad)), Math.max(t, even(t + y0 * 2 - pad)),
@@ -159,6 +161,17 @@ function render(name, d, s) {
       g.fillStyle = INK;
       g.fillRect(0, 0, w * s, h * s);
       g.globalCompositeOperation = 'destination-over';
+    }
+    if (d.halo) { // a coloured edge outside the ink, so one body stands clear of the next
+      const c = layer((o) => {
+        flat(o);
+        for (let a = 0; a < 12; a++) o.drawImage(body, Math.cos(a * 0.5236) * (line + d.halo[1] * s), Math.sin(a * 0.5236) * (line + d.halo[1] * s));
+        o.globalCompositeOperation = 'source-in';
+        o.fillStyle = d.halo[0];
+        o.fillRect(0, 0, w * s, h * s);
+      });
+      flat(g);
+      g.drawImage(c, 0, 0);
     }
     if (d.under) {
       const under = layer(d.under);
@@ -296,7 +309,7 @@ export function glow(g, x, y, r, colour = '255,150,60', a = 0.5) {
 // ---- empire marks ------------------------------------------------------
 const SYMBOLS = {
   sword: [[[0, -10], [1.8, -7.5], [1.8, 3], [-1.8, 3], [-1.8, -7.5]], [[-5.5, 3], [5.5, 3], [5.5, 5], [-5.5, 5]], [[-1, 5], [1, 5], [1.8, 10], [-1.8, 10]]],
-  tower: [[[-6, -9], [-3, -9], [-3, -6.5], [-1.5, -6.5], [-1.5, -9], [1.5, -9], [1.5, -6.5], [3, -6.5], [3, -9], [6, -9], [6, -3], [4, -1], [4, 9], [1.8, 9], [1.8, 4], [-1.8, 4], [-1.8, 9], [-4, 9], [-4, -1], [-6, -3]]],
+ember: [[[0, -10], [3.4, -4], [4, 2], [0, 6.4], [-4, 2], [-2.6, -2.4], [-0.6, -3.6]], [[-4.6, 4], [-10, -5], [-9.6, 1], [-7.4, 3.6], [-7.6, 6], [-4.6, 7], [-2, 9]], [[4.6, 4], [10, -5], [9.6, 1], [7.4, 3.6], [7.6, 6], [4.6, 7], [2, 9]]],
   fang: [[[-7, -8], [-1.5, -7], [-2, 1], [-4, 9], [-7, 0]], [[7, -8], [1.5, -7], [2, 1], [4, 9], [7, 0]]],
   crown: [[[-8, 6], [-8, -6], [-4, 0], [0, -9], [4, 0], [8, -6], [8, 6], [4, 8], [0, 6], [-4, 8]]],
 };

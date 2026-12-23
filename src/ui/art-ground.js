@@ -263,7 +263,16 @@ export function drawTone(g, map, w, h) {
   g.drawImage(toneOf(map).img, (LEFT + map.size * 32) * kx, (TOP + 16) * ky, WIDE * kx, HIGH * ky);
 }
 
-export function drawGround(ctx, map, view, scale) {
+// Whether any of a piece of land has ever been seen.
+function known(sight, size, x0, y0, side) {
+  for (let wy = y0 - 32; wy <= y0 + side + 32; wy += 24) for (let wx = x0 - 32; wx <= x0 + side + 32; wx += 48) {
+    const x = Math.round((wx / 32 + wy / 16) / 2), y = Math.round((wy / 16 - wx / 32) / 2);
+    if (x >= 0 && y >= 0 && x < size && y < size && sight[y * size + x]) return true;
+  }
+  return false;
+}
+
+export function drawGround(ctx, map, view, scale, sight) {
   // Only the fog needs a flat backdrop; over solid ground it would be painted twice.
   const out = [[view.l, view.t], [view.r, view.t], [view.r, view.b], [view.l, view.b]].some(([x, y]) => Math.abs(x) / 32 + Math.abs(y / 16 - map.size) > map.size);
   if (out) {
@@ -281,6 +290,11 @@ export function drawGround(ctx, map, view, scale) {
     const half = map.size * 16;
     const dx = Math.max(0, x, -(x + CHUNK)) / 2, dy = Math.max(0, y - half, half - (y + CHUNK));
     if (dx + dy > half + 70) continue;
+    if (sight && !known(sight, map.size, x, y, CHUNK)) {
+      ctx.fillStyle = '#0f0d0f';
+      if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) ctx.fillRect(x, y, CHUNK + 1, CHUNK + 1);
+      continue;
+    }
     const key = `ground${tone.id}/${cx}/${cy}@${s}`;
     if (cx < x0 || cx > x1 || cy < y0 || cy > y1) { // just off screen: painted in advance, see below
       if (!has(key)) ahead ??= { key, cx, cy };

@@ -82,3 +82,25 @@ test('every empire has a name, a colour and a symbol', () => {
   assert.equal(new Set(EMPIRES.map((e) => e.symbol)).size, 4);
   assert.equal(new Set(EMPIRES.map((e) => e.colour)).size, 4);
 });
+
+test('ruins can be picked where they lie, but not through someone standing there', () => {
+  const w = { ...world(), rubble: [{ id: 9, type: 'house', empire: 0, x: 30, y: 30, until: 99 }] };
+  assert.deepEqual([at(w, 30.5, 30.5).kind, at(w, 30.5, 30.5).id], ['rubble', 9]);
+  assert.equal(at(w, 33, 33), null);
+  w.entities.set(1, { id: 1, hp: 1, kind: 'unit', type: 'archer', empire: 0, x: 30.5, y: 30.5 });
+  assert.equal(at(w, 30.5, 30.5, 8).type, 'archer');
+});
+
+test('nothing hidden by the dark can be picked', () => {
+  const w = { ...world({ kind: 'unit', type: 'cavalry', empire: 1, x: 30, y: 30 }), sight: [new Uint8Array(128 * 128)], empires: [{ house: 2 }, { house: 0 }] };
+  assert.equal(at(w, 30, 30, 20), null);
+  w.sight[0][30 * 128 + 30] = 1; // remembered ground hides people too
+  assert.equal(at(w, 30, 30, 20), null);
+  w.sight[0][30 * 128 + 30] = 2;
+  assert.equal(at(w, 30, 30, 20).type, 'cavalry');
+});
+
+test('every soldier can be clicked at chest height', () => {
+  for (const type of ['swordsman', 'archer', 'cavalry', 'ram', 'greatblade', 'oathshield', 'bloodrider', 'hollowed', 'hero'])
+    assert.equal(at(world({ kind: 'unit', type, empire: 0, x: 30, y: 30 }), 30, 30, 25)?.type, type);
+});

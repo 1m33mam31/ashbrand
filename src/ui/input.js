@@ -1,5 +1,8 @@
-import { UNITS, BUILDINGS, RESOURCES, MAP_SIZE, MAX_POP, QUEUE_LIMIT } from '../sim/data.js';
+import {
+  UNITS, BUILDINGS, RESOURCES, HOUSES, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, buildingOf, priceOf, trainsAt,
+} from '../sim/data.js';
 import { canPlace } from '../sim/economy.js';
+import { whyNot } from '../sim/world.js';
 import { toScreen, toTile, pick } from './view.js';
 
 export const ME = 0;
@@ -17,6 +20,11 @@ export const ICONS = {
   build: '<path d="m4 21 9-11" stroke="#8a6238" stroke-width="3.500" stroke-linecap="round"/><path d="m8 5 6-3 8 7-3 4-3-2-2 1-5-4z" fill="#aab0b4" stroke="#22262a" stroke-width="1.300"/>',
   move: '<path d="M12 3v14M5 11l7 8 7-8" fill="none" stroke="#1c1815" stroke-width="6"/><path d="M12 3v14M5 11l7 8 7-8" fill="none" stroke="#e4dac3" stroke-width="3"/>',
   rally: '<path d="M6 23V2" stroke="#1c1815" stroke-width="4"/><path d="M6 22V2" stroke="#c9b58a" stroke-width="2"/><path d="M7 3h14l-4 5 4 5H7z" fill="#a32020" stroke="#1c1815"/>',
+  sword: '<path d="M20 2 9 13l2.500 2.500L22 5z" fill="#d5dade" stroke="#1c1815" stroke-width="1.300"/><path d="m5 11 8 8M8 16l-5 5" stroke="#1c1815" stroke-width="5" stroke-linecap="round"/><path d="m5 11 8 8M8 16l-5 5" stroke="#b03028" stroke-width="2.500" stroke-linecap="round"/>',
+  charge: '<path d="M3 21 14 10M10 6l8 8" stroke="#1c1815" stroke-width="5"/><path d="M3 21 14 10M10 6l8 8" stroke="#8a6238" stroke-width="2.500"/><path d="M13 3h8v8z" fill="#d5dade" stroke="#1c1815" stroke-width="1.300"/>',
+  hold: '<path d="M4 3h16v9c0 5-4 8-8 10-4-2-8-5-8-10z" fill="#6d7780" stroke="#1c1815" stroke-width="1.500"/><path d="M12 5v14M7 10h10" stroke="#d8d2c4" stroke-width="2"/>',
+  move2: '<path d="M4 11 10 6l6 5v7H4z" fill="#b59a6a" stroke="#1c1815" stroke-width="1.400"/><path d="M14 20h8m-3-3 3 3-3 3" fill="none" stroke="#1c1815" stroke-width="5"/><path d="M14 20h8m-3-3 3 3-3 3" fill="none" stroke="#e4dac3" stroke-width="2.200"/>',
+  demolish: '<path d="M3 21h18l-3-6-3 2-2-6-4 4-2-3z" fill="#8b8375" stroke="#1c1815" stroke-width="1.400"/><path d="m13 1-3 5 4 1-3 5" fill="none" stroke="#e0523f" stroke-width="2.200"/>',
   no: '<path d="m5 5 14 14M19 5 5 19" stroke="#1c1815" stroke-width="7"/><path d="m5 5 14 14M19 5 5 19" stroke="#c22a2a" stroke-width="4"/>',
 };
 const cursor = (icon) => {
@@ -28,45 +36,73 @@ export const CURSORS = Object.fromEntries(['', ...Object.keys(ICONS)].map((k) =>
 
 // ---- questions about the state ----
 
-const mine = (e) => e && e.empire === ME;
+export const mine = (e) => e && e.empire === ME;
+export const isFoe = (e) => e?.empire > ME;
+// An entity, or a heap of rubble, which can be selected too.
+export function thing(game, id) {
+  const rubble = game.state.rubble.find((r) => r.id === id);
+  return game.state.entities.get(id) ?? (rubble && { kind: 'rubble', ...rubble });
+}
 const all = (game, test) => [...game.state.entities.values()].filter(test);
-export const selection = (game) => [...game.ui.selected].map((id) => game.state.entities.get(id)).filter(Boolean);
+export const selection = (game) => [...game.ui.selected].map((id) => thing(game, id)).filter(Boolean);
 export const villagers = (game) => all(game, (e) => mine(e) && e.type === 'villager');
 export const idleVillagers = (game) => villagers(game).filter((v) => !v.order);
 export const myKeep = (game) => all(game, (e) => mine(e) && e.type === 'keep')[0];
 
 // Where something stands on the ground, in tiles.
 export function centreOf(e) {
-  const half = e.kind === 'building' ? (BUILDINGS[e.type].size - 1) / 2 : 0;
+  const half = e.kind === 'building' || e.kind === 'rubble' ? (BUILDINGS[e.type].size - 1) / 2 : 0;
   return { x: e.x + half, y: e.y + half };
 }
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+const part = (cost, share) => Object.fromEntries(Object.entries(cost).map(([what, n]) => [what, Math.ceil(n * share)]));
+const movePrice = (type, house) => part(priceOf(type, house), 1 / 4);
+const repairPrice = (game, b) => (all(game, (e) => mine(e) && e.type === 'masons' && e.progress >= 1).length ? {} // free
+  : part(priceOf(b.type, raceOf(game)), (1 - b.hp / maxHp(game, b)) / 2));
+const rebuildPrice = (type, house) => part(priceOf(type, house), 1 / 2);
+export const raceOf = (game, empire = ME) => game.state.empires[empire].house;
+export const houseOf = (game, empire = ME) => HOUSES[raceOf(game, empire)];
+const costHere = (game, type) => buildingOf(type, raceOf(game)).cost;
+export const maxHp = (game, e) => (e.kind === 'unit' ? UNITS[e.type] : buildingOf(e.type, raceOf(game, e.empire))).hp;
+export const hero = (game) => all(game, (e) => mine(e) && e.type === 'hero')[0];
+export const soldiers = (game) => all(game, (e) => mine(e) && e.kind === 'unit' && e.type !== 'villager' && !e.down);
+export const idleSoldiers = (game) => soldiers(game).filter((e) => !e.order && e.type !== 'hero');
+const isDamaged = (game, b) => b.kind === 'building' && b.progress >= 1 && b.hp < maxHp(game, b);
+
 // What a pending order will cost. Orders given while paused count before they run.
-function costOf(command) {
-  if (command.type === 'build') return BUILDINGS[command.building].cost;
-  if (command.type === 'train') return UNITS[command.unit].cost;
-  if (command.type === 'cancelTrain') return { food: -UNITS.villager.cost.food }; // the refund
-  return {};
+export function costOf(game, c) {
+  const it = thing(game, c.buildingId ?? c.rubbleId);
+  switch (c.type) {
+    case 'build': return costHere(game, c.building);
+    case 'train': return UNITS[c.unit].cost;
+    case 'buildWall': return part(costHere(game, 'wall'), c.tiles.length);
+    case 'upgradeTower': return BUILDINGS[c.to].cost;
+    case 'relocate': return it ? movePrice(it.type, raceOf(game)) : {};
+    case 'rebuild': return it ? rebuildPrice(it.type, raceOf(game)) : {};
+    case 'recoverHero': return RECOVER_COST;
+    case 'cancelTrain': return it?.queue.length ? part(UNITS[it.queue.at(-1).unit].cost, -1) : {}; // the refund
+    default: return {};
+  }
 }
 
-// Why this cannot be bought now, or null.
-export function whyNot(game, type) {
-  const empire = game.state.empires[ME];
-  const cost = (BUILDINGS[type] ?? UNITS[type]).cost;
-  for (const [name, amount] of Object.entries(cost)) {
-    const promised = game.pending.reduce((sum, c) => sum + (costOf(c)[name] ?? 0), 0);
-    if (empire[name] - promised + 1e-6 < amount) return `Not enough ${name}`;
-  }
-  if (!UNITS[type]) return null;
-  const keep = myKeep(game);
-  if (!keep) return 'You have no keep';
-  const waiting = keep.queue.length + game.pending.filter((c) => c.type === 'train').length
-    - game.pending.filter((c) => c.type === 'cancelTrain').length;
+// Why the rules would refuse this order now, or null. Orders still waiting count as paid for.
+export function refusal(game, command) {
+  const { state, pending } = game;
+  if (!pending.length) return whyNot(state, ME, command);
+  const purse = { ...state.empires[ME] };
+  for (const c of pending) for (const [name, amount] of Object.entries(costOf(game, c))) purse[name] -= amount;
+  return whyNot({ ...state, empires: state.empires.with(ME, purse) }, ME, command);
+}
+
+function trainRefusal(game, building, unit) {
+  const planned = (type) => game.pending.filter((c) => c.type === type && c.buildingId === building.id).length;
+  const waiting = building.queue.length + planned('train') - planned('cancelTrain');
   if (waiting >= QUEUE_LIMIT) return 'The queue is full';
-  if (game.state.empires[ME].popUsed + waiting >= MAX_POP) return `Your town is full (${MAX_POP} people)`;
-  return null;
+  const coming = game.pending.reduce((n, c) => n + (c.type === 'train' ? UNITS[c.unit].people : 0), 0);
+  if (game.state.empires[ME].popUsed + coming + UNITS[unit].people > MAX_POP) return `Your town is full (${MAX_POP} people)`;
+  return refusal(game, { type: 'train', buildingId: building.id, unit });
 }
 
 // ---- actions shared by keys and buttons ----
@@ -92,26 +128,160 @@ export function togglePause(game) {
   game.paused = !game.paused;
 }
 
-export function train(game) {
-  const reason = whyNot(game, 'villager');
+function train(game, building, unit) {
+  const reason = building ? trainRefusal(game, building, unit) : 'You have no keep';
   if (reason) return game.say(reason);
-  order(game, { type: 'train', buildingId: myKeep(game).id, unit: 'villager' });
+  order(game, { type: 'train', buildingId: building.id, unit });
 }
 
 export function cancelTrain(game) {
-  const keep = myKeep(game);
-  if (keep) order(game, { type: 'cancelTrain', buildingId: keep.id });
+  const [building] = selection(game);
+  if (mine(building) && building.queue) order(game, { type: 'cancelTrain', buildingId: building.id });
 }
 
 export function startPlacing(game, building) {
-  const reason = whyNot(game, building) ?? (villagers(game).length ? null : 'You have no villagers');
+  const reason = buildRefusal(game, building) ?? (villagers(game).length ? null : 'You have no villagers');
   if (reason) return game.say(reason);
+  game.ui.aim = null;
   game.ui.ghost = { building, x: -99, y: -99, reason: null };
 }
 
-export function stop(game) {
-  const ids = selection(game).filter((e) => mine(e) && e.kind === 'unit').map((e) => e.id);
-  if (ids.length) order(game, { type: 'stop', ids });
+// A moved building keeps its id, so it stays selected. Its reach and queue are the rules' business.
+function startMoving(game, building) {
+  const reason = moveRefusal(game, building);
+  if (reason) return game.say(reason);
+  game.ui.aim = null;
+  game.ui.ghost = { building: building.type, x: -99, y: -99, reason: null, moving: building.id };
+}
+const moveRefusal = (game, b) => refusal(game, { type: 'relocate', buildingId: b.id });
+
+const ownUnits = (game) => selection(game).filter((e) => mine(e) && e.kind === 'unit');
+const fightersIn = (units) => units.filter((e) => e.type !== 'villager');
+export function command(game, type) {
+  const ids = ownUnits(game).map((e) => e.id);
+  if (ids.length) order(game, { type, ids });
+}
+
+// The next click on the land carries this out: 'attackMove' or 'rally'.
+function startAim(game, aim) {
+  game.ui.ghost = null;
+  game.ui.aim = aim;
+}
+
+// Repairs and rebuilding go to whoever is nearest unless villagers are selected.
+const atWork = (game, type, target, key) => ({ type, ids: builders(game, centreOf(target)), [key]: target.id });
+function attempt(game, orders, spot) {
+  const reason = refusal(game, orders);
+  if (reason) return game.say(reason);
+  order(game, orders);
+  if (spot) mark(game, 'build', spot);
+}
+export function rebuild(game, rubble) {
+  const heap = thing(game, rubble.id);
+  if (!heap) return game.say('The rubble is gone');
+  attempt(game, atWork(game, 'rebuild', heap, 'rubbleId'), centreOf(heap));
+}
+
+const SURE_MS = 3000;
+export const isSure = (game, b) => game.ui.sure?.id === b.id && game.ui.now - game.ui.sure.at < SURE_MS;
+function demolish(game, b) {
+  if (!isSure(game, b)) {
+    const reason = refusal(game, { type: 'demolish', buildingId: b.id });
+    if (reason) return game.say(reason);
+    game.ui.sure = { id: b.id, at: game.ui.now };
+    return;
+  }
+  game.ui.sure = null;
+  order(game, { type: 'demolish', buildingId: b.id });
+}
+
+export function useAbility(game) {
+  const reason = refusal(game, { type: 'ability' });
+  if (reason) game.say(reason);
+  else if (!game.pending.some((c) => c.type === 'ability')) order(game, { type: 'ability' });
+}
+export const recoverHero = (game) => attempt(game, { type: 'recoverHero' });
+
+export function selectArmy(game) {
+  const ids = soldiers(game).map((e) => e.id);
+  if (!ids.length) return game.say('You have no soldiers');
+  select(game, ids);
+}
+
+// ---- what can be done now, as buttons and keys ----
+
+export const BUILD_MENU = { Town: ['house', 'farm'], Army: ['barracks', 'stable', 'forge'], Defence: ['watchtower', 'wall', 'gate'] };
+const BUILD_KEYS = { house: 'h', farm: 'f', barracks: 'b', stable: 't', forge: 'o', watchtower: 'w', wall: 'l', gate: 'n', special: 'y' };
+const SLOT_KEYS = ['z', 'c', 'e'];
+
+// The rules allow one of each race's own building; a planned one counts too.
+const buildRefusal = (game, type) => (type === houseOf(game).special && game.pending.some((c) => c.building === type)
+  ? 'You can only have one of those' : refusal(game, { type: 'build', building: type }));
+const buildItem = (game, type) => ({
+  id: type, key: BUILD_KEYS[type] ?? BUILD_KEYS.special, picture: type, cost: costHere(game, type), active: game.ui.ghost?.building === type && !game.ui.ghost.moving,
+  reason: buildRefusal(game, type), run: () => startPlacing(game, type),
+});
+const trainItem = (game, building, unit, key) => ({
+  id: unit, key, picture: unit, cost: UNITS[unit].cost, trainer: building,
+  reason: building ? trainRefusal(game, building, unit) : 'You have no keep', run: () => train(game, building, unit),
+});
+const orderItems = (game, ids) => ids.map((id) => ({
+  attackMove: { id, key: 'a', icon: 'charge', active: game.ui.aim === 'attackMove', run: () => startAim(game, 'attackMove') },
+  stop: { id, key: 's', icon: 'no', run: () => command(game, 'stop') },
+  hold: { id, key: 'g', icon: 'hold', run: () => command(game, 'hold') },
+})[id]);
+
+function buildingItems(game, b) {
+  const items = [];
+  if (b.type !== 'keep') items.push({
+    id: 'move', key: 'm', icon: 'move2', cost: movePrice(b.type, raceOf(game)), active: game.ui.ghost?.moving === b.id,
+    reason: moveRefusal(game, b), run: () => startMoving(game, b),
+  });
+  if (b.progress >= 1) {
+    const job = { type: 'repair', ids: [villagers(game)[0]?.id], buildingId: b.id };
+    items.push({
+      id: 'repair', key: 'r', icon: 'build', cost: isDamaged(game, b) ? repairPrice(game, b) : null,
+      reason: !isDamaged(game, b) ? 'It is not damaged' : villagers(game).length ? refusal(game, job) : 'You have no villagers',
+      run: () => (isDamaged(game, b) ? attempt(game, atWork(game, 'repair', b, 'buildingId'), centreOf(b)) : game.say('It is not damaged')),
+    });
+  }
+  if (b.type !== 'keep') items.push({ id: 'demolish', key: 'delete', icon: 'demolish', active: isSure(game, b), run: () => demolish(game, b) });
+  return items;
+}
+
+// Groups of { id, key, icon or picture, cost, reason, active, run }. Buttons and keys both come from here.
+export function actionsFor(game) {
+  const chosen = selection(game);
+  const [one] = chosen;
+  if (one?.kind === 'rubble' && mine(one)) {
+    return { Rubble: [{
+      id: 'rebuild', key: 'r', picture: one.type, cost: rebuildPrice(one.type, raceOf(game)),
+      reason: refusal(game, atWork(game, 'rebuild', one, 'rubbleId')), run: () => rebuild(game, one),
+    }] };
+  }
+  if (one?.kind === 'building' && mine(one)) {
+    const groups = {};
+    const trains = one.progress >= 1 ? trainsAt(one.type, game.state.empires[ME].house) : [];
+    if (trains.length) {
+      groups.Train = trains.map((unit, i) => trainItem(game, one, unit, unit === 'villager' ? 'v' : SLOT_KEYS[i]));
+      groups.Train.push({ id: 'rally', key: 'p', icon: 'rally', active: game.ui.aim === 'rally', run: () => startAim(game, 'rally') });
+    }
+    if (one.type === 'watchtower' && one.progress >= 1 && !one.upgrade) {
+      groups['Turn it into'] = houseOf(game).turrets.map((to, i) => {
+        const orders = { type: 'upgradeTower', buildingId: one.id, to };
+        return { id: to, key: SLOT_KEYS[i], picture: to, rich: true, cost: BUILDINGS[to].cost, reason: refusal(game, orders), run: () => attempt(game, orders) };
+      });
+    }
+    groups[one.type === 'keep' ? 'Keep' : 'Building'] = buildingItems(game, one);
+    return groups;
+  }
+  const units = chosen.filter((e) => mine(e) && e.kind === 'unit');
+  if (units.length && !units.some((e) => e.type === 'villager')) return { Orders: orderItems(game, ['attackMove', 'stop', 'hold']) };
+  const groups = Object.fromEntries(Object.entries(BUILD_MENU).map(([name, types]) => [name, types.map((type) => buildItem(game, type))]));
+  groups.Army.push(buildItem(game, houseOf(game).special));
+  if (units.length) groups.Orders = orderItems(game, ['stop']);
+  else groups.Town.push(trainItem(game, myKeep(game), 'villager', 'v'));
+  return groups;
 }
 
 export function centreOnKeep(game) {
@@ -119,9 +289,9 @@ export function centreOnKeep(game) {
   if (keep) centreOn(game, centreOf(keep));
 }
 
-export function nextIdle(game) {
-  const idle = idleVillagers(game).sort((a, b) => a.id - b.id);
-  if (!idle.length) return game.say('Every villager is working', 'news');
+export function nextIdle(game, who = 'villager') {
+  const idle = (who === 'villager' ? idleVillagers : idleSoldiers)(game).sort((a, b) => a.id - b.id);
+  if (!idle.length) return game.say(who === 'villager' ? 'Every villager is working' : 'No soldier is standing idle', 'news');
   const next = idle.find((v) => v.id > game.lastIdle) ?? idle[0];
   game.lastIdle = next.id;
   select(game, [next.id]);
@@ -130,7 +300,7 @@ export function nextIdle(game) {
 
 // Whoever is selected builds; otherwise the nearest villager, idle ones first.
 function builders(game, spot) {
-  const chosen = selection(game).filter((e) => mine(e) && e.type === 'villager');
+  const chosen = ownUnits(game).filter((e) => e.type === 'villager');
   if (chosen.length) return chosen.map((v) => v.id);
   const waiting = new Set(game.pending.flatMap((c) => c.ids ?? [])); // already given an order while paused
   const idle = idleVillagers(game).filter((v) => !waiting.has(v.id));
@@ -140,45 +310,95 @@ function builders(game, spot) {
 
 function place(game, keepPlacing) {
   const { ghost } = game.ui;
-  const reason = ghost.reason ?? whyNot(game, ghost.building);
-  if (reason) return game.say(reason);
   const spot = centreOf({ ...ghost, kind: 'building', type: ghost.building });
-  order(game, { type: 'build', ids: builders(game, spot), building: ghost.building, x: ghost.x, y: ghost.y });
+  const { x, y } = ghost;
+  const chosen = ownUnits(game).filter((e) => e.type === 'villager').map((e) => e.id);
+  const orders = ghost.moving
+    ? { type: 'relocate', ids: chosen, buildingId: ghost.moving, x, y }
+    : { type: 'build', ids: builders(game, spot), building: ghost.building, x, y };
+  const reason = ghost.reason ?? refusal(game, orders);
+  if (reason) return game.say(reason);
+  order(game, orders);
   mark(game, 'build', spot);
+  if (!keepPlacing || ghost.moving) game.ui.ghost = null;
+}
+
+// A line of tiles joined side to side, so nothing slips through a corner and the wall looks whole.
+export function wallTiles(from, to) {
+  const tiles = [{ x: from.x, y: from.y }];
+  let { x, y } = from;
+  const wide = Math.abs(to.x - x), high = Math.abs(to.y - y);
+  for (let done = { x: 0, y: 0 }; done.x < wide || done.y < high;) {
+    if (done.y >= high || (done.x < wide && (done.x + 0.5) * high <= (done.y + 0.5) * wide)) {
+      x += Math.sign(to.x - x);
+      done.x++;
+    } else {
+      y += Math.sign(to.y - y);
+      done.y++;
+    }
+    tiles.push({ x, y });
+  }
+  return tiles;
+}
+
+function layWall(game, keepPlacing) {
+  const tiles = game.ui.wallLine.filter((t) => t.ok).map(({ x, y }) => ({ x, y }));
+  game.ui.wallLine = null;
+  if (!tiles.length) return game.say('No wall can stand there');
+  const middle = tiles[tiles.length >> 1];
+  const orders = { type: 'buildWall', ids: builders(game, tiles[0]), tiles };
+  const reason = refusal(game, orders);
+  if (reason) return game.say(reason);
+  order(game, orders);
+  mark(game, 'build', middle);
   if (!keepPlacing) game.ui.ghost = null;
 }
 
 // What a right-click on this spot would do: { icon, mark, at, commands }, or null.
-export function rightClick(game, target, tile) {
+export function rightClick(game, target, tile, attackMove = false) {
   const chosen = selection(game).filter(mine);
   const units = chosen.filter((e) => e.kind === 'unit');
+  const ids = units.map((e) => e.id);
   const workers = units.filter((e) => e.type === 'villager').map((e) => e.id);
-  const others = units.filter((e) => e.type !== 'villager').map((e) => e.id);
+  const others = fightersIn(units).map((e) => e.id);
   const at = target ? centreOf(target) : tile;
   const spot = { x: Math.round(at.x), y: Math.round(at.y) };
-  const gives = target?.kind === 'resource' ? RESOURCES[target.type].gives
-    : mine(target) && target.type === 'farm' && target.progress >= 1 ? 'food' : null;
-  const unfinished = mine(target) && target.kind === 'building' && target.progress < 1;
+  if (attackMove && ids.length) return { icon: 'sword', mark: 'attack', at: tile, commands: [{ type: 'attackMove', ids, x: Math.round(tile.x), y: Math.round(tile.y) }] };
+  if (units.length && isFoe(target) && target.kind !== 'rubble' && !target.down) {
+    // Rams cannot hit people, so among others they just come along.
+    const able = target.kind === 'building' ? units : units.filter((e) => e.type !== 'ram');
+    const strike = (able.length ? able : units).map((e) => e.id);
+    const commands = [{ type: 'attack', ids: strike, targetId: target.id }];
+    if (strike.length < ids.length) commands.push({ type: 'move', ids: ids.filter((id) => !strike.includes(id)), ...spot });
+    return { icon: 'sword', mark: 'attack', at, commands };
+  }
 
-  if (workers.length && (gives || unfinished)) {
-    const commands = [{ type: gives ? 'gather' : 'construct', ids: workers, targetId: target.id }];
+  const gives = target?.kind === 'resource' ? RESOURCES[target.type].gives
+    : mine(target) && target.progress >= 1 ? { farm: 'food', grove: 'wood' }[target.type] : null;
+  const unfinished = mine(target) && target.kind === 'building' && target.progress < 1;
+  const job = !mine(target) && target?.kind !== 'resource' ? null
+    : unfinished ? { type: 'construct', targetId: target.id }
+      : target.kind === 'rubble' ? { type: 'rebuild', rubbleId: target.id }
+        : isDamaged(game, target) ? { type: 'repair', buildingId: target.id }
+          : gives ? { type: 'gather', targetId: target.id } : null;
+  if (workers.length && job) {
+    const commands = [{ ...job, ids: workers }];
     if (others.length) commands.push({ type: 'move', ids: others, ...spot });
-    return { icon: gives ?? 'build', mark: gives ? 'gather' : 'build', at, commands };
+    const gathers = job.type === 'gather';
+    return { icon: gathers ? gives : 'build', mark: gathers ? 'gather' : 'build', at, commands };
   }
-  if (units.length) {
-    return { icon: 'move', mark: 'move', at, commands: [{ type: 'move', ids: units.map((e) => e.id), ...spot }] };
-  }
-  const keep = chosen.find((e) => e.type === 'keep');
-  if (!keep) return null;
-  const rally = { type: 'rally', buildingId: keep.id, ...spot };
+  if (units.length) return { icon: 'move', mark: 'move', at, commands: [{ type: 'move', ids, ...spot }] };
+  const [trainer] = chosen;
+  if (trainer?.kind !== 'building' || !BUILDINGS[trainer.type].trains) return null;
+  const rally = { type: 'rally', buildingId: trainer.id, ...spot };
   if (gives || unfinished) rally.targetId = target.id;
   return { icon: 'rally', mark: 'rally', at, commands: [rally] };
 }
 
-export function giveOrder(game, target, tile) {
-  const action = rightClick(game, target, tile);
+export function giveOrder(game, target, tile, attackMove = false) {
+  const action = rightClick(game, target, tile, attackMove);
   if (!action) return;
-  for (const command of action.commands) order(game, command);
+  for (const c of action.commands) order(game, c);
   mark(game, action.mark, action.at);
 }
 
@@ -194,13 +414,19 @@ export function attachInput(canvas, game) {
   const keys = new Set();
   const speed = { x: 0, y: 0 };
   let press = null; // where the left button went down on the map
+  let wallFrom = null; // the tile a wall is being dragged from
   let lastClick = { id: null, at: 0 };
   let lastGroup = { key: null, at: 0 };
   let zoomTo = cam.zoom;
 
   const pickAt = (x, y) => pick(game.state, cam, x, y, game.ui);
   // Orders go to the ground, resource or building, so a farm full of workers can still be clicked.
-  const targetAt = (x, y) => pick(game.state, cam, x, y, game.ui, { skipUnits: true });
+  // Enemies are the exception: a soldier in front of a house is what you meant to hit.
+  const targetAt = (x, y) => {
+    const front = pickAt(x, y);
+    return isFoe(front) ? front : pick(game.state, cam, x, y, game.ui, { skipUnits: true });
+  };
+  const tileAt = (x, y) => toTile(cam, x, y);
 
   // The part of the screen a unit's body fills, near enough for boxes.
   const bodyOf = (unit) => {
@@ -257,10 +483,17 @@ export function attachInput(canvas, game) {
     if (inDialog()) return;
     const right = e.button === 2 || (e.button === 0 && e.ctrlKey); // Ctrl+click is a Mac's right-click
     if (right) {
-      if (game.ui.ghost) game.ui.ghost = null;
-      else giveOrder(game, targetAt(e.clientX, e.clientY), toTile(cam, e.clientX, e.clientY));
+      if (!cancelAim()) giveOrder(game, targetAt(e.clientX, e.clientY), tileAt(e.clientX, e.clientY), e.button === 2 && e.ctrlKey && fightersIn(ownUnits(game)).length > 0);
     } else if (e.button === 0) {
-      if (game.ui.ghost) {
+      if (game.ui.aim) {
+        giveOrder(game, targetAt(e.clientX, e.clientY), tileAt(e.clientX, e.clientY), game.ui.aim === 'attackMove');
+        if (!e.shiftKey) game.ui.aim = null;
+      } else if (game.ui.ghost?.building === 'wall' && !game.ui.ghost.moving) {
+        aimGhost(e.clientX, e.clientY);
+        wallFrom = { x: game.ui.ghost.x, y: game.ui.ghost.y };
+        canvas.setPointerCapture(e.pointerId);
+        aimWall();
+      } else if (game.ui.ghost) {
         aimGhost(e.clientX, e.clientY);
         place(game, e.shiftKey);
       } else {
@@ -270,12 +503,21 @@ export function attachInput(canvas, game) {
     }
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (wallFrom && game.ui.ghost) {
+      aimGhost(e.clientX, e.clientY);
+      aimWall();
+    }
     if (!press) return;
     if (game.ui.dragBox || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) {
       game.ui.dragBox = { x0: press.x, y0: press.y, x1: e.clientX, y1: e.clientY };
     }
   });
   canvas.addEventListener('pointerup', (e) => {
+    if (wallFrom) {
+      wallFrom = null;
+      if (game.ui.wallLine) layWall(game, e.shiftKey);
+      return;
+    }
     if (!press) return; // any button: only the last one released sends this event
     const box = game.ui.dragBox;
     press = null;
@@ -286,7 +528,9 @@ export function attachInput(canvas, game) {
   });
   canvas.addEventListener('pointercancel', () => {
     press = null;
+    wallFrom = null;
     game.ui.dragBox = null;
+    game.ui.wallLine = null;
   });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -307,18 +551,30 @@ export function attachInput(canvas, game) {
     pointer.inside = false;
   });
 
+  // Lets go of whatever the pointer is carrying. Says whether there was anything.
+  function cancelAim() {
+    const { ui } = game;
+    const had = Boolean(ui.ghost || ui.aim);
+    ui.ghost = ui.aim = ui.wallLine = wallFrom = null;
+    return had;
+  }
+
+  // Keys that work whatever is selected. What the shown buttons do comes first.
   const hotkeys = {
-    h: () => startPlacing(game, 'house'),
-    f: () => startPlacing(game, 'farm'),
-    v: () => train(game),
-    x: () => stop(game),
+    ...Object.fromEntries(Object.entries(BUILD_KEYS).map(([type, key]) => [key, () => startPlacing(game, type === 'special' ? houseOf(game).special : type)])),
+    v: () => train(game, myKeep(game), 'villager'),
+    q: () => useAbility(game),
+    x: () => command(game, 'stop'),
+    s: () => command(game, 'stop'),
+    g: () => command(game, 'hold'),
+    a: () => fightersIn(ownUnits(game)).length && startAim(game, 'attackMove'),
+    u: () => selectArmy(game),
+    j: () => game.jump(),
     '.': () => nextIdle(game),
+    ',': () => nextIdle(game, 'soldier'),
     k: () => centreOnKeep(game),
     ' ': () => togglePause(game),
-    escape: () => {
-      if (game.ui.ghost) game.ui.ghost = null;
-      else select(game, []);
-    },
+    escape: () => cancelAim() || select(game, []),
   };
   window.addEventListener('keydown', (e) => {
     if (inDialog()) return;
@@ -335,7 +591,8 @@ export function attachInput(canvas, game) {
       keys.add(e.key);
       return;
     }
-    const act = hotkeys[e.key.toLowerCase()];
+    const key = e.key === 'Backspace' ? 'delete' : e.key.toLowerCase();
+    const act = Object.values(actionsFor(game)).flat().find((item) => item.key === key)?.run ?? hotkeys[key];
     if (!act) return;
     e.preventDefault();
     if (!e.repeat) act();
@@ -353,7 +610,12 @@ export function attachInput(canvas, game) {
       const other = BUILDINGS[c.building].size;
       return ghost.x < c.x + other && c.x < ghost.x + size && ghost.y < c.y + other && c.y < ghost.y + size;
     });
-    ghost.reason = planned ? 'You already plan to build there' : canPlace(game.state, ME, ghost.building, ghost.x, ghost.y);
+    ghost.reason = planned ? 'You already plan to build there' : canPlace(game.state, ME, ghost.building, ghost.x, ghost.y, ghost.moving);
+  }
+
+  function aimWall() {
+    const { ghost } = game.ui;
+    game.ui.wallLine = wallTiles(wallFrom, ghost).map((t) => ({ ...t, ok: canPlace(game.state, ME, 'wall', t.x, t.y) === null }));
   }
 
   function scroll(seconds) {
@@ -401,8 +663,9 @@ export function attachInput(canvas, game) {
       icon = ui.ghost.reason ? 'no' : 'build';
     } else if (onMap) {
       ui.hover = pickAt(pointer.x, pointer.y)?.id ?? null;
-      icon = rightClick(game, targetAt(pointer.x, pointer.y), toTile(cam, pointer.x, pointer.y))?.icon ?? '';
+      icon = ui.aim === 'attackMove' ? 'sword' : rightClick(game, targetAt(pointer.x, pointer.y), tileAt(pointer.x, pointer.y))?.icon ?? '';
     }
+    ui.pointer = pointer;
     if (canvas.dataset.cursor !== icon) {
       canvas.dataset.cursor = icon;
       canvas.style.cursor = CURSORS[icon];

@@ -35,26 +35,68 @@ const facts = () => page.evaluate(() => {
   return { tick: state.tick, ...state.empires[0], cam: { ...cam }, selected: [...ui.selected], paused, ghost: ui.ghost && { ...ui.ghost } };
 });
 // Finds an entity by the rules of the page and returns where to click it.
-const spot = (type, skip = []) => page.evaluate(async ([type, skip]) => {
+const spot = (type, skip = [], foe = false) => page.evaluate(async ([type, skip, foe]) => {
   const { toScreen, pick } = await import(new URL('src/ui/view.js', location.href).href);
   const { state, cam, ui } = window.game;
-  const lift = { villager: 10, tree: 14, berries: 4, keep: 40, farm: 0, house: 14 }[type];
+  const lift = { villager: 10, hero: 20, tree: 14, berries: 4, keep: 40, farm: 0, house: 14, swordsman: 14, wall: 4 }[type] ?? 14;
   const spots = [...state.entities.values()]
-    .filter((e) => e.type === type && !skip.includes(e.id) && !(e.empire > 0))
+    .filter((e) => e.type === type && !skip.includes(e.id) && (foe ? e.empire > 0 : !(e.empire > 0)))
     .map((e) => {
-      const half = { keep: 1.5, house: 0.5, farm: 1 }[type] ?? 0;
+      const half = { keep: 1.5, farm: 1, barracks: 1, watchtower: 0.5, house: 0.5 }[type] ?? 0;
       const p = toScreen(cam, e.x + half, e.y + half);
       return { id: e.id, x: p.x, y: p.y - lift * cam.zoom };
     })
     .filter((p) => p.x > 20 && p.x < cam.w - 300 && p.y > 60 && p.y < cam.h - 180 && pick(state, cam, p.x, p.y, ui)?.id === p.id)
     .sort((a, b) => Math.hypot(a.x - cam.w / 2, a.y - cam.h / 2) - Math.hypot(b.x - cam.w / 2, b.y - cam.h / 2));
   return spots[0] ?? null;
-}, [type, skip]);
-const need = async (type, skip) => {
-  const p = await spot(type, skip);
+}, [type, skip, foe]);
+const need = async (type, skip, foe) => {
+  const p = await spot(type, skip, foe);
   assert.ok(p, `no ${type} to click on screen`);
   return p;
 };
+const give = (stocks = { food: 5000, wood: 5000, silver: 5000 }) => page.evaluate((s) => Object.assign(window.game.state.empires[0], s), stocks); // money only
+// Hurries building sites and training along; everything else is played.
+const hurry = () => page.evaluate(() => {
+  for (const e of window.game.state.entities.values()) {
+    if (e.kind !== 'building' || e.empire !== 0) continue;
+    if (e.progress < 1) e.progress = Math.max(e.progress, 0.97);
+    for (const q of e.queue) q.ticksLeft = Math.min(q.ticksLeft, 10);
+    if (e.upgrade) e.upgrade.ticksLeft = Math.min(e.upgrade.ticksLeft, 10);
+  }
+});
+const mine = (type) => page.evaluate((type) => [...window.game.state.entities.values()].filter((e) => e.type === type && e.empire === 0)
+  .map(({ id, x, y, hp, progress, upgrade }) => ({ id, x, y, hp, progress, upgrade })), type);
+const finished = (type, n = 1) => until(([type, n]) => [...window.game.state.entities.values()]
+  .filter((e) => e.type === type && e.empire === 0 && !(e.progress < 1)).length >= n, [type, n], 40000);
+const text = (q) => page.locator(q).innerText();
+// Brings something into view and clicks it.
+async function choose(id) {
+  await page.keyboard.press('Escape');
+  await page.evaluate((id) => {
+    const e = window.game.state.entities.get(id) ?? window.game.state.rubble.find((r) => r.id === id);
+    Object.assign(window.game.cam, { x: e.x + 2, y: e.y + 2 });
+  }, id);
+  await page.waitForTimeout(120);
+  const p = await page.evaluate(async (id) => {
+    const { toScreen, pick } = await import(new URL('src/ui/view.js', location.href).href);
+    const { state, cam, ui } = window.game;
+    const e = state.entities.get(id) ?? state.rubble.find((r) => r.id === id);
+    for (let dx = 0; dx < 3; dx += 0.5) for (let dy = 0; dy < 3; dy += 0.5) {
+      const p = toScreen(cam, e.x + dx, e.y + dy);
+      if (pick(state, cam, p.x, p.y, ui)?.id === id) return p;
+    }
+    return null;
+  }, id);
+  assert.ok(p, 'nothing of it can be clicked');
+  await click(p);
+  assert.deepEqual((await facts()).selected, [id]);
+}
+// Puts an enemy next to one of our things, as if it had marched there.
+const enemyAt = (type, x, y, empire = 1) => page.evaluate(async ([type, x, y, empire]) => {
+  const { addUnit } = await import(new URL('src/sim/economy.js', location.href).href);
+  return addUnit(window.game.state, type, empire, x, y).id;
+}, [type, x, y, empire]);
 const click = async (p, options) => { await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y, options); };
 // Moves the pointer about until the outline says the building fits.
 async function placeSomewhere(options = {}) {
@@ -82,14 +124,39 @@ const check = async (name, run) => {
 try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await until(() => window.game?.state);
-  await page.evaluate(() => window.game.newMap(7));
 
-  await check('waits behind the opening screen until Start', async () => {
+  await check('the four races can be chosen with mouse and keyboard, and the last choice is remembered', async () => {
     await page.waitForTimeout(400);
     assert.equal((await facts()).tick, 0);
     await shot('start');
     await page.getByRole('button', { name: 'Start' }).click();
+    const lead = page.locator('#races .primary');
+    for (const [i, race] of ['Humans', 'Angels', 'Elves', 'Undead'].entries()) {
+      if (i) await page.locator('header .new-land').click();
+      if (i % 2) await page.locator('.race').nth(i).click();
+      else for (let n = 0; n < (i ? 1 : 0); n++) await page.keyboard.press('ArrowRight');
+      assert.equal(await lead.innerText(), `Lead the ${race}`);
+      assert.equal(await page.locator('.only li').count(), 5);
+      await page.waitForTimeout(250);
+      await shot(`race-${race}`);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#races *')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width && !e.closest('.picture') && (r.bottom > innerHeight || r.right > innerWidth || r.top < 0);
+      }).length), 0, 'the choice fits the window');
+      if (i % 2) await lead.click();
+      else await page.keyboard.press('Enter');
+      await until((i) => window.game.state.tick > 3 && window.game.state.empires[0].house === i, i);
+      assert.equal(await text('#hero .ability b'), ['Red Hour', 'Unbroken Vow', 'The Hunt', 'Golden Tongue'][i]);
+    }
+    await page.reload();
+    await until(() => window.game?.state);
+    await page.getByRole('button', { name: 'Start' }).click();
+    assert.equal(await lead.innerText(), 'Lead the Undead');
+    await page.keyboard.press('Escape');
+    assert.ok(await lead.isVisible(), 'there is no land to go back to yet');
+    await page.locator('.race').first().dblclick();
     await until(() => window.game.state.tick > 3);
+    await page.evaluate(() => window.game.newMap(7, 0));
   });
 
   await check('villager chops wood on right-click', async () => {
@@ -302,13 +369,13 @@ try {
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
-  await check('news when a source runs out, and an ending with a rank', async () => {
-    await page.evaluate(() => { // leave one villager on the very last deer
+  await check('news when a source runs out', async () => {
+    await page.evaluate(() => { // leave one villager on the last deer around
       const { state, ui } = window.game;
       const all = [...state.entities.values()];
-      const deer = all.filter((e) => e.type === 'deer');
-      for (const d of deer.slice(1)) state.entities.delete(d.id);
       const worker = all.find((e) => e.type === 'villager' && e.empire === 0);
+      const deer = all.filter((e) => e.type === 'deer' && Math.hypot(e.x - worker.x, e.y - worker.y) < 35); // the rivals keep theirs
+      for (const d of deer.slice(1)) state.entities.delete(d.id);
       Object.assign(deer[0], { x: Math.round(worker.x) + 1, y: Math.round(worker.y), amount: 0.2 });
       ui.selected = new Set([worker.id]);
       window.game.pending.push({ type: 'gather', empire: 0, ids: [worker.id], targetId: deer[0].id });
@@ -316,12 +383,272 @@ try {
     await until(() => /^The deer are gone\. \d+ villagers? (is|are) idle\.$/.test(document.getElementById('message').textContent));
     assert.ok(await page.locator('#idle.pulse').count());
     await shot('idle-news');
-    await page.evaluate(() => { for (let i = 0; i < 7; i++) window.game.goals.done.add(i); });
-    await until(() => !document.getElementById('victory').hidden);
-    assert.match(await page.locator('#victory').innerText(), /Lord of Embers[^]*Finished in \d:\d\d/);
-    assert.equal(await page.evaluate(() => document.getElementById('goals').open), false);
+  });
+
+  await check('a barracks is built, trains soldiers with keys and buttons, and sends them to its flag', async () => {
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await give();
+    await page.keyboard.press('b');
+    await placeSomewhere();
+    await until(() => [...window.game.state.entities.values()].some((e) => e.type === 'barracks' && e.empire === 0));
+    await page.keyboard.press('h');
+    await placeSomewhere();
+    await page.waitForTimeout(200);
+    await hurry();
+    await finished('barracks');
+    await finished('house');
+    await choose((await mine('barracks'))[0].id);
+    await page.keyboard.press('z');
+    await page.click('[data-act=archer]');
+    await page.click('[data-act=greatblade]');
+    await until(() => document.querySelectorAll('.queue li').length === 3);
+    await page.click('[data-act=rally]');
+    await page.mouse.click(640, 120);
+    await page.waitForTimeout(150);
+    assert.ok(await page.evaluate(() => [...window.game.state.entities.values()].find((e) => e.type === 'barracks' && e.empire === 0).rally));
+    await shot('barracks');
+    for (const type of ['swordsman', 'archer', 'greatblade']) {
+      await hurry();
+      await finished(type);
+    }
+  });
+
+  await check('soldiers attack an enemy on right-click, march with A, stop with S and hold with G', async () => {
+    const [sword] = await mine('swordsman');
+    await page.keyboard.press('u');
+    assert.equal((await facts()).selected.length, 4, 'U selects the whole army');
+    assert.equal(await page.locator('[data-kind]').count(), 4);
+    await shot('army');
+    const order = () => page.evaluate((id) => window.game.state.entities.get(id).order?.type, sword.id);
+    await page.keyboard.press('g');
+    await page.waitForTimeout(150);
+    assert.equal(await order(), 'hold');
+    await page.keyboard.press('s');
+    await page.waitForTimeout(150);
+    assert.notEqual(await order(), 'hold');
+    await page.keyboard.press('a');
+    await page.mouse.move(700, 300);
+    await page.waitForTimeout(80);
+    assert.equal(await page.evaluate(() => document.getElementById('world').dataset.cursor), 'sword');
+    await page.mouse.click(700, 300);
+    await page.waitForTimeout(150);
+    assert.equal(await order(), 'attackMove');
+    await page.keyboard.press('s');
+    const at = await page.evaluate((id) => { const { x, y } = window.game.state.entities.get(id); window.game.cam.x = x; window.game.cam.y = y; return { x, y }; }, sword.id);
+    const foe = await enemyAt('ram', Math.round(at.x) + 4, Math.round(at.y));
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Space'); // so that nobody walks off under the pointer
+    const target = await need('ram', [], true);
+    assert.equal(target.id, foe);
+    await page.mouse.move(target.x, target.y);
+    await page.waitForTimeout(80);
+    assert.equal(await page.evaluate(() => document.getElementById('world').dataset.cursor), 'sword');
+    await page.mouse.click(target.x, target.y, { button: 'right' });
+    await page.keyboard.press('Space');
+    await until((id) => window.game.state.entities.get(id).order?.type === 'attack', sword.id);
+    await until((id) => !window.game.state.entities.has(id), foe);
+  });
+
+  await check('Q uses the ability, which then has to recover', async () => {
+    assert.ok(await page.locator('.ability.ready').count());
+    await page.keyboard.press('q');
+    await until(() => document.querySelector('#hero .ability.active'));
+    await shot('ability');
+    await page.click('.face');
+    await page.waitForTimeout(100);
+    assert.equal(await text('.card h2'), 'Brannoch Vael');
+    await page.click('#hero .ability', { force: true });
+    await until(() => /^Ready in \d+ seconds$/.test(document.getElementById('message').textContent));
+  });
+
+  await check('a fallen hero can be brought back for silver', async () => {
+    await give();
+    const [h] = await mine('hero');
+    await enemyAt('swordsman', Math.round(h.x) + 1, Math.round(h.y));
+    await page.evaluate((id) => { window.game.state.entities.get(id).hp = 1; }, h.id);
+    await until(() => !document.querySelector('.fallen').hidden);
+    assert.match(await text('#alerts'), /Brannoch Vael has fallen/);
+    await shot('fallen');
+    await page.click('#recover');
+    await until(() => document.querySelector('.fallen').hidden);
+  });
+
+  await check('a dragged wall shows its price and is built', async () => {
+    await page.evaluate(() => window.game.newMap(11, 0));
+    await give();
+    await page.keyboard.press('l');
+    let laid = 0;
+    for (const [x, y] of [[300, 260], [760, 240], [420, 480], [820, 430]]) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 150, y + 10, { steps: 6 });
+      await page.waitForTimeout(100);
+      laid = await page.evaluate(() => window.game.ui.wallLine.filter((t) => t.ok).length);
+      if (laid > 3) break;
+      await page.mouse.move(1250, 60);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await page.keyboard.press('l');
+    }
+    assert.ok(laid > 3);
+    assert.match(await text('#hint'), new RegExp(`${laid} tiles\\s+${laid * 5}`));
+    await shot('wall');
+    await page.mouse.up();
+    await until((n) => [...window.game.state.entities.values()].filter((e) => e.type === 'wall').length === n, laid);
+  });
+
+  await check('each race turns a watchtower into its own turrets', async () => {
+    for (const [house, turrets] of [['skewer', 'dragon'], ['bell', 'sunlance'], ['thorn', 'hive'], ['pyre', 'soulwell']].entries()) {
+      await page.evaluate((house) => window.game.newMap(7, house), house);
+      await give();
+      await page.keyboard.press('w');
+      await placeSomewhere();
+      await page.waitForTimeout(200);
+      await hurry();
+      await finished('watchtower');
+      const [tower] = await mine('watchtower');
+      await choose(tower.id);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.rich')].map((b) => b.dataset.act)), turrets);
+      await page.hover(`[data-act=${turrets[1]}]`);
+      await page.waitForTimeout(150);
+      await shot(`tower-${house}`);
+      if (house % 2) await page.click(`[data-act=${turrets[1]}]`);
+      else await page.keyboard.press('c');
+      await until((id) => window.game.state.entities.get(id).upgrade, tower.id);
+      await hurry();
+      await finished(turrets[1]);
+      await shot(`turret-${house}`);
+    }
+  });
+
+  await check('a building is moved with M, and by its button', async () => {
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await give();
+    await page.keyboard.press('h');
+    await placeSomewhere();
+    await page.waitForTimeout(200);
+    await hurry();
+    await finished('house');
+    const [before] = await mine('house');
+    await choose(before.id);
+    await page.keyboard.press('m');
+    await page.mouse.move(700, 200);
+    await page.waitForTimeout(80);
+    await shot('moving');
+    await placeSomewhere();
+    await until(({ id, x, y }) => { const b = window.game.state.entities.get(id); return b.x !== x || b.y !== y; }, before);
+    assert.deepEqual((await facts()).selected, [before.id], 'it stays selected');
+    await page.waitForTimeout(100);
+    await hurry();
+    await finished('house');
+    await page.click('[data-act=move]');
+    assert.equal((await facts()).ghost.building, 'house');
+    await page.keyboard.press('Escape');
+  });
+
+  await check('a damaged building is repaired with a right-click and with R', async () => {
+    const [house] = await mine('house');
+    for (const way of ['key', 'click']) {
+      await page.evaluate((id) => { window.game.state.entities.get(id).hp = 700; }, house.id);
+      if (way === 'key') {
+        await choose(house.id);
+        await page.waitForTimeout(150);
+        await page.keyboard.press('r');
+      } else {
+        await page.keyboard.press('k');
+        await page.waitForTimeout(100);
+        await click(await need('villager'));
+        await click(await need('house'), { button: 'right' });
+      }
+      await until((id) => window.game.state.entities.get(id).hp >= 800, house.id, 40000);
+    }
+  });
+
+  await check('an attack raises one alarm, J jumps there, and a lost building can be rebuilt from its rubble', async () => {
+    const [house] = await mine('house');
+    await page.evaluate(() => { window.game.cam.x = window.game.cam.y = 64; });
+    const raiders = [];
+    for (const [dx, dy] of [[-1, 0], [-1, 1], [2, 0]]) raiders.push(await enemyAt('swordsman', house.x + dx, house.y + dy, 2));
+    await page.evaluate(([ids, targetId]) => { // the raiders' orders, given as a rival would
+      window.game.state.entities.get(targetId).hp = 120;
+      window.game.pending.push({ type: 'attack', empire: 2, ids, targetId });
+    }, [raiders, house.id]);
+    await until(() => document.querySelector('#alerts li'));
+    assert.match(await text('#alerts'), / is attacking your /);
+    await shot('alert');
+    await page.keyboard.press('j');
+    const { cam } = await facts();
+    assert.ok(Math.hypot(cam.x - house.x, cam.y - house.y) < 6, 'J goes to the alarm');
+    await until((id) => !window.game.state.entities.has(id), house.id, 40000);
+    await until(() => document.getElementById('alerts').innerText.includes('You lost your house'));
+    await shot('lost');
+    await page.evaluate((ids) => { for (const id of ids) window.game.state.entities.delete(id); }, raiders);
+    const rubble = await page.evaluate(() => window.game.state.rubble.find((r) => r.empire === 0 && r.type === 'house').id);
+    await choose(rubble);
+    assert.match(await text('.card h2'), /Ruined house/);
+    await shot('rubble');
+    await page.keyboard.press('r');
+    await until(() => [...window.game.state.entities.values()].some((e) => e.type === 'house' && e.empire === 0));
+    await hurry();
+    await finished('house');
+  });
+
+  await check('demolishing asks for a second click', async () => {
+    const [house] = await mine('house');
+    await choose(house.id);
+    await page.click('[data-act=demolish]');
+    await page.waitForTimeout(150);
+    assert.equal(await text('[data-act=demolish] .label'), 'Sure?');
+    assert.equal((await mine('house')).length, 1);
+    await page.click('[data-act=demolish]');
+    await until((id) => !window.game.state.entities.has(id), house.id);
+  });
+
+  await check('a rival that breaks is logged once and the game goes on', async () => {
+    const before = errors.length;
+    await page.evaluate(() => { window.game.state.ai[1] = null; });
+    const { tick } = await facts();
+    await until((t) => window.game.state.tick > t + 20, tick);
+    assert.ok(await page.locator('#fault').isHidden());
+    assert.ok(errors.length <= before + 1);
+    errors.length = before;
+    await page.evaluate(() => { window.game.state.ai[1] = {}; });
+  });
+
+  const fell = (empires) => page.evaluate((empires) => { // leaves each keep one blow from falling, with someone there to strike it
+    for (const e of [...window.game.state.entities.values()]) if (e.type === 'keep' && empires.includes(e.empire)) e.hp = 1;
+  }, empires);
+  const strikeKeep = async (empire, by) => {
+    const keep = await page.evaluate((empire) => { const { id, x, y } = [...window.game.state.entities.values()].find((e) => e.type === 'keep' && e.empire === empire); return { id, x, y }; }, empire);
+    await fell([empire]);
+    const id = await enemyAt('swordsman', keep.x - 1, keep.y + 1, by);
+    await page.evaluate(([id, targetId, empire]) => window.game.pending.push({ type: 'attack', empire, ids: [id], targetId }), [id, keep.id, by]);
+    await until((empire) => !window.game.state.empires[empire].alive, empire);
+  };
+
+  await check('victory after the last rival keep, with the best time kept', async () => {
+    await page.evaluate(() => window.game.newMap(7, 3));
+    for (const empire of [1, 2, 3]) await strikeKeep(empire, 0);
+    await until(() => !document.getElementById('ending').hidden);
+    const said = await text('#ending');
+    assert.match(said, /The land is yours[^]*\d:\d\d[^]*fastest conquest with the Undead/i);
+    assert.equal(await page.locator('#empires .out').count(), 3);
     await shot('victory');
-    await page.click('#keep-playing');
+    await page.click('#keep-watching');
+    await until(() => document.getElementById('ending').hidden);
+  });
+
+  await check('defeat when the keep falls, with the choice to watch on or start again', async () => {
+    await page.evaluate(() => window.game.newMap(7, 1));
+    await strikeKeep(0, 2);
+    await until(() => !document.getElementById('ending').hidden);
+    assert.match(await text('#ending'), /Your keep has fallen/);
+    await shot('defeat');
+    await page.click('#keep-watching');
+    const { tick } = await facts();
+    await until((t) => window.game.state.tick > t + 5, tick);
+    assert.ok(await page.locator('#ending').isHidden());
+    await page.evaluate(() => window.game.newMap(7, 0));
   });
 
   await check('minimap moves the view', async () => {
@@ -332,14 +659,17 @@ try {
     await page.keyboard.press('k');
   });
 
-  await check('new land asks first', async () => {
+  await check('new land offers the races again, and can be left alone', async () => {
     const { tick } = await facts();
     await page.locator('header .new-land').click();
+    assert.ok(await page.locator('.warning').isVisible());
     await page.getByRole('button', { name: 'Stay here' }).click();
     assert.ok((await facts()).tick >= tick);
+    await until((t) => window.game.state.tick > t + 10, tick);
+    const later = (await facts()).tick;
     await page.locator('header .new-land').click();
-    await page.getByRole('button', { name: 'Start a new land' }).click();
-    await until((t) => window.game.state.tick < t, tick);
+    await page.locator('#races .primary').click();
+    await until((t) => window.game.state.tick < t, later);
   });
 
   assert.deepEqual(errors, []);

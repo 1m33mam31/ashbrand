@@ -1,13 +1,22 @@
-import { BUILDINGS, HERO_AURA, UNITS } from '../sim/data.js';
+import { BUILDINGS, HERO_AURA, HOUSES, UNITS, buildingOf } from '../sim/data.js';
 import { isInspired } from '../sim/economy.js';
 import { makeRng } from '../sim/map.js';
-import { BLOOD, BONE, EMPIRES, INK, beginFrame, blob, cached, dark, fill, hash, hatch, iso, limb, markOn, mix, newCanvas, path, sprite, symbol } from './art.js';
-import { CHIMNEYS, FLAGS, OUTLINES, STAGES, VARIANTS, buildingHeight, buildingSprite, yardSprite } from './art-buildings.js';
+import { canSee } from '../sim/sight.js';
+import { BLOOD, BONE, EMPIRES, INK, beginFrame, cached, dark, fill, hash, hatch, iso, limb, markOn, mix, newCanvas, path, symbol } from './art.js';
+import { buildingHeight, buildingOutline, drawBuilding, spriteOf, yardSprite } from './art-buildings.js';
+import { bodyMark, drawBeam, drawEvent, drawFire, drawImpact, drawShot, drawToll, groundMark, standing } from './art-effects.js';
 import { drawFog, drawGround, drawTone } from './art-ground.js';
 import { TREES, TREE_SIZES, berrySprite, deerSprite, mineSprite, planRuins, ruinSprite, treeSprite } from './art-nature.js';
+import { paintCaptain } from './art-portraits.js';
+import { sightVeil } from './art-sight.js';
 import { ANIMS, STRIDE, bust, unitSprite } from './art-units.js';
 
 export { EMPIRES };
+
+const ME = 0;
+// A house is a race: it decides colour, symbol and every shape. Tests and old fixtures may leave it out.
+const houseOf = (state, empire) => state.empires?.[empire]?.house ?? empire ?? 0;
+const visible = (state, e, ui) => ui?.reveal || !state.sight || canSee(state, ME, e);
 
 // ---- where things are --------------------------------------------------
 export function toScreen(cam, x, y) {
@@ -48,7 +57,11 @@ const treeSize = (e) => hash(e.x, e.y, 3) % TREE_SIZES.length;
 const box = (l, t, r, b) => [[l, t], [r, t], [r, b], [l, b]];
 const SHAPES = {
   villager: box(-11, -40, 12, 6),
-  hero: box(-19, -64, 20, 7),
+  hero: box(-21, -72, 22, 7),
+  foot: box(-13, -50, 14, 6),
+  cavalry: box(-25, -74, 36, 6),
+  bloodrider: box(-25, -82, 38, 6),
+  ram: box(-36, -72, 38, 24),
   tree: [[-9, 7], [-8, -28], [-24, -40], [-16, -72], [0, -88], [16, -72], [24, -40], [8, -28], [9, 7]],
   berries: box(-27, -27, 27, 13),
   deer: box(-19, -46, 28, 5),
@@ -62,17 +75,19 @@ function within(pts, x, y) {
   }
   return inside;
 }
-function hits(e, dx, dy, zoom) { // dx, dy: pixels at zoom 1 from the entity's base point
+const shapeOf = (type) => SHAPES[type] ?? SHAPES.foot;
+const wallish = (e) => e.type === 'wall' || e.type === 'gate';
+function hits(e, dx, dy, zoom, house = 0) { // dx, dy: pixels at zoom 1 from the entity's base point
   if (e.kind === 'building') {
     const half = BUILDINGS[e.type].size / 2;
     if (Math.abs(dx) / 32 + Math.abs(dy) / 16 <= half * 2) return true;
-    const tall = e.progress >= 1 ? Infinity : 8 + e.progress * buildingHeight(e.type);
-    return -dy < tall && within(OUTLINES[e.type], dx, dy);
+    const high = buildingHeight(e.type, house);
+    return -dy < (e.progress >= 1 ? high : Math.min(high, 8 + e.progress * high)) && within(buildingOutline(e.type, house), dx, dy);
   }
   if (e.type === 'tree') { const s = TREE_SIZES[treeSize(e)]; return within(SHAPES.tree, dx / s, dy / s); }
   if (e.kind === 'unit') { // a little forgiving when zoomed out
     const pad = Math.max(0, 5 / zoom - 5);
-    const [[l, t], , [r, b]] = SHAPES[e.type];
+    const [[l, t], , [r, b]] = shapeOf(e.type);
     return dx >= l - pad && dx <= r + pad && dy >= t - pad && dy <= b + pad;
   }
   return within(SHAPES[e.type], dx, dy);
@@ -81,18 +96,27 @@ export function pick(state, cam, sx, sy, ui, { skipUnits = false } = {}) {
   let best = null, rank = -Infinity;
   for (const e of state.entities.values()) {
     if (skipUnits && e.kind === 'unit') continue;
+    if (!visible(state, e, ui)) continue;
     const p = place(e, ui);
     const s = toScreen(cam, p.x, p.y);
-    if (!hits(e, (sx - s.x) / cam.zoom, (sy - s.y) / cam.zoom, cam.zoom)) continue;
+    if (!hits(e, (sx - s.x) / cam.zoom, (sy - s.y) / cam.zoom, cam.zoom, houseOf(state, e.empire))) continue;
     const score = p.x + p.y + (e.kind === 'unit' ? 1e6 : e.type === 'farm' ? -1e6 : 0);
     if (score > rank) [best, rank] = [e, score];
   }
+  if (best && best.type !== 'farm') return best;
+  const t = toTile(cam, sx, sy);
+  for (const r of state.rubble ?? []) {
+    const { size } = BUILDINGS[r.type];
+    if (t.x >= r.x - 0.5 && t.y >= r.y - 0.5 && t.x < r.x + size - 0.5 && t.y < r.y + size - 0.5 && seenTile(state, ui, r)) return { kind: 'rubble', ...r };
+  }
   return best;
 }
+const seenTile = (state, ui, { x, y }, least = 1) => ui?.reveal || !state.sight || state.sight[ME][Math.round(y) * state.map.size + Math.round(x)] >= least;
 
 // ---- how each thing looks right now ------------------------------------
 const facing = new WeakMap();
-const WORK = { tree: 'chop', mine: 'mine', berries: 'pick', deer: 'carve', farm: 'farm' };
+const WORK = { tree: 'chop', mine: 'mine', berries: 'pick', deer: 'carve', farm: 'farm', grove: 'chop' };
+const isOn = (state, until) => until > state.tick;
 function unitLook(e, x, y, state, ui, clock) {
   let f = facing.get(e);
   if (!f) facing.set(e, f = { left: hash(e.id, 1) % 2 === 0, back: false, x, y, walked: 0 });
@@ -102,24 +126,32 @@ function unitLook(e, x, y, state, ui, clock) {
   const p = ui.prev?.get(e.id);
   let dx = p ? e.x - p.x : 0, dy = p ? e.y - p.y : 0;
   let anim = 'idle';
-  if (Math.abs(dx) + Math.abs(dy) > 0.002) anim = 'walk';
-  else if (e.order?.targetId != null && !e.path?.length) {
+  const since = state.tick + (ui.alpha ?? 0) - (e.hitAt ?? -1e9);
+  const { reload = 20 } = UNITS[e.type];
+  const pace = reload / (isOn(state, e.buffs?.hunt) ? 1.3 : 1) / (isOn(state, e.buffs?.redHour) ? 2 : 1);
+  if (e.down) anim = 'down';
+  else if (Math.abs(dx) + Math.abs(dy) > 0.002) anim = 'walk';
+  else if (since < pace * 1.15 && e.type !== 'villager') {
+    anim = 'strike';
+    if (e.facing) ({ x: dx, y: dy } = e.facing);
+  } else if (e.order?.targetId != null && !e.path?.length) {
     const target = state.entities.get(e.order.targetId);
     if (target) {
-      anim = e.order.type === 'construct' ? 'hammer' : WORK[target.type] ?? 'idle';
+      if (e.type === 'villager') anim = ['construct', 'repair', 'attack'].includes(e.order.type) ? 'hammer' : WORK[target.type] ?? 'idle';
       const c = place(target);
       dx = c.x - e.x;
       dy = c.y - e.y;
     }
-  }
+  } else if (since < 60 && e.facing) ({ x: dx, y: dy } = e.facing);
   const right = dx - dy, down = dx + dy;
   if (Math.abs(right) > 0.02) f.left = right < 0;
   if (Math.abs(right) + Math.abs(down) > 0.02) f.back = down < -0.02;
-  if (e.type === 'hero' && anim !== 'walk') anim = 'idle';
   const { frames, ms } = ANIMS[anim];
-  const turn = anim === 'walk' ? f.walked / STRIDE[e.type] : clock / ms;
-  const frame = Math.floor(((turn + (hash(e.id, 7) % 100) / 100) % 1) * frames);
-  return { anim, frame, left: f.left, view: f.back ? 'back' : 'front' };
+  let turn = clock / (ms ?? 1) + (hash(e.id, 7) % 100) / 100;
+  if (anim === 'walk') turn = f.walked / (STRIDE[e.type] ?? 42) + (hash(e.id, 7) % 100) / 100;
+  if (anim === 'strike') turn = Math.min(0.999, Math.max(0, since / pace));
+  f.view = f.back && anim !== 'down' ? 'back' : 'front';
+  return { anim, frame: Math.floor((turn % 1) * frames), left: f.left, view: f.view };
 }
 
 const ruins = new WeakMap();
@@ -128,9 +160,6 @@ function ruinsOf(map) {
   if (!list) ruins.set(map, list = planRuins(map));
   return list;
 }
-const stageOf = (e) => (e.progress >= 1 ? STAGES : Math.max(0, Math.min(STAGES - 1, Math.floor(e.progress * STAGES))));
-const variantOf = (e) => hash(e.x, e.y, 11) % VARIANTS[e.type];
-
 function still() {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
@@ -161,18 +190,17 @@ function brackets(ctx, x, y, half, colour, w) {
     }
   }
 }
-const RADIUS = { villager: 14, hero: 24, tree: 18, berries: 29, deer: 21, mine: 36 };
+const RADIUS = { villager: 14, hero: 26, foot: 16, cavalry: 27, bloodrider: 27, ram: 38, tree: 18, berries: 29, deer: 21, mine: 36 };
 function circle(ctx, e, x, y, colour, w, alpha) {
   if (e.kind === 'building') brackets(ctx, x, y, BUILDINGS[e.type].size / 2 + 0.06, colour, w);
-  else ring(ctx, x, y + 1, RADIUS[e.type], colour, w, alpha);
+  else ring(ctx, x, y + 1, RADIUS[e.type] ?? RADIUS.foot, colour, w, alpha);
 }
 function bar(ctx, x, y, w, share, colour) {
+  const h = w < 30 ? 2.4 : 3.4;
   ctx.fillStyle = INK;
-  ctx.fillRect(x - w / 2 - 1.2, y - 1.2, w + 2.4, 5.6);
-  ctx.fillStyle = '#4a4038';
-  ctx.fillRect(x - w / 2, y, w, 3.2);
+  ctx.fillRect(x - w / 2 - 1.1, y - 1.1, w + 2.2, h + 2.2);
   ctx.fillStyle = colour;
-  ctx.fillRect(x - w / 2, y, w * Math.max(0, Math.min(1, share)), 3.2);
+  ctx.fillRect(x - w / 2, y, w * Math.max(0, Math.min(1, share)), h);
 }
 function wavingFlag(ctx, empire, x, y, w, h, now, pole) {
   const c = EMPIRES[empire].colour;
@@ -208,20 +236,25 @@ function putFlipped(ctx, s, x, y, left) {
   put(ctx, s, x, y);
   ctx.transform(-1, 0, 0, 1, 2 * x, 0);
 }
-function putShadow(ctx, s, x, y) {
-  if (s.shadow) ctx.drawImage(s.shadow, x + s.sl, y + s.st, s.shadow.w, s.shadow.h);
+function putShadow(ctx, s, x, y, left) {
+  if (s?.shadow) ctx.drawImage(s.shadow, x + s.sl, y + s.st, s.shadow.w, s.shadow.h);
 }
-function reddened(s, name) {
-  return cached('red ' + name, () => {
-    const img = newCanvas(s.img.width, s.img.height);
-    const g = img.getContext('2d');
-    g.drawImage(s.img, 0, 0);
-    g.globalCompositeOperation = 'source-atop';
-    g.globalAlpha = 0.62;
-    g.fillStyle = BLOOD;
-    g.fillRect(0, 0, img.width, img.height);
-    return { ...s, img };
-  });
+
+// ---- buildings, drawn by art-buildings.js ---------------------------------
+const NEXT = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+let walls = { state: null, tick: -1, at: new Map() }; // where walls stand, so neighbours can join up
+function neighboursOf(state, e) {
+  if (walls.state !== state || walls.tick !== state.tick) {
+    walls = { state, tick: state.tick, at: new Map() };
+    for (const b of state.entities.values()) if (b.kind === 'building' && wallish(b)) walls.at.set(b.y * 128 + b.x, b.empire);
+  }
+  return NEXT.reduce((bits, [dx, dy], i) => bits | (walls.at.get((e.y + dy) * 128 + e.x + dx) === e.empire ? 1 << i : 0), 0);
+}
+function paintBuilding(ctx, b, house, x, y, options) {
+  ctx.save();
+  ctx.translate(x, y);
+  drawBuilding(ctx, b, house, options);
+  ctx.restore();
 }
 
 // ---- the picture -------------------------------------------------------
@@ -234,6 +267,9 @@ export function draw(ctx, state, cam, ui) {
   const ratio = ctx.getTransform().a || 1;
   const scale = zoom * ratio;
   const hint = 1 / Math.min(1.5, Math.max(0.6, zoom)); // keeps rings and bars readable at any zoom
+  const tick = state.tick + (ui.alpha ?? 0);
+  const veiled = !ui.reveal && state.sight ? state.sight[ME] : null;
+  latest = ui;
 
   ctx.save();
   ctx.lineJoin = ctx.lineCap = 'round';
@@ -243,26 +279,33 @@ export function draw(ctx, state, cam, ui) {
   ctx.translate(ox, oy);
   ctx.scale(zoom, zoom);
   const view = { l: -ox / zoom, t: -oy / zoom, r: (w - ox) / zoom, b: (h - oy) / zoom };
-  drawGround(ctx, state.map, view, scale);
+  drawGround(ctx, state.map, view, scale, veiled);
 
   // Gather what is on screen.
-  const list = [], flat = [], tall = [], bars = [];
+  const list = [], flat = [], tall = [], bars = [], people = [];
+  const mended = new Set();
+  for (const e of state.entities.values()) if (e.order?.type === 'repair' && !e.path?.length) mended.add(e.order.targetId);
   const seen = (x, y, side, up, down) => x > view.l - side && x < view.r + side && y > view.t - down && y < view.b + up;
   for (const e of state.entities.values()) {
     const c = place(e, ui);
     const x = (c.x - c.y) * 32, y = (c.x + c.y) * 16;
     if (e.kind === 'building') {
-      if (!seen(x, y, 300, 250, 100)) continue;
-      const s = buildingSprite(e.type, e.empire, scale, stageOf(e), variantOf(e));
-      const item = { e, x, y, s, key: c.x + c.y };
+      if (!seen(x, y, 300, 250, 100) || !visible(state, e, ui)) continue;
+      const item = { e, x, y, key: c.x + c.y, house: houseOf(state, e.empire), high: buildingHeight(e.type, houseOf(state, e.empire)) };
+      item.options = { now: calm ? 0 : now, tick, hurt: Math.max(0, 1 - e.hp / hpOf(e, item.house)), neighbours: wallish(e) ? neighboursOf(state, e) : 0, still: calm, mending: mended.has(e.id) };
       if (e.type === 'farm') flat.push(item);
       else { list.push(item); tall.push(item); }
     } else if (seen(x, y, 90, 100, 40)) {
       if (e.kind === 'unit') {
+        if (!visible(state, e, ui)) continue;
+        const house = houseOf(state, e.empire);
         const look = unitLook(e, x, y, state, ui, clock);
-        const s = unitSprite(e.type, e.empire, scale, look.view, look.anim, look.frame, e.type === 'hero' ? 0 : e.id % 3);
-        list.push({ e, x: Math.round(x * scale) / scale, y: Math.round(y * scale) / scale, s, key: c.x + c.y + 0.01, left: look.left });
+        const s = unitSprite(e.type, house, scale, look.view, look.anim, look.frame, e.type === 'villager' ? e.id % 3 : e.risen ? 1 : 0);
+        const item = { e, house, x: Math.round(x * scale) / scale, y: Math.round(y * scale) / scale, s, key: c.x + c.y + 0.01, left: look.left };
+        list.push(item);
+        people.push(item);
       } else {
+        if (!visible(state, e, ui)) continue;
         const n = hash(e.x, e.y, 2);
         let s;
         if (e.type === 'tree') s = treeSprite(n % TREES, scale, treeSize(e));
@@ -275,16 +318,34 @@ export function draw(ctx, state, cam, ui) {
   }
   for (const r of ruinsOf(state.map)) {
     const x = (r.x - r.y) * 32, y = (r.x + r.y) * 16;
-    if (seen(x, y, 90, 100, 40)) list.push({ x, y, s: ruinSprite(r.kind, r.variant, scale), key: r.x + r.y });
+    if (seen(x, y, 90, 100, 40) && seenTile(state, ui, r)) list.push({ x, y, s: ruinSprite(r.kind, r.variant, scale), key: r.x + r.y });
   }
   list.sort((a, b) => a.key - b.key);
 
   // On the ground: worn earth, fields, shadows, rings, order marks.
-  for (const i of tall) put(ctx, yardSprite(BUILDINGS[i.e.type].size, scale), i.x, i.y);
-  for (const i of flat) put(ctx, i.s, i.x, i.y);
+  for (const i of tall) if (!wallish(i.e)) put(ctx, yardSprite(BUILDINGS[i.e.type].size, scale), i.x, i.y);
+  for (const i of flat) paintBuilding(ctx, i.e, i.house, i.x, i.y, i.options);
+  for (const r of state.rubble ?? []) {
+    const half = (BUILDINGS[r.type].size - 1) / 2;
+    const x = (r.x - r.y) * 32, y = (r.x + r.y + half * 2) * 16;
+    if (!seen(x, y, 150, 100, 60) || !seenTile(state, ui, r)) continue;
+    const over = ui.hover === r.id;
+    paintBuilding(ctx, { ...r, kind: 'rubble' }, houseOf(state, r.empire), x, y, { now, still: calm });
+    if (r.empire === ME) rebuildHint(ctx, r, x, y, over, ui.selected?.has(r.id), hint, calm ? 0 : now);
+  }
+  for (const f of state.fires ?? []) if (seenTile(state, ui, f, 2)) drawFire(ctx, f, tick, houseOf(state, f.empire), calm ? 0 : now, scale);
   ctx.globalAlpha = 0.42;
-  for (const i of list) putShadow(ctx, i.s, i.x, i.y);
+  for (const i of list) {
+    putShadow(ctx, i.s ?? spriteOf(i.e, i.house, scale, i.options), i.x, i.y);
+  }
   ctx.globalAlpha = 1;
+  for (const i of people) {
+    const { e } = i;
+    if (e.empire !== ME) standing(ctx, i.house, i.x, i.y + 1, RADIUS[e.type] ?? RADIUS.foot, scale);
+    if (e.buffs) for (const name of ['slowed', 'hunt', 'vow', 'redHour']) if (isOn(state, e.buffs[name])) groundMark(ctx, name, i.x, i.y + 1, (RADIUS[e.type] ?? RADIUS.foot) * 1.3, now, scale, calm);
+  }
+  for (const i of tall) if (i.e.type === 'bell' && tick - i.e.hitAt < 30) drawToll(ctx, i.x, i.y, (tick - i.e.hitAt) / 30, (BUILDINGS.bell.range + 1) * 45.25, calm);
+  for (const i of tall) if (ui.ranges?.has(i.e.id) && BUILDINGS[i.e.type].range) reach(ctx, i, hint);
   for (const i of [...flat, ...list]) {
     if (!i.e) continue;
     const chosen = ui.selected?.has(i.e.id);
@@ -318,39 +379,69 @@ export function draw(ctx, state, cam, ui) {
   }
 
   // Everything that stands, back to front.
+  const dying = corpses(state, ui, now);
+  let next = 0;
   for (const i of list) {
-    putFlipped(ctx, i.s, i.x, i.y, i.left);
+    while (next < dying.length && dying[next].key <= i.key) fallen(ctx, dying[next++], scale, calm);
     const e = i.e;
+    if (i.options) { paintBuilding(ctx, e, i.house, i.x, i.y, i.options); continue; }
+    putFlipped(ctx, i.s, i.x, i.y, i.left);
     if (!e) continue;
-    if (e.kind === 'building' && e.progress >= 1 && FLAGS[e.type]) {
-      const [fx, fy] = FLAGS[e.type];
-      wavingFlag(ctx, e.empire, i.x + fx, i.y + fy - 26, 40, 24, calm ? 0 : now, 26);
+    if (e.kind === 'unit') {
+      if (tick - (e.hurtAt ?? -99) < 3) { // a blink of light where it hurts
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.32;
+        putFlipped(ctx, i.s, i.x, i.y, i.left);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      if (e.buffs) bodyMark(ctx, e.buffs, (until) => isOn(state, until), i.x, i.y, tallness(e.type), e.id, now, scale, calm);
+      if (e.type === 'villager' && isInspired(state, e)) glint(ctx, i, now, calm);
+      if (e.down) callForHelp(ctx, i, e.empire === ME, hint, calm ? 300 : now);
     }
-    if (e.type === 'villager' && isInspired(state, e)) glint(ctx, i, now, calm);
     if (e.type === 'mine' && !calm) sparkle(ctx, i, now);
   }
+  while (next < dying.length) fallen(ctx, dying[next++], scale, calm);
   // People behind a building show through faintly, so they are never lost.
   for (const i of list) {
     if (i.e?.kind !== 'unit') continue;
-    if (!tall.some((b) => b.key > i.key && hits(b.e, i.x - b.x, i.y - 12 - b.y, zoom))) continue;
+    if (!tall.some((b) => b.key > i.key && Math.abs(i.x - b.x) < 160 && b.y - i.y < 260 && hits(b.e, i.x - b.x, i.y - 12 - b.y, zoom, b.house))) continue;
     ctx.globalAlpha = 0.45;
     putFlipped(ctx, i.s, i.x, i.y, i.left);
     ctx.globalAlpha = 1;
   }
 
-  if (!calm) for (const i of tall) if (i.e.progress >= 1) smoke(ctx, i, scale, now);
+  // Beams, everything in flight, and what the last moment left behind.
+  for (const b of state.beams ?? []) {
+    const from = state.entities.get(b.from), to = state.entities.get(b.to);
+    if (!from || !to || !visible(state, to, ui)) continue;
+    const [a, c] = [place(from), place(to, ui)];
+    const p = [(a.x - a.y) * 32, (a.x + a.y) * 16 - buildingHeight(from.type, houseOf(state, from.empire)) * 0.8], q = [(c.x - c.y) * 32, (c.x + c.y) * 16 - (to.kind === 'unit' ? tallness(to.type) * 0.45 : 24)];
+    drawBeam(ctx, b.type, p, q, Math.min(1, (tick - (from.held?.since ?? tick)) / (BUILDINGS[from.type].fullAfter ?? 100)), now, calm);
+  }
+  for (const s of state.shots ?? []) if (seenTile(state, ui, s.from, 2) || seenTile(state, ui, s.to, 2)) drawShot(ctx, s, tick, houseOf(state, s.empire), muzzle(state, s), scale);
+  for (const hit of landed(state, ui, now)) drawImpact(ctx, hit, (now - hit.at) / 700, scale);
+  for (const e of ui.effects ?? []) {
+    const t = (now - e.at) / 1500;
+    const x = (e.x - e.y) * 32, y = (e.x + e.y) * 16;
+    if (t < 0 || t >= 1 || !seen(x, y, 420, 300, 300) || !(e.empire === ME || seenTile(state, ui, e, 2))) continue;
+    const house = houseOf(state, e.type === 'converted' ? state.entities.get(e.id)?.empire ?? e.empire : e.empire);
+    const target = e.type === 'hit' && state.entities.get(e.id);
+    drawEvent(ctx, e, t, { house, still: calm, scale, range: HOUSES[house].ability.range || 6, tall: target?.kind === 'building' ? buildingHeight(target.type, house) : 0 });
+  }
 
   for (const i of [...flat, ...list]) {
     const e = i.e;
     if (!e || e.kind === 'resource') continue;
     const chosen = ui.selected?.has(e.id);
-    const up = e.kind === 'building' ? (e.progress >= 1 || e.type === 'farm' ? buildingHeight(e.type) : 30 + e.progress * buildingHeight(e.type)) + 12 : e.type === 'hero' ? 74 : 47;
-    const max = (e.kind === 'building' ? BUILDINGS : UNITS)[e.type].hp;
-    const wide = e.kind === 'building' ? BUILDINGS[e.type].size * 24 : 24;
-    if (e.kind === 'building' && e.progress < 1) bars.push([i.x, i.y - up, wide, e.progress, '#d8b46a']);
-    else if (chosen || e.hp < max - 0.5) {
-      const share = e.hp / max;
-      bars.push([i.x, i.y - up, wide, share, share > 0.6 ? '#9cb26a' : share > 0.3 ? '#dc9a3c' : '#d8382e']);
+    const isHouse = e.kind === 'building';
+    const up = isHouse ? (e.progress >= 1 || e.type === 'farm' ? i.high : 30 + e.progress * i.high) + 12 : tallness(e.type) + 8;
+    const wide = isHouse ? Math.max(30, BUILDINGS[e.type].size * 24) : e.type === 'hero' ? 38 : 19;
+    if (isHouse && e.progress < 1) bars.push([i.x, i.y - up, wide, e.progress, '#d8b46a']);
+    else if (e.upgrade) bars.push([i.x, i.y - up, wide, 1 - e.upgrade.ticksLeft / BUILDINGS[e.upgrade.to].upgradeTicks, '#d8b46a']);
+    else if (!e.down && (chosen || (isHouse ? i.options.hurt * hpOf(e, i.house) > 0.5 : e.hp < UNITS[e.type].hp - 0.5))) {
+      const share = isHouse ? 1 - i.options.hurt : e.hp / UNITS[e.type].hp;
+      bars.push([i.x, i.y - up, wide, share, e.empire !== ME ? '#e0412f' : share > 0.6 ? '#9cb26a' : share > 0.3 ? '#dc9a3c' : '#f07a28']);
     }
     if (chosen && e.rally) {
       const x = (e.rally.x - e.rally.y) * 32, y = (e.rally.x + e.rally.y) * 16;
@@ -360,17 +451,17 @@ export function draw(ctx, state, cam, ui) {
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       ring(ctx, x, y, 8, BONE, 1.4);
-      wavingFlag(ctx, e.empire, x, y - 34, 22, 14, calm ? 0 : now, 34);
+      wavingFlag(ctx, houseOf(state, e.empire), x, y - 34, 22, 14, calm ? 0 : now, 34);
     }
   }
   for (const b of bars) bar(ctx, ...b);
 
   // Planned buildings: orders not yet acted on, and the one under the cursor.
+  const mine = houseOf(state, ME);
   const preview = (p, bad, alpha) => {
     const half = BUILDINGS[p.building].size / 2;
     const cx = p.x + half - 0.5, cy = p.y + half - 0.5;
     const x = (cx - cy) * 32, y = (cx + cy) * 16;
-    const s = buildingSprite(p.building, 0, scale, STAGES, hash(p.x, p.y, 11) % VARIANTS[p.building]);
     ctx.globalAlpha = 0.32;
     const base = [iso(-half, -half), iso(half, -half), iso(half, half), iso(-half, half)].map(([a, b]) => [x + a, y + b]);
     fill(ctx, base, bad ? BLOOD : BONE);
@@ -379,12 +470,18 @@ export function draw(ctx, state, cam, ui) {
     ctx.lineWidth = 2 * hint;
     path(ctx, base);
     ctx.stroke();
+    const { s, w, h, up } = ghostOf(p.building, mine, scale, bad, p.neighbours ?? 0);
     ctx.globalAlpha = alpha;
-    put(ctx, bad ? reddened(s, `${p.building}${s.img.width}`) : s, x, y);
+    ctx.drawImage(s, x - w / 2, y - up, w, h);
     ctx.globalAlpha = 1;
   };
-  for (const p of ui.pendingBuilds ?? []) preview(p, false, 0.4);
-  if (ui.ghost) preview(ui.ghost, !!ui.ghost.reason, 0.72);
+  for (const p of ui.pendingBuilds ?? []) if (p.building) preview(p, false, 0.4);
+  for (const p of ui.wallLine ?? []) preview({ ...p, building: 'wall', neighbours: NEXT.reduce((bits, [dx, dy], i) => bits | (ui.wallLine.some((q) => q.x === p.x + dx && q.y === p.y + dy) ? 1 << i : 0), 0) }, !p.ok, 0.72);
+  if (ui.ghost && !ui.wallLine) {
+    const old = state.entities.get(ui.ghost.moving);
+    if (old && ui.ghost.x > 0) leaving(ctx, old, ui.ghost, hint, calm ? 0 : now);
+    preview(ui.ghost, !!ui.ghost.reason, 0.72);
+  }
 
   ctx.textAlign = 'center';
   ctx.font = `600 ${15 * hint}px Grenze, Georgia, serif`;
@@ -403,7 +500,7 @@ export function draw(ctx, state, cam, ui) {
 
   ctx.save();
   if (!calm) ash(ctx, cam, now);
-  veil(ctx, state.map, cam, view, calm ? 0 : now);
+  veil(ctx, state.map, cam, view, calm ? 0 : now, veiled, now);
   if (ui.dragBox) {
     const { x0, y0, x1, y1 } = ui.dragBox;
     const b = [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
@@ -419,10 +516,151 @@ export function draw(ctx, state, cam, ui) {
   ctx.restore();
 }
 
+const hpOf = (e, house) => (e.kind === 'unit' ? UNITS[e.type] : buildingOf(e.type, house)).hp;
+const TALL = { hero: 76, villager: 39, cavalry: 74, bloodrider: 82, ram: 62 };
+const tallness = (type) => TALL[type] ?? 50;
+let latest = null; // the interface's state at the last drawing, for the minimap's pings
+
+// How high above the ground a shot leaves: from a tower's top or an archer's hands.
+const heights = new WeakMap(); // shot -> pixels
+function muzzle(state, s) {
+  if (!heights.has(s)) {
+    const { x, y } = s.from;
+    let high = 26;
+    for (const b of state.entities.values()) {
+      if (b.kind !== 'building' || !BUILDINGS[b.type].range) continue;
+      const half = (BUILDINGS[b.type].size - 1) / 2;
+      if (Math.abs(b.x + half - x) < 0.1 && Math.abs(b.y + half - y) < 0.1) { high = buildingHeight(b.type, houseOf(state, b.empire)) * 0.78; break; }
+    }
+    heights.set(s, high);
+  }
+  return heights.get(s);
+}
+
+// Shots that were in the air at the last drawing and are gone now have struck something.
+let flying = new Map(), struck = [], flyingIn = null;
+function landed(state, ui, now) {
+  if (flyingIn !== state) { flyingIn = state; flying = new Map(); struck = []; }
+  const current = new Map((state.shots ?? []).map((s) => [s.id, s]));
+  for (const [id, s] of flying) if (!current.has(id) && s.type !== 'bolt' && seenTile(state, ui, s.to, 2)) struck.push({ id, type: s.type, x: s.to.x, y: s.to.y, at: now });
+  flying = current;
+  return struck = struck.filter((h) => now - h.at < 700 && now >= h.at).slice(-60);
+}
+
+// The dead keep the pose they were last seen in while they fall and fade.
+const lying = new WeakMap(); // event -> how they looked
+function corpses(state, ui, now) {
+  const out = [];
+  for (const e of ui.effects ?? []) {
+    if (e.type !== 'death' || !e.unit || now - e.at >= 1100 || !(e.empire === ME || seenTile(state, ui, e, 2))) continue;
+    if (!lying.has(e)) lying.set(e, { left: hash(e.id, 1) % 2 === 0, house: houseOf(state, e.empire) });
+    out.push({ ...lying.get(e), type: e.unit, x: (e.x - e.y) * 32, y: (e.x + e.y) * 16, t: Math.max(0, (now - e.at) / 1100), key: e.x + e.y });
+  }
+  return out.sort((a, b) => a.key - b.key);
+}
+function fallen(ctx, d, scale, calm) {
+  const s = unitSprite(d.type, d.house, scale, 'front', 'idle', 0);
+  const over = calm ? 1 : Math.min(1, d.t * 2.6) ** 2;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, (1 - d.t) * 1.9);
+  ctx.translate(d.x, d.y);
+  ctx.scale(d.left ? -1 : 1, 1);
+  if (d.type === 'ram') { ctx.rotate(over * 0.12); ctx.scale(1, 1 - over * 0.45); } else ctx.rotate(-over * 1.45);
+  put(ctx, s, 0, 0);
+  ctx.restore();
+}
+
+function reach(ctx, i, hint) {
+  const { range, minRange } = BUILDINGS[i.e.type];
+  const size = BUILDINGS[i.e.type].size / 2;
+  ctx.globalAlpha = 0.09;
+  ctx.fillStyle = BONE;
+  ctx.beginPath();
+  ctx.ellipse(i.x, i.y, (range + size) * 45.25, (range + size) * 22.6, 0, 0, 7);
+  if (minRange) ctx.ellipse(i.x, i.y, (minRange + size) * 45.25, (minRange + size) * 22.6, 0, 0, 7, true);
+  ctx.fill('evenodd');
+  ctx.setLineDash([16, 8]);
+  ring(ctx, i.x, i.y, (range + size) * 45.25, mix(EMPIRES[i.house].colour, '#ffffff', 0.35), 2 * hint, 0.9);
+  if (minRange) ring(ctx, i.x, i.y, (minRange + size) * 45.25, '#ff7a5a', 1.6 * hint, 0.9);
+  ctx.setLineDash([]);
+}
+
+// A fallen hero can be helped up: a beating mark says so from across the field.
+function callForHelp(ctx, i, own, hint, now) {
+  const beat = (now / 1300) % 1;
+  ring(ctx, i.x, i.y + 2, 22 + beat * 26, own ? '#ffd27a' : '#b9b2a6', 2.4 * hint, 1 - beat);
+  const y = i.y - 66 - Math.sin(now / 300) * 2, k = 1.15 * hint;
+  const cross = [[-3, -11], [3, -11], [3, -3], [11, -3], [11, 3], [3, 3], [3, 11], [-3, 11], [-3, 3], [-11, 3], [-11, -3], [-3, -3]].map(([a, b]) => [i.x + a * k, y + b * k]);
+  path(ctx, cross);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  fill(ctx, cross, own ? '#ffd27a' : '#b9b2a6');
+}
+
+// A small hammer hangs over ruins their owner can raise again.
+function rebuildHint(ctx, r, x, y, over, chosen, hint, now) {
+  const half = BUILDINGS[r.type].size / 2;
+  if (over || chosen) brackets(ctx, x, y, half + 0.06, chosen ? '#e8382f' : BONE, 2 * hint);
+  const k = hint * (over || chosen ? 1.35 : 1), top = y - 30 - half * 14 + Math.sin(now / 500 + r.id) * 2;
+  ctx.globalAlpha = over || chosen ? 1 : 0.82;
+  ctx.beginPath();
+  ctx.arc(x, top, 13 * k, 0, 7);
+  ctx.fillStyle = '#2a2320';
+  ctx.fill();
+  ctx.strokeStyle = '#d8b46a';
+  ctx.lineWidth = 2 * k;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(x, top);
+  ctx.rotate(0.6);
+  ctx.scale(k, k);
+  limb(ctx, [[0, 8], [0, -4]], 3, '#a98256');
+  fill(ctx, [[-6, -8], [6, -8], [6, -2.4], [-6, -2.4]], '#dfe3e2');
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+// While a building is being moved, its old place stays marked and a line leads to the new one.
+function leaving(ctx, old, ghost, hint, now) {
+  const half = BUILDINGS[old.type].size / 2;
+  const a = place(old), from = iso(a.x, a.y), to = iso(ghost.x + half - 0.5, ghost.y + half - 0.5);
+  ctx.setLineDash([9, 7]);
+  ctx.lineDashOffset = -now / 45;
+  brackets(ctx, ...from, half + 0.1, '#ffd27a', 2.4 * hint);
+  limb(ctx, [from, to], 5 * hint, INK);
+  limb(ctx, [from, to], 2.4 * hint, '#ffd27a');
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+}
+
+// The outline of something not built yet, painted once per look.
+function ghostOf(type, house, scale, bad, neighbours) {
+  const { size } = BUILDINGS[type];
+  const up = buildingHeight(type, house) + 40, w = size * 64 + 60, h = up + size * 16 + 30;
+  const k = Math.min(2, Math.max(0.5, scale));
+  const { img } = cached(`ghost ${type} ${house} ${bad} ${neighbours} ${k}`, () => {
+    const img = newCanvas(w * k, h * k);
+    const g = img.getContext('2d');
+    g.setTransform(k, 0, 0, k, (w / 2) * k, up * k);
+    g.lineJoin = g.lineCap = 'round';
+    drawBuilding(g, { type, id: 0, x: 0, y: 0, progress: 1, hp: 1, hitAt: -1e9, hurtAt: -1e9, aim: { x: 0, y: 1 }, queue: [] }, house, { now: 0, tick: 0, hurt: 0, neighbours, still: true });
+    if (bad) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'source-atop';
+      g.globalAlpha = 0.62;
+      g.fillStyle = BLOOD;
+      g.fillRect(0, 0, img.width, img.height);
+    }
+    return { img };
+  });
+  return { s: img, w, h, up };
+}
+
 // Fog and vignette are both soft, so they are mixed on a small canvas and laid over the picture in one go.
-const VEIL = 8;
+const VEIL = 8, BLOCK = 128;
 let mist = null;
-function veil(ctx, map, cam, view, now) {
+function veil(ctx, map, cam, view, now, sight, clock) {
   const { w, h } = cam;
   const shade = cached('vignette', () => {
     const img = newCanvas(256, 144);
@@ -437,21 +675,41 @@ function veil(ctx, map, cam, view, now) {
   }).img;
   const mw = Math.ceil(w / VEIL), mh = Math.ceil(h / VEIL);
   if (mist?.width !== mw || mist.height !== mh) mist = newCanvas(mw, mh);
-  const g = mist.getContext('2d');
+  const g = mist.getContext('2d', { willReadFrequently: true });
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, mw, mh);
   const k = cam.zoom / VEIL;
   g.setTransform(k, 0, 0, k, -view.l * k, -view.t * k);
-  if (drawFog(g, map, view, now)) {
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(shade, 0, 0, w / VEIL, h / VEIL);
-    ctx.drawImage(mist, 0, 0, mw * VEIL, mh * VEIL);
-    return;
+  drawFog(g, map, view, now);
+  if (sight) {
+    g.save();
+    g.transform(32, 16, -32, 16, 0, -16);
+    g.drawImage(sightVeil(sight, map.size, clock), 0, 0);
+    g.beginPath(); // nothing is ever seen beyond the edge of the land
+    g.rect(-999, -999, 3000, 3000);
+    g.rect(0.5, 0.5, map.size - 1, map.size - 1);
+    g.fillStyle = '#0f0d0f';
+    g.fill('evenodd');
+    g.restore();
   }
-  // The middle of the vignette is clear, so only its frame is painted.
-  for (const [x, y, a, b] of [[0, 0, 1, 0.25], [0, 0.75, 1, 0.25], [0, 0.25, 0.25, 0.5], [0.75, 0.25, 0.25, 0.5]]) {
-    ctx.drawImage(shade, x * 256, y * 144, a * 256, b * 144, x * w, y * h, a * w, b * h);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(shade, 0, 0, w / VEIL, h / VEIL);
+  // Laying it over the picture is dear, so stretches of clear sky are left out.
+  const { data } = g.getImageData(0, 0, mw, mh);
+  const n = BLOCK / VEIL;
+  ctx.save();
+  ctx.beginPath();
+  for (let y = 0; y < mh; y += n) for (let x = 0, from = -1; ; x += n) {
+    let thick = false;
+    if (x < mw) for (let v = y; v < Math.min(mh, y + n) && !thick; v += 2) for (let u = x; u < Math.min(mw, x + n); u += 2) if (data[(v * mw + u) * 4 + 3] > 5) { thick = true; break; }
+    if (thick && from < 0) from = x;
+    if (!thick && from >= 0) { ctx.rect(from * VEIL, y * VEIL, (x - from) * VEIL, BLOCK); from = -1; }
+    if (x >= mw) break;
   }
+  ctx.clip();
+  ctx.globalAlpha = 1; // the drifting ash leaves its own
+  ctx.drawImage(mist, 0, 0, mw * VEIL, mh * VEIL);
+  ctx.restore();
 }
 
 const GAIN = { food: '#f5cf5e', wood: '#e0a86c', silver: '#dcebf5' };
@@ -478,26 +736,6 @@ function sparkle(ctx, i, now) {
     const [x, y] = [[-6, -36], [3, -46], [23, -6]][n];
 star(ctx, i.x + x, i.y + y, size, '#ffffff');
   }
-}
-
-function smoke(ctx, i, scale, now) {
-  const at = CHIMNEYS[i.e.type];
-  if (!at) return;
-  const [dx, dy] = at[variantOf(i.e) % at.length];
-  const big = i.e.type === 'keep' ? 1.5 : 1;
-  for (let n = 0; n < 8; n++) {
-    const t = (now / 6400 + n / 8 + (hash(i.e.id, 3) % 100) / 100) % 1;
-    const s = sprite(`puff${n % 3}`, Math.min(1, scale), () => ({
-      box: [-18, -16, 18, 16], line: 0, rim: 0, cast: false, seed: n % 3 + 1,
-      paint: (g, rng) => {
-        for (let k = 0; k < 7; k++) { g.globalAlpha = 0.42; blob(g, (rng() - 0.5) * 15, (rng() - 0.5) * 11, 4 + rng() * 4, 3.5 + rng() * 3, k % 3 ? '#38353a' : '#767077'); }
-      },
-    }));
-    const k = (0.55 + t * 2) * big;
-    ctx.globalAlpha = Math.min(1, t * 8) * (1 - t) ** 0.8 * 0.85;
-    put(ctx, s, i.x + dx + t * t * 58 + Math.sin(t * 7 + n) * 3, i.y + dy - t * 84 * big, k);
-  }
-  ctx.globalAlpha = 1;
 }
 
 function ash(ctx, cam, now) {
@@ -547,13 +785,47 @@ export function drawMinimap(ctx, state, cam, w, h) {
   ctx.save();
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(chart.img, 0, 0, w, h);
+  const sight = !latest?.reveal && state.sight?.[ME];
+  if (sight) {
+    ctx.save();
+    path(ctx, [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]);
+    ctx.clip();
+    const n = state.map.size;
+    ctx.transform(w / (2 * n), h / (2 * n), -w / (2 * n), h / (2 * n), w / 2, 0);
+    ctx.drawImage(sightVeil(sight, n, latest?.now ?? 0), 0, 0);
+    ctx.restore();
+  }
   const r = Math.max(1, w / 150);
-  for (const e of state.entities.values()) {
-    if (e.kind === 'resource') continue;
+  const diamond = (x, y, s, colour) => {
+    const [px, py] = onMinimap(x, y, w, h);
+    fill(ctx, [[px, py - s], [px + s * 1.2, py], [px, py + s], [px - s * 1.2, py]], colour);
+  };
+  // Enemies are pointed and edged in black, one's own people square and edged in white.
+  for (const own of [false, true]) for (const e of state.entities.values()) {
+    if (e.kind === 'resource' || (e.empire === ME) !== own || !visible(state, e, latest)) continue;
     const c = place(e);
-    const size = e.kind === 'building' ? r * (e.type === 'keep' ? 3 : 1.7) : e.type === 'hero' ? r * 1.5 : r;
-    dot(ctx, c.x, c.y, size + 0.8, INK);
-    dot(ctx, c.x, c.y, size, EMPIRES[e.empire].colour);
+    const size = e.kind === 'building' ? r * (e.type === 'keep' ? 3 : wallish(e) ? 0.8 : 1.7) : e.type === 'hero' ? r * 1.6 : r * 0.8;
+    const { colour } = EMPIRES[houseOf(state, e.empire)];
+    if (own) {
+      dot(ctx, c.x, c.y, size + 0.9, e.kind === 'building' && !wallish(e) ? '#fffdf2' : INK);
+      dot(ctx, c.x, c.y, size, mix(colour, '#ffffff', 0.3));
+    } else {
+      diamond(c.x, c.y, size * 1.5 + 1.4, INK);
+      diamond(c.x, c.y, size * 1.5, colour);
+    }
+  }
+  for (const e of latest?.effects ?? []) { // under attack: a ring closes in on the place
+    if (e.type !== 'attacked' || e.empire !== ME) continue;
+    const t = ((latest.now ?? 0) - e.at) / 1500;
+    if (t < 0 || t >= 1) continue;
+    const [px, py] = onMinimap(e.x, e.y, w, h);
+    for (const [c, lw] of [[INK, 4.5], ['#ff5140', 2.4]]) {
+      ctx.strokeStyle = c;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(px, py, still() ? 9 : 5 + 26 * (1 - ((t * 2) % 1)), 0, 7);
+      ctx.stroke();
+    }
   }
   const corners = [[0, 0], [cam.w, 0], [cam.w, cam.h], [0, cam.h]].map(([sx, sy]) => { const t = toTile(cam, sx, sy); return onMinimap(t.x, t.y, w, h); });
   ctx.strokeStyle = INK;
@@ -572,42 +844,65 @@ export function drawMinimap(ctx, state, cam, w, h) {
 
 // ---- portraits ---------------------------------------------------------
 const FRAMES = { // which part of the sprite fills the portrait: centre x, centre y, half width
-  keep: [4, -84, 160], house: [2, -31, 74], farm: [0, -4, 92], tree: [0, -46, 54], berries: [0, -7, 32], deer: [3, -26, 35], mine: [0, -15, 42],
+  farm: [0, -4, 92], tree: [0, -46, 54], berries: [0, -7, 32], deer: [3, -26, 35], mine: [0, -15, 42],
 };
-export function drawPortrait(ctx, type, empire, w, h) {
+export function drawPortrait(ctx, type, empire, w, h, house = empire ?? 0) {
   const k = ctx.getTransform().a || 1;
-  const { img } = cached(`portrait ${type} ${empire ?? 0} ${w}x${h}@${k}`, () => {
+  const { img } = cached(`portrait ${type} ${house} ${w}x${h}@${k}`, () => {
     const img = newCanvas(w * k, h * k);
     const g = img.getContext('2d');
     const rng = makeRng(4);
     g.scale(k, k);
     g.lineJoin = g.lineCap = 'round';
     const people = type in UNITS;
-    const tint = people || type in BUILDINGS ? EMPIRES[empire ?? 0].colour : '#a89e8a';
+    const tint = people || type in BUILDINGS ? EMPIRES[house].colour : '#a89e8a';
     const f = g.createRadialGradient(w * 0.35, h * 0.3, 0, w / 2, h / 2, Math.max(w, h) * 0.8);
     f.addColorStop(0, mix('#a39a8b', tint, 0.25));
     f.addColorStop(1, dark(mix('#5d564e', tint, 0.15), 0.4));
     g.fillStyle = f;
     g.fillRect(0, 0, w, h);
     hatch(g, 0, 0, w, h, rng, 5, 0.22, -0.8);
+    g.globalAlpha = 1;
     if (people) {
-      const s = Math.max(w, h) / 100;
-      g.translate((w - 100 * s) / 2, h - 100 * s);
+      // a hero's picture fills the frame, everyone else keeps their whole head in it
+      const isHero = type === 'hero', s = (isHero ? Math.max(w, h) : Math.min(w, h) * 1.08) / 100;
+      g.translate((w - 100 * s) / 2, (h - 100 * s) * (isHero ? 0.35 : 0.5));
       g.scale(s, s);
-      bust(g, type, empire ?? 0, rng);
+      bust(g, type, house);
       return { img };
     }
-    const [cx, cy, half] = FRAMES[type];
+    const tall = type in BUILDINGS ? buildingHeight(type, house) : 0;
+    const wide = tall ? BUILDINGS[type].size * 33 : 0;
+    const [cx, cy, half] = FRAMES[type] ?? [0, (wide / 2 - tall) / 2, Math.max(wide, (tall + wide / 2) / 2 + 6)];
     const z = Math.min(w, h) / 2 / half;
-    const s = { tree: () => treeSprite(8, 4), berries: () => berrySprite(0, 4), deer: () => deerSprite(0, 4), mine: () => mineSprite(0, 4) }[type]?.() ?? buildingSprite(type, empire ?? 0, 4);
     g.imageSmoothingQuality = 'high';
     g.translate(w / 2, h / 2);
     g.scale(z, z);
     g.translate(-cx, -cy);
+    if (tall) {
+      const { s, w: sw, h: sh, up } = ghostOf(type, house, 2, false, 0);
+      g.drawImage(s, -sw / 2, -up, sw, sh);
+      return { img };
+    }
+    const s = { tree: () => treeSprite(8, 4), berries: () => berrySprite(0, 4), deer: () => deerSprite(0, 4), mine: () => mineSprite(0, 4) }[type]();
     g.globalAlpha = 0.45;
     putShadow(g, s, 0, 0);
     g.globalAlpha = 1;
     put(g, s, 0, 0);
+    return { img };
+  });
+  ctx.drawImage(img, 0, 0, w, h);
+}
+
+// The large picture of a captain for the choice screen.
+export function drawCaptain(ctx, house, w, h) {
+  const k = ctx.getTransform().a || 1;
+  const { img } = cached(`captain ${house} ${w}x${h}@${k}`, () => {
+    const img = newCanvas(w * k, h * k);
+    const g = img.getContext('2d');
+    const s = Math.max(w / 300, h / 380) * k; // fills the space, trimming what does not fit
+    g.setTransform(s, 0, 0, s, (w * k - 300 * s) / 2, 0);
+    paintCaptain(g, house);
     return { img };
   });
   ctx.drawImage(img, 0, 0, w, h);
