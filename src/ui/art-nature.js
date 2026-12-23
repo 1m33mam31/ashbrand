@@ -1,5 +1,5 @@
 import { makeRng } from '../sim/map.js';
-import { INK, blob, dark, fill, hash, hatch, ink, limb, mix, outline, pale, path, plain, soil, solids, sprite, stone, taper } from './art.js';
+import { INK, blob, dark, fill, hash, hatch, ink, iso, limb, mix, outline, pale, path, plain, soil, solids, sprite, stone, taper } from './art.js';
 
 const between = (rng, a, b) => a + (b - a) * rng();
 
@@ -71,14 +71,17 @@ function snag(g, rng, bark) { // broken trunk with a splintered top
   blob(g, -1, -h * 0.42, 2.4, 4.4, INK);
   for (let i = 0; i < 4; i++) ink(g, [[-3 + i * 2, -2], [-3.5 + i * 2, -h * 0.7]], rng, 0.8);
 }
-export function treeSprite(variant, scale) {
-  return sprite(`tree${variant}`, scale, () => ({
-    box: [-62, -112, 62, 12],
+export const TREE_SIZES = [0.86, 1, 1.13];
+export function treeSprite(variant, scale, size = 1) {
+  const k = TREE_SIZES[size];
+  return sprite(`tree${variant}/${size}`, scale, () => ({
+    box: [-72, -128, 72, 14],
     seed: 300 + variant * 17,
     line: 1,
     rim: 0.45,
     under: (g) => soil(g, 0, 1, 22),
     paint: (g, rng) => {
+      g.scale(k, k);
       const kind = variant % 4;
       if (kind === 1 || kind === 3) pine(g, rng, ['#5c6353', '#6a6552', '#4f5a54'][variant % 3]);
       else if (variant === 6) snag(g, rng, '#8b7d6e');
@@ -236,42 +239,64 @@ function rubble(g, rng, n, spread = 1) {
     outline(g, pts, rng, 0.9);
   }
 }
+// Broken tops, as [along, height]. Every one ends at the same height so that neighbours join up.
+const JAGGED = [
+  [[-0.52, 22], [-0.42, 30], [-0.36, 28], [-0.24, 45], [-0.16, 42], [-0.08, 49], [0.02, 40], [0.08, 42], [0.2, 27], [0.3, 30], [0.38, 19], [0.52, 22]],
+  [[-0.52, 22], [-0.44, 24], [-0.38, 41], [-0.33, 39], [-0.27, 61], [-0.14, 66], [0, 63], [0.1, 68], [0.22, 57], [0.27, 59], [0.33, 38], [0.4, 40], [0.52, 22]],
+  [[-0.52, 22], [-0.4, 25], [-0.31, 14], [-0.2, 16], [-0.08, 7], [0.06, 10], [0.16, 6], [0.28, 17], [0.36, 15], [0.52, 22]],
+];
 function wall(p, along, variant) {
-  const rng = makeRng(variant + 9); // its own dice, so the shadow gets the same broken top
-  const steps = [[45.5, 39, 26, 13], [58.5, 58.5, 45.5], [19.5, 13, 19.5, 6.5]][variant]; // whole courses of stone
-  const cuts = [[-0.5, -0.14, 0.08, 0.36, 0.5], [-0.5, 0.06, 0.3, 0.5], [-0.5, -0.3, 0.06, 0.26, 0.5]][variant];
-  for (let i = 0; i < steps.length; i++) {
-    const a = cuts[i], b = cuts[i + 1];
-    const h = steps[i] - between(rng, 0, 2.5);
-    if (along === 'x') p.box(a, -0.15, b, 0.15, 0, h, stone, OLD);
-    else p.box(-0.15, a, 0.15, b, 0, h, stone, OLD);
+  const { g, rng } = p;
+  const top = JAGGED[variant];
+  const x = along === 'x';
+  if (p.shadow) {
+    for (let i = 1; i < top.length; i++) {
+      const a = top[i - 1][0], b = top[i][0], h = (top[i - 1][1] + top[i][1]) / 2;
+      if (x) p.box(a, -0.15, b, 0.15, 0, h, plain, OLD);
+      else p.box(-0.15, a, 0.15, b, 0, h, plain, OLD);
+    }
+    return;
   }
-  if (variant !== 1 || p.shadow) return;
-  // a tall pointed window with the sky showing through
-  const cut = (c, w) => {
-    const arch = (r, top) => {
-      c.beginPath();
-      c.moveTo(w / 2 - r, -11);
-      c.lineTo(w / 2 - r, -30);
-      c.quadraticCurveTo(w / 2 - r, -top + 5, w / 2, -top);
-      c.quadraticCurveTo(w / 2 + r, -top + 5, w / 2 + r, -30);
-      c.lineTo(w / 2 + r, -11);
-      c.closePath();
-    };
-    c.fillStyle = INK;
-    arch(8.4, 45);
-    c.fill();
-    c.fillStyle = pale(OLD, 0.25);
-    arch(7.2, 43);
-    c.fill();
-    c.globalCompositeOperation = 'destination-out';
-    arch(5.4, 40);
-    c.fill();
-    c.globalCompositeOperation = 'source-over';
-    limb(c, [[w / 2, -11], [w / 2, -39]], 1.6, INK);
+  // The long face runs along x on the lit side, or along y on the dark side.
+  const front = (t, z) => (x ? iso(t, 0.15, z) : iso(0.15, -t, z));
+  const [dx, dy] = x ? iso(0, -0.3) : iso(-0.3, 0);
+  const back = ([a, b]) => [a + dx, b + dy];
+  const edge = top.map(([t, z]) => front(t, z));
+  for (let i = 1; i < edge.length; i++) {
+    const q = [edge[i - 1], edge[i], back(edge[i]), back(edge[i - 1])];
+    fill(g, q, i % 2 ? pale(OLD, 0.2) : pale(OLD, 0.1));
+    outline(g, q, rng, 0.8);
+  }
+  const last = x ? 0.52 : -0.52; // the end nearest the viewer
+  const z = 22;
+  const end = [front(last, 0), front(last, z), back(front(last, z)), back(front(last, 0))];
+  fill(g, end, x ? dark(OLD, 0.6) : OLD);
+  outline(g, end, rng, 1);
+  g.save();
+  path(g, [front(-0.52, 0), ...edge, front(0.52, 0)]);
+  g.clip();
+  const surface = (c, w, h) => {
+    stone(c, w, h, rng, x ? OLD : dark(OLD, 0.6));
+    if (!x) hatch(c, 0, -h, w, 0, rng, 3.4, 0.5);
+    if (variant === 1) window(c, w / 2);
   };
-  if (along === 'x') p.lit(-0.5, 0.15, 0, 0.56, 46, cut);
-  else p.dark(0.15, 0.06, 0, 0.56, 46, cut);
+  if (x) p.lit(-0.52, 0.15, 0, 1.04, 72, surface);
+  else p.dark(0.15, 0.52, 0, 1.04, 72, surface);
+  g.restore();
+  outline(g, [front(-0.52, 0), ...edge, front(0.52, 0)], rng, 1.1);
+}
+function window(c, x) { // tall and pointed, with nothing left behind it
+  for (const [r, high, colour] of [[8.6, 47, INK], [7.4, 45, pale(OLD, 0.25)], [5.6, 42, '#1b1816']]) {
+    c.fillStyle = colour;
+    c.beginPath();
+    c.moveTo(x - r, -11);
+    c.lineTo(x - r, -30);
+    c.quadraticCurveTo(x - r, -high + 5, x, -high);
+    c.quadraticCurveTo(x + r, -high + 5, x + r, -30);
+    c.lineTo(x + r, -11);
+    c.fill();
+  }
+  limb(c, [[x, -11], [x, -41]], 1.5, pale(OLD, 0.1));
 }
 const RUINS = {
   wallx: (p, v) => { wall(p, 'x', v); },
@@ -367,6 +392,7 @@ export function ruinSprite(kind, variant, scale) {
 
 export function planRuins(map) {
   const out = [];
+  const monuments = new Set();
   const at = (x, y) => x >= 0 && y >= 0 && x < map.size && y < map.size && map.blocked[y * map.size + x];
   for (let y = 0; y < map.size; y++) for (let x = 0; x < map.size; x++) {
     if (!at(x, y)) continue;
@@ -378,6 +404,10 @@ export function planRuins(map) {
     else if (ew) kind = 'wallx';
     else if (ns) kind = 'wally';
     else kind = ['column', 'sword', 'statue', 'rubble'][(h >>> 8) % 4];
+    if (kind === 'column' || kind === 'statue') { // one monument stands; its neighbours have fallen
+      if ([[-1, 0], [0, -1], [-1, -1], [1, -1]].some(([a, b]) => monuments.has(`${x + a},${y + b}`))) kind = 'rubble';
+      else monuments.add(`${x},${y}`);
+    }
     out.push({ x, y, kind, variant: (h >>> 12) % 3 });
   }
   return out;

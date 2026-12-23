@@ -4,8 +4,8 @@ import { INK, blob, cached, fill, hash, ink, limb, mix, newCanvas, outOfTime, ha
 // Ground is painted in "world pixels": wx = (x-y)*32, wy = (x+y)*16.
 export const CHUNK = 512;
 const TONE = 8; // world pixels per pixel of the big tone painting
-const LEFT = -4224, TOP = -128, WIDE = 8448, HIGH = 4352;
-export const VOID = '#0b0a0b';
+const LEFT = -4608, TOP = -512, WIDE = 9216, HIGH = 5120; // whole chunks, with room for fog all round
+export const VOID = '#2b292a'; // the ash-fog beyond the edge of the map
 
 function noise(x, y, salt) {
   const ix = Math.floor(x), iy = Math.floor(y);
@@ -42,7 +42,7 @@ function paintTone(map) {
     const wx = (LEFT + (px + 0.5) * TONE) / 32, wy = (TOP + (py + 0.5) * TONE) / 16;
     const x = (wx + wy) / 2, y = (wy - wx) / 2;
     const inside = Math.min(x, y, map.size - 1 - x, map.size - 1 - y) + 0.5;
-    ib.data[o] = 11; ib.data[o + 1] = 10; ib.data[o + 2] = 11;
+    ib.data[o] = 43; ib.data[o + 1] = 41; ib.data[o + 2] = 42;
     if (inside < -4) { ib.data[o + 3] = 255; continue; }
     const p = [...ASH0];
     add(p, ASH1, ramp(0.24, 0.76, cloud(x / 9, y / 9, 1) * 0.7 + cloud(x / 26, y / 26, 9) * 0.3));
@@ -94,11 +94,12 @@ function grain(scale, size, salt) {
 // ---- things lying on the ground ----------------------------------------
 const between = (rng, a, b) => a + (b - a) * rng();
 const LITTER = {
-  tuft: [[-12, -14, 12, 4], 6, (g, rng) => {
+  tuft: [[-16, -18, 18, 5], 14, (g, rng) => {
     const c = ['#a59b74', '#8f8765', '#b8ae8c'][Math.floor(rng() * 3)];
-    for (let i = 0; i < 11; i++) {
-      const x = between(rng, -6, 6), l = between(rng, 5, 11), b = x * 0.5 + between(rng, 0, 4);
-      limb(g, [[x, 0], [x + b * 0.4, -l * 0.6], [x + b, -l]], 2, '#322c22');
+    const n = 4 + Math.floor(rng() * 12), wide = between(rng, 3, 9), high = between(rng, 6, 14), wind = between(rng, -1, 6);
+    for (let i = 0; i < n; i++) {
+      const x = between(rng, -wide, wide), l = high * between(rng, 0.5, 1), b = x * between(rng, 0.2, 0.7) + wind * between(rng, 0.4, 1);
+      limb(g, [[x, 0], [x + b * 0.4, -l * 0.6], [x + b, -l]], 1.8, '#5f583f');
       limb(g, [[x, 0], [x + b * 0.4, -l * 0.6], [x + b, -l]], 1, i % 3 ? c : pale(c, 0.3));
     }
   }],
@@ -110,8 +111,8 @@ const LITTER = {
       for (let i = 0; i < n; i++) {
         const l = between(rng, 6, 13);
         const nx = x + Math.cos(a) * l, ny = y + Math.sin(a) * l * 0.5;
-        limb(g, [[x, y + 1], [nx, ny + 1]], w * 0.7, 'rgba(255,243,220,0.3)');
-        limb(g, [[x, y], [nx, ny]], w, 'rgba(24,19,15,0.72)');
+        limb(g, [[x, y + 1], [nx, ny + 1]], w * 0.7, 'rgba(255,243,220,0.18)');
+        limb(g, [[x, y], [nx, ny]], w, 'rgba(24,19,15,0.4)');
         if (rng() < 0.4 && w > 0.9) run(nx, ny, a + (rng() < 0.5 ? -1 : 1), 2, w * 0.55);
         [x, y] = [nx, ny];
         a += between(rng, -0.7, 0.7);
@@ -131,7 +132,7 @@ const LITTER = {
       const pts = [[x - s, y], [x - s * 0.5, y - s * 0.8], [x + s * 0.4, y - s * 0.85], [x + s, y - s * 0.1], [x + s * 0.5, y + s * 0.4], [x - s * 0.6, y + s * 0.4]];
       fill(g, pts, '#a59e90');
       fill(g, [[x + s * 0.4, y - s * 0.85], [x + s, y - s * 0.1], [x + s * 0.5, y + s * 0.4], [x + s * 0.1, y]], '#59544d');
-      outline(g, pts, rng, 0.9);
+      outline(g, pts, rng, 0.8, '#45403a');
     }
   }],
   drift: [[-70, -24, 70, 24], 4, (g, rng) => { // wind lines in the ash
@@ -234,8 +235,8 @@ function paintChunk(map, tone, cx, cy, scale) {
       for (let k = 0; k < dry * 2; k++) if (rng() < 0.55) flat('crack');
       for (let k = 0; k < road * 13; k++) for (const d of put('slab', [])) if (roadAt(d.x, d.y, map.size) > 0.6) litter(g, 'slab', d.n, scale, d.px, d.py, d.flip);
       const lush = grassAt(x, y);
-      for (let k = 0; k < lush * lush * 11 * (1 - road) + 0.25; k++) if (rng() < 0.8) put('tuft');
-      for (let k = 0; k < rocky * 3; k++) put('stones');
+      for (let k = 0; k < lush * lush * 6 * (1 - road) + 0.12; k++) if (rng() < 0.75) put('tuft');
+      for (let k = 0; k < rocky * 2; k++) put('stones');
       if (rng() < 0.1) put('stones');
       if (rng() < 0.05) put('scrub');
       if (rng() < 0.012) put('bones');
@@ -256,9 +257,21 @@ export function toneOf(map) {
   return t;
 }
 
+// Lays the painted land under a minimap whose corners are the corners of the map.
+export function drawTone(g, map, w, h) {
+  const kx = w / (map.size * 64), ky = h / (map.size * 32);
+  g.drawImage(toneOf(map).img, (LEFT + map.size * 32) * kx, (TOP + 16) * ky, WIDE * kx, HIGH * ky);
+}
+
 export function drawGround(ctx, map, view, scale) {
+  // Only the fog needs a flat backdrop; over solid ground it would be painted twice.
+  const out = [[view.l, view.t], [view.r, view.t], [view.r, view.b], [view.l, view.b]].some(([x, y]) => Math.abs(x) / 32 + Math.abs(y / 16 - map.size) > map.size);
+  if (out) {
+    ctx.fillStyle = VOID;
+    ctx.fillRect(view.l - 1, view.t - 1, view.r - view.l + 2, view.b - view.t + 2);
+  }
   const tone = toneOf(map);
-  const s = scale > 1 ? 2 : 1;
+  const s = scale > 1 ? 2 : scale > 0.5 ? 1 : 0.5;
   const x0 = Math.max(Math.floor(view.l / CHUNK), Math.floor(LEFT / CHUNK)), x1 = Math.min(Math.floor(view.r / CHUNK), Math.floor((LEFT + WIDE) / CHUNK));
   const y0 = Math.max(Math.floor(view.t / CHUNK), Math.floor(TOP / CHUNK)), y1 = Math.min(Math.floor(view.b / CHUNK), Math.floor((TOP + HIGH) / CHUNK));
   let whole = true, ahead = null;
@@ -269,15 +282,19 @@ export function drawGround(ctx, map, view, scale) {
     const dx = Math.max(0, x, -(x + CHUNK)) / 2, dy = Math.max(0, y - half, half - (y + CHUNK));
     if (dx + dy > half + 70) continue;
     const key = `ground${tone.id}/${cx}/${cy}@${s}`;
-    const other = `ground${tone.id}/${cx}/${cy}@${3 - s}`;
     if (cx < x0 || cx > x1 || cy < y0 || cy > y1) { // just off screen: painted in advance, see below
       if (!has(key)) ahead ??= { key, cx, cy };
       continue;
     }
     let img;
     if (has(key) || !outOfTime()) img = cached(key, () => paintChunk(map, tone, cx, cy, s)).img;
-    else if (has(other)) img = cached(other).img;
-    if (img) ctx.drawImage(img, x, y, CHUNK + 0.4, CHUNK + 0.4); // a hair of overlap hides the seams
+    else { // borrow another size until there is time to paint this one
+      const other = [1, 2, 0.5].map((o) => `ground${tone.id}/${cx}/${cy}@${o}`).find(has);
+      if (other) img = cached(other).img;
+    }
+    // A hair of overlap hides the seams, but pixel-for-pixel copies are far cheaper and have none.
+    const side = Number.isInteger(CHUNK * scale) ? CHUNK : CHUNK + 0.4;
+    if (img) ctx.drawImage(img, x, y, side, side);
     else {
       whole = false;
       ctx.save();
@@ -290,4 +307,34 @@ export function drawGround(ctx, map, view, scale) {
     }
   }
   if (ahead && whole && !outOfTime()) cached(ahead.key, () => paintChunk(map, tone, ahead.cx, ahead.cy, s));
+}
+
+// Banks of ash-fog rolling slowly beyond, and a little over, the edge of the map.
+// Returns whether any was in view.
+export function drawFog(ctx, map, view, now) {
+  let any = false;
+  const { img } = cached('fog', () => {
+    const c = newCanvas(240, 112);
+    const g = c.getContext('2d');
+    const pixels = g.createImageData(c.width, c.height);
+    for (let y = 0, o = 0; y < c.height; y++) for (let x = 0; x < c.width; x++, o += 4) {
+      const far = Math.hypot(x / c.width - 0.5, y / c.height - 0.5) * 2;
+      const thick = ramp(0.25, 0.8, cloud(x / 48, y / 20, 140)) * (1 - ramp(0.25, 1, far));
+      pixels.data.set([128, 121, 116, 150 * thick], o);
+    }
+    g.putImageData(pixels, 0, 0);
+    return { img: c };
+  });
+  const stepX = 560, stepY = 270, w = 1080, h = 500;
+  for (let j = Math.floor((view.t - h) / stepY); j <= (view.b + h) / stepY; j++) for (let i = Math.floor((view.l - w) / stepX); i <= (view.r + w) / stepX; i++) {
+    const n = hash(i, j, 8) % 628 / 100;
+    const x = (i + (j & 1) / 2) * stepX, y = j * stepY;
+    const outside = Math.abs(x) / 32 + Math.abs(y / 16 - map.size) - map.size;
+    if (outside < 3) continue;
+    const px = x + Math.sin(now / 9000 + n) * 130 - w / 2, py = y + Math.cos(now / 13000 + n) * 40 - h / 2;
+    if (px > view.r || px + w < view.l || py > view.b || py + h < view.t) continue;
+    ctx.drawImage(img, px, py, w, h);
+    any = true;
+  }
+  return any;
 }

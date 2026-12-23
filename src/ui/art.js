@@ -72,7 +72,7 @@ export const has = (key) => cache.has(key);
 // ---- sprites -----------------------------------------------------------
 export const SHADOW = { x: 0.72, y: 0.2 }; // where a point one pixel up lands on the ground; light comes from the left
 
-const SCALES = [1, 2, 4];
+const SCALES = [0.5, 1, 2, 4];
 
 // `make()` returns { box:[l,t,r,b], paint, under?, over?, cast?, line?, rim?, seed }.
 // under/over skip the heavy outline; `cast` draws a custom shadow, `cast:false` none.
@@ -83,11 +83,43 @@ export function sprite(name, scale, make) {
     // A zoom step needs every sprite again at once: borrow another size and catch up over the next frames.
     for (const s of SCALES) if (has(name + '@' + s)) return cached(name + '@' + s);
   }
-  return cached(name + '@' + SCALES[i], () => render(make(), SCALES[i]));
+  return cached(name + '@' + SCALES[i], () => render(name, make(), SCALES[i]));
 }
 
-function render(d, s) {
+// The part of a sprite's box that has anything in it: empty margins still cost time to draw.
+const bounds = new Map();
+function trim(name, d) {
+  if (bounds.has(name)) return bounds.get(name);
   const [l, t, r, b] = d.box;
+  const c = newCanvas((r - l) / 2, (b - t) / 2);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.lineJoin = g.lineCap = 'round';
+  for (const fn of [d.under, d.paint, d.over]) {
+    if (!fn) continue;
+    g.setTransform(0.5, 0, 0, 0.5, -l / 2, -t / 2);
+    fn(g, makeRng(d.seed ?? 1));
+  }
+  const { data } = g.getImageData(0, 0, c.width, c.height);
+  let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let y = 0, i = 3; y < c.height; y++) for (let x = 0; x < c.width; x++, i += 4) {
+    if (data[i] < 5) continue;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const pad = (d.line ?? 1.3) + 2;
+  const even = (v) => 2 * Math.round(v / 2); // whole pixels at every scale
+  const box = x1 < x0 ? d.box : [
+    Math.max(l, even(l + x0 * 2 - pad)), Math.max(t, even(t + y0 * 2 - pad)),
+    Math.min(r, even(l + x1 * 2 + 2 + pad)), Math.min(b, even(t + y1 * 2 + 2 + pad)),
+  ];
+  bounds.set(name, box);
+  return box;
+}
+
+function render(name, d, s) {
+  const [l, t, r, b] = trim(name, d);
   const w = r - l, h = b - t;
   const layer = (fn) => {
     const c = newCanvas(w * s, h * s);

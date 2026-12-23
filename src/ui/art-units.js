@@ -3,7 +3,7 @@ import { EMPIRES, INK, blob, dark, fill, hatch, ink, limb, mix, outline, pale, p
 // Frames per loop and how long one loop lasts. Figures are drawn facing right and mirrored for left.
 export const ANIMS = {
   idle: { frames: 4, ms: 2400 },
-  walk: { frames: 8, ms: 620 },
+  walk: { frames: 10 }, // driven by distance, see STRIDE
   chop: { frames: 12, ms: 1150 },
   mine: { frames: 12, ms: 1250 },
   farm: { frames: 12, ms: 1700 },
@@ -11,6 +11,15 @@ export const ANIMS = {
   pick: { frames: 10, ms: 1500 },
   carve: { frames: 10, ms: 900 },
 };
+
+// Ground covered in one full cycle of steps. A planted foot travels back a quarter of this each way, so it never slides.
+export const STRIDE = { villager: 40, hero: 62 };
+function foot(t, reach, lift) {
+  t = ((t % 1) + 1) % 1;
+  if (t < 0.5) return [reach * (1 - 4 * t), 0];
+  const u = (t - 0.5) * 2;
+  return [-reach * Math.cos(Math.PI * u), Math.sin(Math.PI * u) * lift];
+}
 
 const smooth = (t) => t * t * (3 - 2 * t);
 // 1 is fully raised, 0 is the moment of impact and after.
@@ -72,7 +81,7 @@ const HITS = { chop: [19, -17, '#e0b276'], mine: [18, -10, '#e6eef4'], farm: [20
 
 function villager(g, empire, view, anim, t, look) {
   const back = view === 'back';
-  const hood = empire === 0 ? '#d9ccab' : mix(EMPIRES[empire].colour, '#5d554c', 0.2);
+  const hood = mix(empire === 0 ? '#ddd1b2' : EMPIRES[empire].colour, '#584c40', [0.04, 0.2, 0.34][look]);
   const cloth = ['#75624d', '#66686a', '#7d7050'][look];
   const w = Math.sin(t * 6.283);
   let bob = 0, lean = 0, step = [2.6, 0, -2.6, 0], hands, held = null, angle = 0;
@@ -80,9 +89,9 @@ function villager(g, empire, view, anim, t, look) {
 
   if (anim === 'walk') {
     bob = Math.abs(w) * 1.7;
-    lean = 1.4;
-    step = [w * 5.4, Math.max(0, Math.cos(t * 6.283)) * 2.6, -w * 5.4, Math.max(0, -Math.cos(t * 6.283)) * 2.6];
-    hands = [[1 - w * 5, -14 - Math.abs(w)], [1 + w * 5, -14 - Math.abs(w)]];
+    lean = 2.8;
+    step = [...foot(t, STRIDE.villager / 4, 4), ...foot(t + 0.5, STRIDE.villager / 4, 4)];
+    hands = [[2 - step[0] * 0.6, -15 - Math.abs(w)], [2 + step[0] * 0.6, -15 - Math.abs(w)]];
   } else if (anim === 'chop' || anim === 'mine') {
     lean = 3.6 - s * 5;
     bob = anim === 'mine' ? s * 1.5 - 1.5 : 0;
@@ -245,7 +254,7 @@ function hero(g, empire, view, anim, t) {
   const w = Math.sin(t * 6.283), c2 = Math.cos(t * 6.283);
   const walk = anim === 'walk';
   const bob = walk ? Math.abs(w) * 2 : w * 0.6;
-  const lean = walk ? 3 : 0.6;
+  const lean = walk ? 4.5 : 0.6;
   const colour = EMPIRES[empire].colour;
   const CLOAK = '#26232a', FOLD = '#4a4652', STEEL = '#80848a';
   const neck = [lean, -43 - bob];
@@ -261,7 +270,7 @@ function hero(g, empire, view, anim, t) {
     limb(g, [foot, [foot[0] + 3, foot[1]]], 3.2, '#6b6d73');
     limb(g, [[x * 0.7 + 1.6, -11 - lift * 0.6], [foot[0] + 0.4, foot[1] - 2]], 2.6, STEEL);
   };
-  const step = walk ? [w * 9, Math.max(0, c2) * 3.4, -w * 9, Math.max(0, -c2) * 3.4] : [5.4, 0, -4.6, 0];
+  const step = walk ? [...foot(t, STRIDE.hero / 4, 5), ...foot(t + 0.5, STRIDE.hero / 4, 5)] : [5.4, 0, -4.6, 0];
   // the cloak: a great black shape, torn along the hem, streaming when they walk
   const cloak = [
     [neck[0] - 8, neck[1]], [neck[0] + 8, neck[1]], [neck[0] + 14, neck[1] + 9], [15 - flow * 0.3, -20], [17 - flow * 0.8, -5],

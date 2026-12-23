@@ -43,10 +43,19 @@ test('units come first, even behind something tall', () => {
   assert.equal(at(w, 29.4, 29.4, 8).type, 'villager');
 });
 
+test('skipUnits looks past people to what they stand on', () => {
+  const w = world({ kind: 'building', type: 'farm', empire: 0, x: 20, y: 20 }, { kind: 'unit', type: 'villager', empire: 0, x: 21, y: 21 });
+  const p = toScreen(cam(), 21, 21);
+  assert.equal(pick(w, cam(), p.x, p.y - 4, ui).type, 'villager');
+  assert.equal(pick(w, cam(), p.x, p.y - 4, ui, { skipUnits: true }).type, 'farm');
+  w.entities.delete(1);
+  assert.equal(pick(w, cam(), p.x, p.y - 4, ui, { skipUnits: true }), null);
+});
+
 test('the front-most of two wins', () => {
   const w = world({ kind: 'resource', type: 'tree', x: 31, y: 31 }, { kind: 'resource', type: 'tree', x: 30, y: 30 });
   assert.equal(at(w, 30, 30, 5).id, 1);
-  assert.equal(at(w, 30, 30, 60).id, 2);
+  assert.equal(at(w, 30, 30, 70).id, 2);
 });
 
 test('a keep can be clicked on its tower and on every ground tile', () => {

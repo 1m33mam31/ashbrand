@@ -187,8 +187,8 @@ function field(g, rng, grown) {
       if (rng() > grown * 0.97) continue;
       const [sx, sy] = iso(x, y + (rng() - 0.5) * 0.1);
       const h = (9 + rng() * 6) * (0.5 + grown * 0.5), lean = 1 + rng() * 3.5;
-      const c = mix('#b99a58', '#ecd9a0', rng());
-      limb(g, [[sx, sy + 1], [sx + 0.4, sy - h * 0.5]], 1.9, '#4e3d25');
+      const c = mix('#8f7038', '#c9a75c', rng());
+      limb(g, [[sx, sy + 1], [sx + 0.4, sy - h * 0.5]], 1.9, '#43341f');
       limb(g, [[sx, sy], [sx + lean * 0.4, sy - h * 0.6], [sx + lean, sy - h]], 1, c);
       limb(g, [[sx + lean * 0.6, sy - h * 0.72], [sx + lean * 1.2, sy - h - 1.5]], 2.1, c);
     }
@@ -268,7 +268,7 @@ export function buildingSprite(type, empire, scale, stage = STAGES, variant = 0)
       rim: 0.25,
       under: (g, rng) => {
         // trodden earth so the building sits in the ground instead of on it
-        soil(g, 0, 2, half * 60, 0.8);
+        soil(g, 0, 2, half * 56, 0.6);
         for (let i = 0; i < size * 14; i++) {
           const a = rng() * 6.28, r = half * (0.98 + rng() * 0.12);
           blob(g, Math.cos(a) * r * 43, Math.sin(a) * r * 21.5 + 2, 1 + rng() * 2.4, 0.8 + rng() * 1.3, rng() < 0.5 ? '#3a342d' : '#8b8478');
@@ -297,4 +297,29 @@ export function buildingSprite(type, empire, scale, stage = STAGES, variant = 0)
       cast: (g) => art(solids(g, makeRng(seed), { limit, shadow: true }), empire, variant),
     };
   });
+}
+
+// Bare, trampled earth around a building, ragged at the rim and scored by feet and carts.
+export function yardSprite(size, scale) {
+  const rx = size * 0.5 * 45 * 1.45;
+  return sprite(`yard${size}`, scale, () => ({
+    box: [-rx * 1.25, -rx * 0.62, rx * 1.25, rx * 0.66], line: 0, rim: 0, cast: false, seed: 60 + size,
+    paint: (g, rng) => {
+      const n = 26;
+      for (const [k, a] of [[1.08, 0.3], [1, 0.4], [0.9, 0.5]]) {
+        g.globalAlpha = a;
+        fill(g, Array.from({ length: n }, (_, i) => {
+          const r = rx * k * (0.9 + rng() * 0.2);
+          return [Math.cos((i / n) * 6.283) * r, Math.sin((i / n) * 6.283) * r * 0.5 + 3];
+        }), '#5c4a3a');
+      }
+      for (let i = 0; i < size * 16; i++) {
+        const a = rng() * 6.283, r = rx * (0.72 + rng() * 0.36), x = Math.cos(a) * r, y = Math.sin(a) * r * 0.5 + 3;
+        g.globalAlpha = 0.3 + rng() * 0.3;
+        if (i % 3) blob(g, x, y, 1 + rng() * 2.6, 0.7 + rng(), i % 2 ? '#3b2f26' : '#8d7a64');
+        else limb(g, [[x, y], [x + 7 + rng() * 9, y + (rng() - 0.5) * 7]], 1.1, '#3b2f26');
+      }
+      g.globalAlpha = 1;
+    },
+  }));
 }
