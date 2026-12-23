@@ -6,7 +6,7 @@ import { xpNeeded } from '../sim/progress.js';
 import { drawCaptain, drawMinimap, minimapToTile } from './view.js';
 import {
   ME, ICONS, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
-  myKeep, order, raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
+  myKeep, opensAt, order, raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
 } from './input.js';
 import { warNews } from './alerts.js';
 import { NAMES, TIPS, WALLS, clock, effectOf, houseTip, nameOf, spoken } from './names.js';
@@ -189,7 +189,32 @@ export function renderHud(root, game) {
     return { note: 'Send', tone: 'open', reason: refusal(game, { type: 'sendCard', id }) };
   }
   let cardsOf = null;
+  // How far you are towards an age, 0 to 1: first its price, then the wait.
+  function stepOf(next) {
+    const { age = 0, aging, ...own } = game.state.empires[ME];
+    if (next !== age + 1) return next <= age ? 1 : 0;
+    const { cost, ticks } = AGES[next];
+    if (aging) return 1 - aging.ticksLeft / ticks;
+    const sum = (of) => Object.entries(cost).reduce((n, [what, price]) => n + of(what, price), 0);
+    return sum((what, price) => Math.min(price, own[what])) / sum((what, price) => price);
+  }
+  // The ages on the page of controls.
+  function updateAgesPage() {
+    if (!startDialog.open) return;
+    const { age = 0, aging } = game.state.empires[ME];
+    const race = raceOf(game);
+    const list = startDialog.querySelector('.ages ol');
+    setHtml(list, AGES.map((step, i) => {
+      const name = `Age ${i + 1}${game.started ? `: ${houseOf(game).ages[i]}` : ''}`; // the race is not chosen before that
+      const note = i === age ? 'You are here' : i < age ? 'Done' : i === age + 1 && aging ? `${seconds(aging.ticksLeft)} left` : priceHtml(step.cost);
+      const opens = i && game.started ? opensAt(race, i).map((type) => nameOf(type, race)).join(', ') : ['', 'Riders, healers, rams and towers', 'Elite soldiers and a second turret', ''][i];
+      const brings = !i ? 'Where everyone starts' : [opens, step.boost && `Everyone: ${effectOf(step, race)}`].filter(Boolean).join('. ');
+      return `<li class="${i === age ? 'here' : ''}"><b>${name}</b><small>${note}</small>${i ? '<div class="meter"><i></i></div>' : ''}<p>${brings}</p></li>`;
+    }).join(''));
+    list.querySelectorAll('.meter i').forEach((bar, i) => { bar.style.transform = `scaleX(${stepOf(i + 1).toFixed(3)})`; });
+  }
   function updateAge() {
+    updateAgesPage();
     const { age = 0, aging, xp = 0, cardsReady = 0, alive } = game.state.empires[ME];
     const { ages, name } = houseOf(game);
     $('#age').hidden = !alive;
@@ -206,6 +231,8 @@ export function renderHud(root, game) {
       game.news.raise({ text: `You can reach the ${ages[age + 1]} age. Choose a gift at your keep`, tone: 'good', offer: goToKeep, label: 'Choose' });
     }
     if (price.length) setHtml($('#next-age'), isReady ? `${ages[age + 1]} age is ready: click here` : `Next age ${price.map(([what, n]) => `<span class="${has(what) >= n ? 'met' : ''}">${icon(what)}${Math.min(n, has(what))}/${n}<span class="sr"> ${what}</span></span>`).join('')}`);
+    const paid = age + 1 < AGES.length ? stepOf(age + 1) : 1;
+    $('#age .next i').style.transform = `scaleX(${paid.toFixed(3)})`;
     const need = xpNeeded(game.state.empires[ME]);
     const all = need === Infinity;
     $('#age .xp i').style.transform = `scaleX(${all ? 1 : Math.min(1, xp / need).toFixed(3)})`;

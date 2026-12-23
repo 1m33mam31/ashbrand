@@ -311,12 +311,26 @@ footer { position: absolute; left: 10px; bottom: 10px; display: flex; align-item
 /* ---- dialogs ---- */
 dialog { padding: 26px 38px 28px; max-width: 560px; }
 dialog::backdrop { background: radial-gradient(#0d0b0a59, #0d0b0ad9); }
-#start { text-align: center; }
+#start { text-align: center; max-width: 960px; }
+#start .pages { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0 32px; border: solid #3a2d1e80; border-width: 1px 0; }
+.ages { padding: 14px 0; text-align: left; }
+.ages h2 { font-size: 26px; line-height: 1; }
+.ages > p { margin: 5px 0 8px; line-height: 1.2; }
+.ages ol { margin: 0; padding: 0; list-style: none; }
+.ages li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 10px; padding: 5px 0; }
+.ages li .meter, .ages li p { grid-column: 1 / -1; }
+.ages li .meter { margin-top: 3px; }
+.ages li p { margin: 2px 0 0; font-size: 15px; line-height: 1.15; color: var(--ink-soft); }
+.ages small { display: flex; gap: 8px; font-size: 15px; }
+.ages small span { display: inline-flex; align-items: center; gap: 3px; }
+.ages svg { width: 15px; height: 15px; }
+.ages .here small { color: var(--blood); font-weight: 600; }
 #start h1 { font-size: 92px; line-height: .85; font-weight: 700; }
 .premise { margin: 12px auto 16px; max-width: 26em; font-size: 20px; }
-#start dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; padding: 14px 0; text-align: left; border: solid #3a2d1e80; border-width: 1px 0; }
+#start dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-content: start; margin: 0; padding: 14px 0; text-align: left; }
 #start dt { font-weight: 600; text-align: right; }
 #start .primary { margin-top: 18px; padding: 7px 44px 9px; font-size: 22px; }
+@media (max-width: 900px) { #start .pages { grid-template-columns: 1fr; } }
 .touch { display: none; margin-top: 14px; font-weight: 600; color: #7d1212; }
 @media (hover: none) and (pointer: coarse) { .touch { display: block; } }
 

@@ -320,9 +320,16 @@ try {
     await until(() => window.game.state.empires[0].aging);
     assert.match(await text('#age-name'), /Banner in \d+ s/);
     assert.ok(await page.locator('#next-age').isHidden());
+    await give({ food: 450, silver: 0 }); // a third of the price of the age after
     await page.evaluate(() => { window.game.state.empires[0].aging.ticksLeft = 10; });
     await until(() => window.game.state.empires[0].age === 1);
     await until(() => /You have reached the Banner age/.test(document.getElementById('alerts').innerText));
+    await page.click('#controls');
+    await until(() => document.querySelector('.ages li.here b')?.textContent === 'Age 2: Banner');
+    const bars = await page.locator('.ages .meter i').evaluateAll((all) => all.map((i) => new DOMMatrix(getComputedStyle(i).transform).a));
+    assert.ok(bars[0] === 1 && bars[1] > 0.3 && bars[1] < 0.4 && bars[2] === 0, String(bars));
+    await shot('controls');
+    await page.getByRole('button', { name: 'Back to the land' }).click();
   });
 
   // Finished buildings where the rules allow them, to spare the waiting.

@@ -33,8 +33,9 @@
     <section id="age" class="iron" aria-label="Your age and cards">
       <button type="button" id="age-name" title="Go to your keep, where you reach the next age"><b></b><small></small></button>
       <button type="button" id="next-age" title="Go to your keep and choose a gift to reach the next age"></button>
-      <div class="meter xp"><i></i></div>
+      <div class="meter next"><i></i></div>
       <button type="button" id="open-cards" aria-expanded="false" aria-controls="cards"><span>Cards</span> <b></b><kbd>D</kbd></button>
+      <div class="meter xp"><i></i></div>
     </section>
   </div>
 
@@ -105,6 +106,7 @@
 <dialog id="start" class="parchment" aria-labelledby="start-title">
   <h1 id="start-title">Ashbrand</h1>
   <p class="premise">The old kingdom burned. Four races hold what is left, one keep each. Raise a town, arm it, and be the last still standing.</p>
+  <div class="pages">
   <dl>
     <dt>Left-click or drag</dt><dd>Select your people</dd>
     <dt>Right-click</dt><dd>Move, gather, build, repair or attack</dd>
@@ -119,6 +121,12 @@
     <dt><kbd>Shift</kbd>+<kbd>1</kbd> to <kbd>9</kbd></dt><dd>Save a group. The number alone recalls it.</dd>
     <dt><kbd>Space</kbd></dt><dd>Pause. Orders still work while paused.</dd>
   </dl>
+  <section class="ages" aria-labelledby="ages-title">
+    <h2 id="ages-title">The four ages</h2>
+    <p>Gather the price, click your keep and pick one of two gifts. Training uses the same food, so save some up.</p>
+    <ol></ol>
+  </section>
+  </div>
   <p class="touch">This game needs a mouse and keyboard. Open it on a computer to play.</p>
   <button type="button" class="primary">Start</button>
 </dialog>

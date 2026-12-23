@@ -261,11 +261,14 @@ function advanceItems(game) {
     };
   });
 }
+export function opensAt(house, age) {
+  const { special, turrets } = HOUSES[house];
+  return ['forge', 'watchtower', special, turrets[1], ...trainsAt('barracks', house)].filter((type) => ageFor(type, house) === age);
+}
 // What an age brings besides its gift.
 function newAgeText(game, age) {
   const house = raceOf(game);
-  const { special, turrets } = HOUSES[house];
-  const opens = ['forge', 'watchtower', special, turrets[1], ...trainsAt('barracks', house)].filter((type) => ageFor(type, house) === age);
+  const opens = opensAt(house, age);
   const boost = AGES[age].boost ? ` Everyone: ${effectOf(AGES[age], house)}.` : '';
   return `You get this gift${opens.length ? `, and can use: ${opens.map((type) => nameOf(type, house)).join(', ')}` : ''}.${boost} Takes ${AGES[age].ticks / 20} seconds.`;
 }
