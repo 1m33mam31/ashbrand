@@ -93,6 +93,19 @@ All empires share the units below, plus one unique troop each, trained at the ba
 
 Greatblades, Oathshields and Hollowed count as swordsmen for matchups; Bloodriders count as cavalry.
 
+## Captains
+
+Requested after the town was played: choose one of four leaders, each with a special ability. All are original characters. Choosing a captain chooses their empire and its unique troop; the other three captains lead the rivals.
+
+| Captain | Empire | Who they are | Special ability (key Q) | Wait |
+|---|---|---|---|---|
+| **Brannoch Vael**, the Gravedigger | Ashen Company | Hulking mercenary who buried his own company; slab of a greatsword, iron jaw-guard, shaved head, ragged pelt | **Red Hour:** for 10 seconds he strikes twice as fast and twice as hard, hitting everyone around him, friend or foe | 75 s |
+| **Isolde Marrow**, the Lantern Saint | Iron Vow | Knight who swore never to step back; tower shield, war hammer, a lantern burning at her belt | **Unbroken Vow:** for 10 seconds allies within 6 tiles take 60% less damage | 75 s |
+| **Maren Sedge**, the Marsh Wolf | Red Fen | Raider queen of the drowned lands; twin hooked blades, wolf-skull hood, red war paint | **The Hunt:** for 12 seconds allies within 6 tiles move 50% faster and strike 30% faster | 60 s |
+| **Lucen Vire**, the Pale Prince | Hollow Crown | Charming heir nobody dares refuse; slim sabre, cracked porcelain half-mask, long violet coat | **Golden Tongue:** up to three nearby enemy soldiers join your side for good, if you have room for them | 90 s |
+
+Every captain also makes villagers within 6 tiles gather 15% faster.
+
 ## Units
 
 | Unit | Age | Cost | People | Strong against | Weak against |
@@ -155,8 +168,8 @@ Desktop with mouse and keyboard. Click or drag to select, right-click to move, a
 Each step ends with something you can play and correct.
 
 1. **Town:** map, camera, villagers, gathering, buildings.
-2. **War:** soldiers, hero, walls, watchtowers, special turrets, unique troops, fog, and one computer empire you can beat.
-3. **Conquest:** three empires, ages, forge upgrades, shipments, winning and losing.
+2. **War:** soldiers, the four captains, walls, watchtowers, special turrets, unique troops, fog, all three rival empires, winning and losing. Everything is unlocked from the start until ages arrive.
+3. **Conquest:** ages, forge upgrades, shipments.
 4. **Darkness:** treasures, demons, eclipses, balance and final look.
 
 Automatic tests cover gathering, costs, combat matchups, each turret and unique troop, pathfinding around walls, ages, shipments, and full computer-only matches that must finish without errors.

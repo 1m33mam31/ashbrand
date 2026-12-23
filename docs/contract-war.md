@@ -1,0 +1,47 @@
+# How the parts fit together (war step)
+
+Adds to `docs/contract.md`, which still holds unless changed here. Design: `docs/superpowers/specs/`. This is binding for parallel work.
+
+Aim: the player said the town is good, but **the enemies don't move**, and wants **four captains to choose from, each with a special ability**. Earlier wishes still stand: it plays like the original 2005 Age of Empires III (town, defences, army, conquest; the captain is a strong unit, not the whole game), a grim Berserk-like mood with entirely original characters and art, cool turrets, unique troops, fun, and good-looking.
+
+## Who owns what
+| Owner | Files |
+|---|---|
+| Rules | `src/sim/*` except `ai.js`; `test/world`, `economy`, `map`, `combat`, `sight` tests |
+| Rivals | `src/sim/ai.js`, `test/ai.test.js` |
+| Art | `src/ui/view.js`, `src/ui/art*.js`, `test/view.test.js` |
+| Interface | `index.html`, `src/main.js`, `src/ui/hud.js`, `input.js`, `loop.js`, `style.css`, `test/loop.test.js`, `test/browser.mjs` |
+
+Edit the repo directly, only your own files; keep them loading at all times. Read-only git only. No dependencies. `src/sim` has no `Math.random`, `Date` or DOM. Use your own named scratchpad folder and your own server port.
+
+## State
+- `createWorld(seed, house = 0)`. A **house** is 0 Ashen Company, 1 Iron Vow, 2 Red Fen, 3 Hollow Crown. `empires[0]` is always the player with the chosen house; empires 1 to 3 get the other houses in order. Colour, symbol, captain and unique troop follow `state.empires[i].house`, **never the empire index**.
+- Empire adds: `house`, `alive`, `lost` (units), `kills`.
+- `HOUSES` in `data.js`: `[{ name, captain, title, troop, style, ability: { name, text, ticks, wait, range } }]`.
+- Units: `villager hero swordsman archer cavalry ram greatblade oathshield bloodrider hollowed`. `hero` stays the type for all captains; the house says which one.
+- Unit adds: `hitAt` (tick of last strike), `hurtAt`, `facing: {x,y}`, `buffs: { redHour, vow, hunt }` (until-tick or absent), hero `abilityAt` (tick it is next ready) and `down` (collapsed), hollowed `risen`.
+- Orders add: `{type:'attack',targetId}`, `{type:'attackMove',x,y}`, `{type:'hold'}`.
+- Buildings add: `barracks stable forge watchtower skewer pyre bell dragon wall gate`. Sizes: barracks, stable, forge 3; watchtower and turrets 2; wall and gate 1. A watchtower being changed has `upgrade: { to, ticksLeft }`. Turrets have `hitAt` and `aim: {x,y}`.
+- `state.blocked`: 0 open, 1 closed to all, `2 + empire` a gate only that empire passes.
+- `state.shots: [{ id, type:'arrow'|'bolt'|'ball', empire, from, to, born, lands }]` (ticks), `state.fires: [{ x, y, radius, until, empire }]`.
+- `state.sight[empire]`: `Uint8Array`, 0 never seen, 1 seen before, 2 in sight. `canSee(state, empire, entity)` from `src/sim/sight.js`. Refreshed every 5 ticks.
+- `state.events`: emptied at the start of each `step`: `{ type, x, y, id?, empire, by?, unit? }` with type `hit death razed ability converted down recovered attacked eliminated victory trained`. `attacked` is limited to once per 10 s per empire and place.
+- `state.winner`: `null` or an empire index. An empire is out when its keep falls: its things are removed, `alive` is false. Last one standing wins.
+
+## New commands
+`attack {ids,targetId}` · `attackMove {ids,x,y}` · `hold {ids}` · `ability {}` (the empire's captain) · `buildWall {ids,tiles:[{x,y}]}` (5 wood each, skips tiles that can't be used) · `upgradeTower {buildingId,to}` · `demolish {buildingId}` (never the keep, no refund) · `recoverHero {}` (200 silver, back at the keep). `build`, `train` and `rally` cover the rest. `whyNot(state, empire, command)` in `world.js` returns the refusal reason without acting, for buttons.
+
+## Costs and unlocks
+Costs, people and matchups are in the design's tables. Until ages arrive **everything is unlocked**. Barracks: swordsman, archer, unique troop. Stable: cavalry; for Red Fen the Bloodrider is trained here instead of the barracks. Forge: ram. Its upgrades wait for step 3. Gate 30 wood.
+
+## Rivals
+`think(state, empire) -> [commands]` in `ai.js`, called by `main.js` for every living rival before each `step` (it decides for itself how often to do real work) and by tests. It uses only what that empire can see plus the four starting places, pays normal costs, and gives commands only through `step`. Any memory lives in `state.ai[empire]`, plain data, which `createWorld` creates as `{}`.
+
+## Look
+- `draw` hides never-seen land, dims seen-before land (buildings and resources remembered, units not shown), and applies the same to the minimap and `pick`. `ui.reveal` true turns fog off.
+- `drawPortrait(ctx, type, empire, w, h, house)`; `drawCaptain(ctx, house, w, h)` draws the large picture for the choice screen.
+- `ui.wallLine: null | [{x,y,ok}]` previews walls; `ui.ranges: Set<id>` shows a turret's reach.
+- Effects come from `state.events`, passed on by `main.js` as `ui.effects: [{...event, at}]` (kept 1500 ms).
+
+## Pace and difficulty
+A match lasts 20 to 40 minutes. Rivals visibly gather, build and train from the first minute. No attack reaches the player before 4:30, the first raid is small, and a newcomer who builds a few soldiers or a tower survives it. Rivals fight each other too.
