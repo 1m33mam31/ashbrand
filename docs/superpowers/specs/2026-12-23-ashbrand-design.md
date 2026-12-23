@@ -98,9 +98,9 @@ Trained at the barracks (the Stagrider at the stable).
 | Troop | Cost | People | What makes it special |
 |---|---|---|---|
 | Greatblade | 100 food, 60 silver | 2 | Each swing hits up to three enemies |
-| Wingshield | 90 food, 60 silver | 2 | Halves arrow damage to itself and allies right beside it |
-| Stagrider | 120 food, 80 silver | 2 | Fast cavalry that heals with every kill |
-| Hollowed | 80 food, 50 silver | 1 | Rises once at half health after dying |
+| Wingshield | 90 food, 70 silver | 2 | Halves arrow damage to itself and allies right beside it |
+| Stagrider | 100 food, 60 silver | 2 | Fast cavalry that heals with every kill |
+| Hollowed | 50 food, 30 silver | 1 | Rises once at half health after dying |
 
 Greatblades, Wingshields and Hollowed count as swordsmen for matchups; Stagriders count as cavalry.
 

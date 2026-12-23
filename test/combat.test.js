@@ -33,7 +33,7 @@ test('costs and people match the design', () => {
   const table = {
     villager: [{ food: 100 }, 1], swordsman: [{ food: 75, silver: 25 }, 1], archer: [{ food: 60, wood: 40 }, 1],
     cavalry: [{ food: 120, silver: 80 }, 2], ram: [{ wood: 250 }, 3], greatblade: [{ food: 100, silver: 60 }, 2],
-    oathshield: [{ food: 90, silver: 60 }, 2], bloodrider: [{ food: 120, silver: 80 }, 2], hollowed: [{ food: 80, silver: 50 }, 1],
+    oathshield: [{ food: 90, silver: 70 }, 2], bloodrider: [{ food: 100, silver: 60 }, 2], hollowed: [{ food: 50, silver: 30 }, 1],
     mage: [{ food: 50, silver: 50 }, 1], healer: [{ food: 80, silver: 40 }, 1],
   };
   for (const [type, [cost, people]] of Object.entries(table)) assert.deepEqual([UNITS[type].cost, UNITS[type].people], [cost, people], type);
