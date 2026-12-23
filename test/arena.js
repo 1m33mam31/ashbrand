@@ -16,6 +16,7 @@ export const alive = (s, list) => list.filter((e) => s.entities.has(e.id) && e.h
 export function arena(house = 0) {
   const s = createWorld(1, house);
   s.blocked.fill(0);
+  s.herdsAt = Infinity; // no deer wander onto it
   for (const e of [...s.entities.values()]) {
     if (e.type !== 'keep') s.entities.delete(e.id);
     else for (let i = 0; i < 16; i++) s.blocked[(e.y + (i >> 2)) * 128 + e.x + (i % 4)] = 1;

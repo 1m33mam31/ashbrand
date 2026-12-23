@@ -12,7 +12,7 @@ const ZOOM_MIN = 0.5, ZOOM_MAX = 2;
 const SCROLL = 1000; // screen pixels a second
 const EDGE = 5; // pixels from the window edge that scroll the view
 const DOUBLE_MS = 350;
-const DRAG = 5; // pixels a pressed button may slip and still be a click
+const DRAG = 10; // pixels a pressed button may slip and still be a click
 
 // Drawn in a 24 by 24 box. Used by the top bar, the buttons and the pointer.
 export const ICONS = {
@@ -451,7 +451,7 @@ export function rightClick(game, target, tile, attackMove = false) {
   }
   const at = target ? centreOf(target) : tile;
   const spot = { x: Math.round(at.x), y: Math.round(at.y) };
-  if (attackMove && ids.length) return { icon: 'sword', mark: 'attack', at: tile, commands: [{ type: 'attackMove', ids, x: Math.round(tile.x), y: Math.round(tile.y) }] };
+  if (attackMove && ids.length && !(target?.type === 'deer' && workers.length)) return { icon: 'sword', mark: 'attack', at: tile, commands: [{ type: 'attackMove', ids, x: Math.round(tile.x), y: Math.round(tile.y) }] };
   if (units.length && isFoe(target) && target.kind !== 'rubble' && !target.down) {
     // Rams cannot hit people and healers hit no one, so among others they just come along.
     const able = units.filter((e) => e.type !== 'healer' && (target.kind === 'building' || e.type !== 'ram'));

@@ -119,6 +119,11 @@ kbd {
 #age-name b { font: 500 22px/1 var(--display); }
 #age-name:hover b { color: #f1d58b; }
 #age-name small { font-size: 14px; font-weight: 400; color: var(--bone-dim); }
+#next-age { display: flex; flex-wrap: wrap; gap: 2px 8px; width: 100%; padding: 1px; font-size: 14px; font-weight: 400; color: var(--bone-dim); text-align: left; background: none; border: 0; box-shadow: none; }
+#next-age[hidden] { display: none; }
+#next-age > span { display: inline-flex; align-items: center; gap: 3px; }
+#next-age svg { width: 14px; height: 14px; }
+#next-age .met, #next-age.ready, #next-age:hover { color: #ffe3a1; }
 #age .meter { margin-top: 3px; }
 #open-cards { display: flex; align-items: center; gap: 7px; width: 100%; margin-top: 7px; }
 #open-cards kbd { margin-left: auto; }

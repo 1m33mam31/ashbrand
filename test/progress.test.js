@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGES, BUILDINGS, CARDS, GRAVES, GROWTH, LIGHT, POST, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP, trainsAt } from '../src/sim/data.js';
+import { AGES, BUILDINGS, CARDS, GRAVES, GROWTH, HERDS, LIGHT, POST, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP, trainsAt } from '../src/sim/data.js';
 import { canPlace, lightsOf, maxHp, streetBonus } from '../src/sim/economy.js';
 import { xpNeeded } from '../src/sim/progress.js';
 import { createWorld, step, whyNot } from '../src/sim/world.js';
@@ -312,6 +312,33 @@ test('a hero hunts deer and nothing else, one after another, until someone strik
   run(s, 60);
   assert.notEqual(hero.order?.type, 'gather');
   assert.ok(foe.hp < UNITS.swordsman.hp || !s.entities.has(foe.id), 'fights back');
+});
+
+test('new deer wander in at random places, as many in every quarter, on open ground out of sight', () => {
+  const herds = (seed) => {
+    const s = createWorld(seed);
+    const known = new Set(s.entities.keys());
+    const found = [];
+    for (let i = 0; i < HERDS.first + 2 * HERDS.every; i++) {
+      step(s, []);
+      for (const e of s.entities.values()) {
+        if (e.type !== 'deer' || known.has(e.id)) continue;
+        known.add(e.id);
+        found.push(e);
+        assert.equal(s.blocked[e.y * 128 + e.x], 1);
+        assert.ok(s.empires.every((o) => s.sight[o.id][e.y * 128 + e.x] !== 2));
+        const herd = [...s.entities.values()].filter((d) => d.type === 'deer' && Math.hypot(d.x - e.x, d.y - e.y) < 3).length;
+        for (const [x, y] of [[2, 0], [-2, 0], [0, -1]]) assert.ok(herd > 1 || !s.blocked[(e.y + y) * 128 + e.x + x]);
+      }
+    }
+    return found.map(({ x, y }) => ({ x, y }));
+  };
+  const [one, again, other] = [herds(4), herds(4), herds(5)];
+  assert.deepEqual(one, again);
+  assert.notDeepEqual(one, other);
+  const quarters = [0, 0, 0, 0];
+  for (const { x, y } of one) quarters[(x >= 64) + 2 * (y >= 64)]++;
+  assert.ok(quarters[0] >= 2 && quarters.every((n) => n === quarters[0]), String(quarters));
 });
 
 // ---- how each race builds ----

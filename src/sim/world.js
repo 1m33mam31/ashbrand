@@ -1,4 +1,4 @@
-import { HOUSES, START, TICKS, TRADE, UNITS, trainsAt } from './data.js';
+import { HERDS, HOUSES, START, TICKS, TRADE, UNITS, trainsAt } from './data.js';
 import { generateMap } from './map.js';
 import { isClosed, sendTo, sizeOf, tileOf } from './path.js';
 import { SIGHT_EVERY, canSee, updateSight } from './sight.js';
@@ -18,7 +18,7 @@ export function createWorld(seed, house = 0) {
   const houses = [house, ...[0, 1, 2, 3].filter((h) => h !== house)];
   const map = generateMap(seed);
   const state = {
-    tick: 0, map, blocked: Uint8Array.from(map.blocked), empires: [], entities: new Map(), nextId: 1,
+    tick: 0, seed, herdsAt: HERDS.first, map, blocked: Uint8Array.from(map.blocked), empires: [], entities: new Map(), nextId: 1,
     shots: [], fires: [], beams: [], rubble: [], events: [], alarms: [], stones: [], treasures: [], winner: null, ai: houses.map(() => ({})),
     sight: houses.map(() => new Uint8Array(map.size * map.size)),
   };

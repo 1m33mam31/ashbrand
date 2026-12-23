@@ -153,6 +153,7 @@ function unitLook(e, x, y, state, ui, clock) {
       const c = place(target);
       dx = c.x - e.x;
       dy = c.y - e.y;
+      if (e.type === 'hero' && e.order.type === 'gather') anim = 'strike'; // hunting, one blow after another
     }
   } else if (since < 60 && e.facing) ({ x: dx, y: dy } = e.facing);
   const right = dx - dy, down = dx + dy;
@@ -161,7 +162,7 @@ function unitLook(e, x, y, state, ui, clock) {
   const { frames, ms } = ANIMS[anim];
   let turn = clock / (ms ?? 1) + (hash(e.id, 7) % 100) / 100;
   if (anim === 'walk') turn = f.walked / (STRIDE[e.type] ?? 42) + (hash(e.id, 7) % 100) / 100;
-  if (anim === 'strike') turn = Math.min(0.999, Math.max(0, since / pace));
+  if (anim === 'strike') turn = since < pace * 1.15 ? Math.min(0.999, Math.max(0, since / pace)) : ((state.tick + (ui.alpha ?? 0)) / pace) % 1;
   f.view = f.back && anim !== 'down' ? 'back' : 'front';
   return { anim, frame: Math.floor((turn % 1) * frames), left: f.left, view: f.view };
 }

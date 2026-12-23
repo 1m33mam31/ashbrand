@@ -38,10 +38,10 @@ The player does not want a race to dictate a layout. **Everyone builds anywhere*
 - **Undead:** every finished crypt digs up a free villager every `GRAVES.every` ticks if there is room.
 
 ## Starts
-Within 16 tiles of every keep, equal for all: 2 mines, 3 berry bushes, 2 groups of 3 deer (one group seen at once, about 8 tiles from the keep), 3 woods of 16 trees. All four corners reachable. Nothing blocks the first houses.
+Within 16 tiles of every keep, equal for all: 2 mines, 3 berry bushes, 2 groups of 3 deer (one group seen at once, about 8 tiles from the keep), 3 woods of 16 trees. All four corners reachable. Nothing blocks the first houses. New deer (`HERDS`) wander in at random during the match: the same number in every quarter, on open ground out of everyone's sight.
 
 ## Interface
-- **Map by mouse:** hold the right (or middle) button and drag to pull the map; a right press moved less than 5 px stays an order, and no order is given after a drag. Moving the pointer to the window edge also scrolls, only while the window has focus and never while over a panel. Arrow keys and WASD stay as they are.
+- **Map by mouse:** hold the right (or middle) button and drag to pull the map; a right press moved less than 10 px stays an order, and no order is given after a drag. Moving the pointer to the window edge also scrolls, only while the window has focus and never while over a panel. Arrow keys and WASD stay as they are.
 - Keep panel: advance, with the two gifts and their effects. Always visible: age name, experience bar with a glowing card button that opens the race's cards. Forge and market: upgrades, trade buttons with the current rate. Post: what it gives. Locked things are shown greyed with the age they need.
 - War orders teach the new loop: hunt with the hero, first card, first age, a post. The race card shows the race's `town` name and text.
 

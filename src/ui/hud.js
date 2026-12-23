@@ -31,10 +31,11 @@ const GOALS = [
   { text: (h) => `Build a ${h.names.house.toLowerCase()} for more people`, now: (g) => built(g, ['house']), of: 1 },
   { text: () => 'Train until you have 10 people', now: (g) => g.state.empires[ME].popUsed, of: 10 },
   { text: () => 'Send your first card, when the Cards button glows', now: (g) => (g.state.empires[ME].cards ?? []).length, of: 1 },
-  { text: (h) => `Reach the ${h.ages[1]} age at your keep`, now: (g) => g.state.empires[ME].age ?? 0, of: 1 },
+  { text: (h) => `Reach the ${h.ages[1]} age: save ${AGES[1].cost.food} food, click your keep and pick a gift. Rivals do it at about 5:00`, now: (g) => g.state.empires[ME].age ?? 0, of: 1 },
   { text: (h) => `Build a ${h.names.barracks.toLowerCase()}, where all soldiers train`, now: (g) => built(g, ['barracks']), of: 1 },
-  { text: () => 'Have 5 soldiers', now: (g) => soldiers(g).length - soldiers(g).filter((e) => e.type === 'hero').length, of: 5 },
-  { text: (h) => `Build a ${h.names.post.toLowerCase()} on a way stone`, now: (g) => built(g, ['post']), of: 1 },
+  { text: () => 'Have 15 soldiers by 9:00. Rivals start to march soon after', now: (g) => soldiers(g).filter((e) => e.type !== 'hero').length, of: 15 },
+  { text: (h) => `Reach the ${h.ages[2]} age: ${AGES[2].cost.food} food and ${AGES[2].cost.silver} silver, at your keep`, now: (g) => +(g.state.empires[ME].age >= 2), of: 1 },
+  { text: (h) => `Build a ${h.names.post.toLowerCase()} on a way stone, a carved stone by the roads. It pays you for as long as it stands`, now: (g) => built(g, ['post']), of: 1 },
   { text: (h) => `Build a watchtower and turn it into a ${h.turrets.map((t) => NAMES[t][0]).join(' or ')}`, now: (g) => built(g, houseOf(g).turrets), of: 1 },
   { text: (h) => `Use ${h.ability.name}, your hero’s ability`, now: (g) => g.goals.ability, of: 1 },
   { text: () => 'Destroy a rival keep', now: (g) => g.goals.keeps, of: 1 },
@@ -68,7 +69,7 @@ const DOING = {
 
 function describe(game, e) {
   if (e.kind === 'resource') return `${Math.ceil(e.amount)} ${RESOURCES[e.type].gives} left`;
-  if (e.kind === 'stone') return 'A trading post can stand here, and nowhere else.';
+  if (e.kind === 'stone') return `Build a ${nameOf('post', raceOf(game)).toLowerCase()} here. It brings in food, wood, silver or experience for as long as it stands.`;
   if (e.kind === 'treasure') return `Holds ${effectOf(e)}. Stand your hero beside it to open it. That costs them some health.`;
   if (e.empire !== ME) return `Belongs to the ${houseOf(game, e.empire).name}`;
   if (e.kind === 'rubble') return `Can be rebuilt for ${clock(e.until - game.state.tick)} more`;
@@ -159,7 +160,7 @@ export function renderHud(root, game) {
   }
 
   // ---- the age, experience and cards ----
-  $('#age-name').addEventListener('click', () => {
+  for (const id of ['#age-name', '#next-age']) $(id).addEventListener('click', () => {
     const keep = myKeep(game);
     if (keep) { select(game, [keep.id]); centreOn(game, keep); }
   });
@@ -193,6 +194,13 @@ export function renderHud(root, game) {
     $('#age').hidden = !alive;
     setText($('#age-name b'), `${ages[age]} age`);
     setText($('#age-name small'), aging ? `${ages[age + 1]} in ${seconds(aging.ticksLeft)}` : `${age + 1} of 4`);
+    // What the next age still needs, until it is paid for.
+    const price = Object.entries(AGES[age + 1]?.cost ?? {});
+    const has = (what) => Math.floor(game.state.empires[ME][what]);
+    const isReady = price.every(([what, n]) => has(what) >= n);
+    $('#next-age').hidden = Boolean(aging) || !price.length;
+    $('#next-age').classList.toggle('ready', isReady);
+    if (price.length) setHtml($('#next-age'), isReady ? `${ages[age + 1]} age is ready: click here` : `Next age ${price.map(([what, n]) => `<span class="${has(what) >= n ? 'met' : ''}">${icon(what)}${Math.min(n, has(what))}/${n}<span class="sr"> ${what}</span></span>`).join('')}`);
     const need = xpNeeded(game.state.empires[ME]);
     const all = need === Infinity;
     $('#age .xp i').style.transform = `scaleX(${all ? 1 : Math.min(1, xp / need).toFixed(3)})`;

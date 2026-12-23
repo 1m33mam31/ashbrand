@@ -14,6 +14,7 @@ export const RESOURCES = {
   deer: { gives: 'food', amount: 400, rate: 0.84 },
   mine: { gives: 'silver', amount: 2500, rate: 0.6 },
 };
+export const HERDS = { first: 20 * TICKS, every: 60 * TICKS, biggest: 3, most: 18 }; // new deer in each quarter, while fewer than `most` live there
 export const HUNT = { rate: 3 }; // food per second for a hero at a deer
 export const FARM = { gives: 'food', rate: 0.5 };
 export const HERO_AURA = { range: 6, bonus: 0.15 }; // villagers gather faster this close to their hero

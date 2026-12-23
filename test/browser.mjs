@@ -30,7 +30,8 @@ page.on('pageerror', (e) => errors.push(String(e)));
 
 const shot = (name) => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) });
 const until = (what, arg, timeout = 20000) => page.waitForFunction(what, arg, { timeout });
-const facts = () => page.evaluate(() => {
+const facts = () => page.evaluate(async () => {
+  for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); // keys and clicks just sent arrive first
   const { state, cam, ui, paused } = window.game;
   return { tick: state.tick, ...state.empires[0], cam: { ...cam }, selected: [...ui.selected], paused, ghost: ui.ghost && { ...ui.ghost } };
 });
@@ -260,12 +261,21 @@ try {
     await page.mouse.move(640, 300);
     await page.mouse.wheel(0, 360);
     await page.waitForTimeout(500);
-    await page.evaluate(() => { window.game.ui.selected = new Set([...window.game.state.entities.values()].filter((e) => e.type === 'hero' && e.empire === 0).map((e) => e.id)); });
+    await click(await need('hero'));
     const { food } = await facts();
-    await click(await need('deer'), { button: 'right' });
+    const deer = await need('deer');
+    await page.mouse.move(deer.x, deer.y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(deer.x + 5, deer.y + 4); // a hand that slips a little still gives the order
+    await page.mouse.up({ button: 'right' });
     await until((food) => window.game.state.empires[0].food > food + 3, food, 30000);
     assert.match(await text('.card p'), /Hunting/);
     await shot('hunting');
+    await page.keyboard.press('s');
+    await until(() => ![...window.game.state.entities.values()].find((e) => e.type === 'hero' && e.empire === 0).order);
+    await page.keyboard.press('a'); // Attack, then the deer
+    await click(await need('deer'));
+    await until(() => [...window.game.state.entities.values()].find((e) => e.type === 'hero' && e.empire === 0).order?.type === 'gather');
   });
 
   await check('a card is sent and arrives', async () => {
@@ -285,8 +295,12 @@ try {
   });
 
   await check('the keep advances to the next age with a gift', async () => {
+    await give({ food: 212, silver: 0 });
+    await until(() => /Next age\s*212\/500/.test(document.querySelector('#next-age').textContent));
+    await shot('next-age');
     await give();
-    await choose((await mine('keep'))[0].id);
+    await until(() => /Banner age is ready/.test(document.querySelector('#next-age').textContent));
+    await page.click('#next-age');
     await page.waitForSelector('.rich');
     assert.equal(await page.locator('.rich').count(), 2);
     await page.hover('[data-act=gift1]');
@@ -295,6 +309,7 @@ try {
     await page.click('[data-act=gift1]');
     await until(() => window.game.state.empires[0].aging);
     assert.match(await text('#age-name'), /Banner in \d+ s/);
+    assert.ok(await page.locator('#next-age').isHidden());
     await page.evaluate(() => { window.game.state.empires[0].aging.ticksLeft = 10; });
     await until(() => window.game.state.empires[0].age === 1);
     await until(() => /You have reached the Banner age/.test(document.getElementById('alerts').innerText));

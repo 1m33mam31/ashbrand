@@ -1,10 +1,11 @@
 // What makes an empire more than its people: ages, experience and cards, upgrades, trade, way stones, treasures,
 // and the four ways to build a town.
 import {
-  AGES, BUILDINGS, CARDS, GIFTS, GRAVES, HOUSES, LIGHT, POST, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP,
+  AGES, BUILDINGS, CARDS, GIFTS, GRAVES, HERDS, HOUSES, LIGHT, POST, RESOURCES, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP,
   boostOf, priceOf,
 } from './data.js';
 import { emerge, maxHp, pay, refund, shortOf } from './economy.js';
+import { makeRng } from './map.js';
 import { sizeOf } from './path.js';
 
 const GOODS = ['food', 'wood', 'silver'];
@@ -225,6 +226,7 @@ export function updateProgress(state, units, buildings) {
   }
   if (isSecond) mendInLight(state, units);
   updateTreasures(state, units);
+  if (state.tick >= state.herdsAt) roam(state, buildings);
 }
 
 function comeOfAge(state, owner, keep) {
@@ -268,6 +270,37 @@ function mendInLight(state, units) {
       if (u.empire !== owner.id || u.down || u.hp <= 0 || state.tick - Math.max(u.hurtAt, u.hitAt) < CALM) continue;
       const most = maxHp(state, u);
       if (u.hp < most && lights.some((l) => distance(l, u) <= l.r)) u.hp = Math.min(most, u.hp + mends);
+    }
+  }
+}
+
+// New deer wander in at random places nobody is looking at: as many in every quarter of the map, so it stays fair.
+function roam(state, buildings) {
+  state.herdsAt = state.tick + HERDS.every;
+  const rng = makeRng(Math.imul(state.seed + 1, 7919) + state.tick);
+  const { size } = state.map;
+  const half = size / 2;
+  const count = 1 + Math.floor(rng() * HERDS.biggest);
+  const deer = [...state.entities.values()].filter((e) => e.type === 'deer');
+  const taken = [...state.stones, ...state.treasures];
+  const isFree = (x, y) => {
+    for (let ty = y - 2; ty <= y + 2; ty++) for (let tx = x - 2; tx <= x + 2; tx++) if (state.blocked[ty * size + tx]) return false;
+    return state.empires.every((e) => !e.alive || state.sight[e.id][y * size + x] !== 2)
+      && !buildings.some((b) => distance(middleOf(b), { x, y }) < 7) && !taken.some((t) => distance(t, { x, y }) < 4);
+  };
+  for (const [left, top] of [[0, 0], [half, 0], [0, half], [half, half]]) {
+    if (deer.filter((d) => d.x >= left && d.x < left + half && d.y >= top && d.y < top + half).length + count > HERDS.most) continue;
+    for (let tries = 0; tries < 40; tries++) {
+      const x = left + 3 + Math.floor(rng() * (half - 6));
+      const y = top + 3 + Math.floor(rng() * (half - 6));
+      if (!isFree(x, y)) continue;
+      // Side by side in the middle of open ground, so they never close a path.
+      for (const [dx, dy] of [[0, 0], [1, 1], [-1, 1]].slice(0, count)) {
+        const id = state.nextId++;
+        state.entities.set(id, { id, kind: 'resource', type: 'deer', x: x + dx, y: y + dy, amount: RESOURCES.deer.amount });
+        state.blocked[(y + dy) * size + x + dx] = 1;
+      }
+      break;
     }
   }
 }
