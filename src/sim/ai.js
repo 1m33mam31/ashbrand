@@ -9,7 +9,7 @@ const EVERY = 10; // ticks between two rounds of real thinking
 const MINUTE = 60 * TICKS;
 const PEACE = 5.5 * MINUTE; // nobody marches on anyone before this
 const LAST = 23; // minutes; from here on towns are no longer built up or mended, and armies fight to the end, so that wars end
-const CALM = 12 * MINUTE; // until then an empire is attacked by one rival at a time
+const CALM = 15 * MINUTE; // until then an empire is attacked by one rival at a time
 const HAND_LIMIT = { tree: 2, berries: 6, deer: 2, mine: 9 }; // gatherers sent to one resource
 const GOODS = ['food', 'wood', 'silver'];
 

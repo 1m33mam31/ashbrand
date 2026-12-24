@@ -153,6 +153,10 @@ test('whole matches end with a winner, cleanly and quickly', () => {
       }
       if (s.tick % 200 === 0) for (const b of s.entities.values()) if (b.type === 'post' && b.progress >= 1) done[b.empire].posts++;
       for (const e of s.empires) assert.ok(e.food >= 0 && e.wood >= 0 && e.silver >= 0);
+      if (s.tick < 15 * MINUTE) {
+        const targets = s.ai.flatMap((mem, id) => (mem.war && s.empires[id].alive ? mem.war.target : []));
+        assert.equal(new Set(targets).size, targets.length, `seed ${seed}: two rivals attack one empire at ${s.tick / MINUTE}`);
+      }
     }
     s.empires.forEach(({ house }, id) => {
       const { ages, ...rest } = done[id];
