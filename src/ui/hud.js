@@ -5,7 +5,7 @@ import { streetBonus } from '../sim/economy.js';
 import { xpNeeded } from '../sim/progress.js';
 import { drawCaptain, drawMinimap, minimapToTile } from './view.js';
 import {
-  ME, ICONS, isTouch, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
+  ME, ICONS, isPhone, isTouch, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
   myKeep, opensAt, order, raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
 } from './input.js';
 import { warNews } from './alerts.js';
@@ -106,7 +106,7 @@ function describe(game, e) {
     if (faster) return `Works ${faster}% faster, thanks to your houses`;
   }
   if (e.type === 'house') return houseTip(raceOf(game))[0];
-  if (BUILDINGS[e.type].trains) return e.rally ? 'New people go to the rally point' : isTouch ? 'New people wait outside' : 'Right-click the land to set a rally point';
+  if (BUILDINGS[e.type].trains) return e.rally ? 'New people go to the rally point' : isTouch ? 'Tap the land to choose where new people go' : 'Right-click the land to set a rally point';
   if (e.type === 'watchtower') return 'Turn it into one of your special turrets';
   return e.type === 'wall' ? `${WALLS[raceOf(game)]}.` : TIPS[e.type][0];
 }
@@ -117,7 +117,6 @@ export function renderHud(root, game) {
   const $ = (q) => root.querySelector(q);
   const $$ = (q) => [...root.querySelectorAll(q)];
   const startDialog = document.getElementById('start');
-  const small = matchMedia('(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 600px)'); // a phone, as in style.css
   const chooseRace = raceChoice(game);
   const portraitOf = (canvas, type, empire, w, h) => paintType(canvas, type, empire, raceOf(game, empire), w, h);
 
@@ -131,8 +130,24 @@ export function renderHud(root, game) {
   $('#idle').addEventListener('click', () => nextIdle(game));
   $('#idle-soldiers').addEventListener('click', () => nextIdle(game, 'soldier'));
   $('#army').addEventListener('click', () => selectArmy(game));
-  new ResizeObserver(([bar]) => root.style.setProperty('--bar', `${bar.target.offsetHeight}px`)).observe($('.bar'));
-  $('#cancel').addEventListener('click', () => game.cancel());
+  // Phones hang everything from the real heights of the top bar and the bottom row.
+  for (const [name, part] of [['--bar', '.bar'], ['--foot', 'footer']]) {
+    new ResizeObserver(([{ target }]) => root.style.setProperty(name, `${target.offsetHeight}px`)).observe($(part));
+  }
+  let isBuilding = false; // a phone shows the build buttons only when asked
+  const isBusy = () => Boolean(game.ui.ghost || game.ui.aim);
+  $('#cancel').addEventListener('click', () => {
+    if (isBusy() || game.ui.selected.size) game.cancel();
+    else isBuilding = !isBuilding;
+  });
+  const page = document.documentElement;
+  const fill = () => { if (document.fullscreenEnabled && !document.fullscreenElement) page.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); };
+  $('#fill').hidden = !document.fullscreenEnabled;
+  $('#fill').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else fill(); });
+  if (isPhone) document.querySelector('#races .primary').addEventListener('click', fill);
+  $('#menu').addEventListener('click', () => $('#menu').setAttribute('aria-expanded', root.classList.toggle('menu-open')));
+  // The large map closes when the land beside it is tapped.
+  root.addEventListener('click', (e) => { if (e.target === root) root.classList.remove('map-open'); });
   $('#pause').addEventListener('click', () => togglePause(game));
   $('#cancel-train').addEventListener('click', () => cancelTrain(game));
   $('#controls').addEventListener('click', () => startDialog.showModal());
@@ -282,10 +297,15 @@ export function renderHud(root, game) {
     const box = minimap.getBoundingClientRect();
     return minimapToTile(e.clientX - box.left, e.clientY - box.top, box.width, box.height);
   };
+  let opens = false;
+  minimap.addEventListener('click', () => { if (opens) root.classList.add('map-open'); });
   minimap.addEventListener('pointerdown', (e) => {
+    opens = isPhone && !root.classList.contains('map-open'); // too small to hit a place on
+    if (opens) return minimap.releasePointerCapture(e.pointerId);
     const charge = game.ui.aim === 'attackMove';
     if (e.button === 2 || (e.button === 0 && game.ui.aim)) {
       game.ui.aim = null;
+      root.classList.remove('map-open');
       return giveOrder(game, null, tileAt(e), charge || (e.button === 2 && e.ctrlKey));
     }
     if (e.button !== 0) return;
@@ -295,6 +315,7 @@ export function renderHud(root, game) {
   minimap.addEventListener('pointermove', (e) => {
     if (minimap.hasPointerCapture(e.pointerId)) centreOn(game, tileAt(e));
   });
+  minimap.addEventListener('pointerup', (e) => { if (minimap.hasPointerCapture(e.pointerId)) root.classList.remove('map-open'); });
 
   // ---- messages ----
   const message = $('#message');
@@ -329,7 +350,7 @@ export function renderHud(root, game) {
     const { goals } = game;
     if (goalsOf !== goals) {
       goalsOf = goals;
-      $('#goals').open = !small.matches;
+      $('#goals').open = !isPhone;
       goalList.innerHTML = GOALS.map((g) => `<li><span>${words(g.text(houseOf(game)))}</span> <small></small></li>`).join('');
     }
     let open = 0;
@@ -642,10 +663,12 @@ export function renderHud(root, game) {
   let slowAt = -Infinity;
   let slowKey = null;
   return function update() {
-    const { ghost, aim, selected } = game.ui;
-    $('#cancel').hidden = !isTouch || !(ghost || aim || selected.size);
-    setText($('#cancel'), ghost || aim ? 'Cancel' : 'Deselect');
+    const { selected } = game.ui;
+    $('#cancel').hidden = !isTouch || !(isPhone || isBusy() || selected.size);
+    setText($('#cancel'), isBusy() ? 'Cancel' : selected.size ? 'Deselect' : isBuilding ? 'Close' : 'Build');
     root.classList.toggle('bare', !selected.size);
+    root.classList.toggle('busy', isBusy());
+    root.classList.toggle('shut', isBusy() || (!selected.size && !isBuilding));
     updateTip();
     updateHint();
     const { ui } = game;

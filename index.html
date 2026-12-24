@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <title>Ashbrand</title>
 <meta name="claude:search" content="Ashbrand is a real-time strategy game set in a grim medieval land of ash and dead trees. Pick one of four races, humans, angels, elves or undead, each with its own hero, turrets and troops. Send villagers to gather food, wood and silver, raise walls and turrets around your keep, and lead an army against three rival empires. It is played in the browser, on a computer or a phone.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="stylesheet" href="./src/ui/style.css">
 </head>
 <body>
@@ -26,6 +29,8 @@
     <button type="button" id="pause"><span>Pause</span> <kbd>Space</kbd></button>
     <button type="button" id="controls">Controls</button>
     <button type="button" class="new-land">New land</button>
+    <button type="button" id="fill">Full screen</button>
+    <button type="button" id="menu" aria-expanded="false">Menu</button>
   </header>
 
   <div id="side">
@@ -115,7 +120,10 @@
     <dt>Hold, then drag</dt><dd>Select several with a box</dd>
     <dt>Drag</dt><dd>Move the map</dd>
     <dt>Pinch</dt><dd>Zoom</dd>
-    <dt>Build buttons</dt><dd>Swipe them sideways for more. Tap one, then tap the land. Hold one to read about it.</dd>
+    <dt>Small map</dt><dd>Tap it to open it large, then tap where you want to go</dd>
+    <dt>Keep or barracks</dt><dd>Select it, then tap where its new people should go</dd>
+    <dt>Build</dt><dd>Swipe the buttons sideways for more. Tap one, then tap the land. Hold one to read about it.</dd>
+    <dt>Full screen</dt><dd>On an iPhone, share this page to your Home Screen and open it from there</dd>
     <dt>Deselect</dt><dd>Lets go of whoever is selected</dd>
   </dl>
   <dl class="mouse">

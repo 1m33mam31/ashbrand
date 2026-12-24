@@ -954,7 +954,9 @@ try {
     }
     return null;
   }, type);
-  const clear = async () => { if (await p2.locator('#cancel').isVisible()) await p2.tap('#cancel'); };
+  const button = () => p2.evaluate(async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); return document.getElementById('cancel').textContent; });
+  const clear = async () => { if (/Cancel|Deselect/.test(await button())) await p2.tap('#cancel'); };
+  const showBuild = async () => { if (await button() === 'Build') await p2.tap('#cancel'); await p2.waitForTimeout(100); };
 
   await check('phone: the first pages fit and speak of fingers', async () => {
     await p2.getByRole('button', { name: 'Start' }).waitFor();
@@ -965,7 +967,7 @@ try {
     assert.equal(await p2.evaluate(() => document.documentElement.scrollWidth), 750);
   });
 
-  await check('phone: a drag moves the map, a pinch zooms, and nothing scrolls afterwards', async () => {
+  await check('phone: a drag moves the map, a pinch zooms, and it comes to rest', async () => {
     const a = await now();
     await fingers([[[400, 200]], [[360, 190]], [[300, 180]]]);
     const b = await now();
@@ -974,7 +976,8 @@ try {
     const c = await now();
     assert.ok(c.cam.zoom > b.cam.zoom * 1.5, `zoom ${b.cam.zoom} to ${c.cam.zoom}`);
     await fingers([[[310, 180], [440, 180]], [[330, 180], [420, 180]], [[350, 180], [400, 180]]]);
-    await fingers([[[300, 180]], [[2, 180]]]); // ends at the very edge
+    await fingers([[[300, 180]], [[2, 180]]]); // ends at the very edge, and slides on a little
+    await p2.waitForTimeout(1800);
     const d = await now();
     await p2.waitForTimeout(300);
     assert.deepEqual((await now()).cam, d.cam);
@@ -988,12 +991,44 @@ try {
     assert.ok(v, 'no villager in sight');
     await tapAt(v.x, v.y);
     assert.deepEqual((await now()).selected, [v.id]);
-    await tapAt(580, 220);
+    await tapAt(470, 180);
     const after = await now();
     assert.deepEqual(after.selected, [v.id]);
     assert.ok(after.own.find((e) => e.id === v.id).order, 'the villager got no order');
     await p2.tap('#cancel');
     assert.deepEqual((await now()).selected, []);
+  });
+
+  await check('phone: with the keep selected, a tap says where new people go', async () => {
+    await clear();
+    const keep = (await now()).own.find((e) => e.type === 'keep').id;
+    await p2.evaluate((id) => { window.game.ui.selected = new Set([id]); }, keep);
+    await tapAt(520, 200);
+    const rally = () => p2.evaluate((id) => window.game.state.entities.get(id).rally, keep);
+    await p2.waitForTimeout(150);
+    const first = await rally();
+    assert.ok(first, 'no rally point');
+    assert.deepEqual((await now()).selected, [keep]);
+    await tapAt(560, 160);
+    await p2.waitForTimeout(150);
+    assert.notDeepEqual(await rally(), first);
+    await clear();
+  });
+
+  await check('phone: the small map opens large, and a tap on it goes there', async () => {
+    const small = await p2.locator('#minimap').boundingBox();
+    await tapAt(small.x + 64, small.y + 32);
+    await p2.waitForTimeout(100);
+    const big = await p2.locator('#minimap').boundingBox();
+    assert.ok(big.width > small.width * 3, `${small.width} to ${big.width}`);
+    if (process.env.SHOTS) await p2.screenshot({ path: path.join(process.env.SHOTS, 'phone-map.png') });
+    await tapAt(big.x + big.width / 2, big.y + big.height / 2);
+    await p2.waitForTimeout(100);
+    const { cam } = await now();
+    assert.ok(Math.abs(cam.x - 64) < 3 && Math.abs(cam.y - 64) < 3, `at ${cam.x}, ${cam.y}`);
+    assert.equal((await p2.locator('#minimap').boundingBox()).width, small.width);
+    await p2.keyboard.press('k');
+    await now();
   });
 
   await check('phone: hold and drag boxes several, a double tap takes all of a kind', async () => {
@@ -1011,6 +1046,8 @@ try {
   await check('phone: a building goes where the finger lifts, a wall follows the finger', async () => {
     await p2.evaluate(() => Object.assign(window.game.state.empires[0], { food: 5000, wood: 5000, silver: 5000 }));
     const count = async (type) => (await now()).own.filter((e) => e.type === type).length;
+    await clear();
+    await showBuild();
     await p2.tap('[data-act=house]');
     assert.equal((await now()).ghost, 'house');
     for (const [x, y] of [[560, 220], [600, 180], [250, 220], [200, 130], [500, 230]]) {
@@ -1019,6 +1056,7 @@ try {
       if (await count('house')) break;
     }
     assert.equal(await count('house'), 1);
+    await showBuild();
     await p2.locator('[data-act=wall]').scrollIntoViewIfNeeded();
     await p2.tap('[data-act=wall]');
     await fingers([[[520, 230]], [[560, 210]], [[600, 190]]]);
@@ -1028,6 +1066,7 @@ try {
 
   await check('phone: holding a button explains it and does not press it', async () => {
     await clear();
+    await showBuild();
     const box = await p2.locator('[data-act=house]').boundingBox();
     await send('touchStart', [[box.x + 20, box.y + 30]]);
     await p2.waitForTimeout(650);
@@ -1039,7 +1078,12 @@ try {
 
   await check('phone: the build buttons swipe sideways, and it can be turned upright', async () => {
     const row = p2.locator('.actions');
+    await clear();
+    assert.ok(await p2.evaluate(() => Boolean(document.fullscreenElement)));
+    await p2.evaluate(() => document.exitFullscreen());
+    await p2.waitForTimeout(200);
     await p2.setViewportSize({ width: 390, height: 664 });
+    await showBuild();
     const box = await row.boundingBox();
     await row.evaluate((e) => { e.scrollLeft = 0; });
     const y = box.y + 40;

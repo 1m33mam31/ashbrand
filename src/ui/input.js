@@ -8,7 +8,6 @@ import { effectOf, nameOf } from './names.js';
 import { toScreen, toTile, pick } from './view.js';
 
 export const ME = 0;
-const ZOOM_MIN = 0.5, ZOOM_MAX = 2;
 const SCROLL = 1000; // screen pixels a second
 const EDGE = 5; // pixels from the window edge that scroll the view
 const DOUBLE_MS = 350;
@@ -17,6 +16,8 @@ const HOLD_MS = 350; // a finger resting this long starts a box
 const NEAR = [[0, 0], [0, 12], [0, -12], [12, 0], [-12, 0]]; // a fingertip is wide, so its surroundings count too
 // Whether fingers are the main way to point here. It changes words and layout; both ways always work.
 export const isTouch = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
+export const isPhone = Boolean(globalThis.matchMedia?.('(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 600px)').matches); // as in style.css
+const ZOOM_MIN = isPhone ? 0.3 : 0.5, ZOOM_MAX = 2;
 
 // Drawn in a 24 by 24 box. Used by the top bar, the buttons and the pointer.
 export const ICONS = {
@@ -585,6 +586,9 @@ export function attachInput(canvas, game) {
   let touch = null; // what they are doing: 'tap', 'pan', 'box', 'place', 'wall' or 'pinch'
   let holding = 0;
   let lastTap = { x: 0, y: 0 };
+  let flick = { x: 0, y: 0, at: 0 }; // how fast the finger pulls the map, in tiles a second
+  let glide = null; // the same, after it let go
+  window.addEventListener('pointerdown', () => { glide = null; }, true);
   const isFinger = (e) => e.pointerType === 'touch';
 
   function tap(x, y) {
@@ -594,8 +598,10 @@ export function attachInput(canvas, game) {
     const hit = again && mine(again) && again.kind === 'unit' ? again : pickAt(x, y);
     lastTap = { x, y };
     const units = ownUnits(game);
+    const [first] = selection(game);
+    const trainer = mine(first) && first.kind === 'building' && BUILDINGS[first.type].trains;
     const own = mine(hit) && hit.kind === 'unit' && !hit.down;
-    const [dx, dy] = own ? NEAR[0] : NEAR.find(([a, b]) => { const e = pickAt(x + a, y + b); return e && (!units.length || !mine(e)); }) ?? NEAR[0];
+    const [dx, dy] = own ? NEAR[0] : NEAR.find(([a, b]) => { const e = pickAt(x + a, y + b); return e && (!(units.length || trainer) || !mine(e)); }) ?? NEAR[0];
     [x, y] = [x + dx, y + dy];
     if (ui.aim) {
       giveOrder(game, targetAt(x, y), tileAt(x, y), ui.aim === 'attackMove');
@@ -606,6 +612,10 @@ export function attachInput(canvas, game) {
     // One's own buildings are chosen, unless there is work to do on them.
     const isPlain = mine(target) && target.kind === 'building' && rightClick(game, target, tileAt(x, y))?.mark === 'move';
     if (own) choose(hit, false);
+    else if (trainer && (!target || target.kind === 'resource')) { // where new people go
+      giveOrder(game, target, tileAt(x, y));
+      game.say('New people will go there', 'news');
+    }
     else if (!units.length || isPlain) click(x, y, false);
     else giveOrder(game, target, tileAt(x, y));
   }
@@ -660,8 +670,14 @@ export function attachInput(canvas, game) {
     }
     fingers.set(e.pointerId, at);
     if (pan) {
+      const { x, y } = cam;
       pull(at.x, at.y);
-      if (pan.moved) touch = 'pan';
+      if (pan.moved) {
+        const seconds = Math.max(0.008, (e.timeStamp - (touch === 'pan' ? flick.at : e.timeStamp - 50)) / 1000);
+        const speed = { x: (cam.x - x) / seconds, y: (cam.y - y) / seconds };
+        flick = { x: touch === 'pan' ? (flick.x + speed.x) / 2 : speed.x, y: touch === 'pan' ? (flick.y + speed.y) / 2 : speed.y, at: e.timeStamp };
+        touch = 'pan';
+      }
     } else if (touch === 'box') Object.assign(game.ui.dragBox, { x1: at.x, y1: at.y });
     else if (game.ui.ghost && (touch === 'place' || touch === 'wall')) {
       aimGhost(at.x, at.y);
@@ -678,6 +694,7 @@ export function attachInput(canvas, game) {
     const was = touch, box = game.ui.dragBox, line = game.ui.wallLine;
     letFingersGo();
     if (was === 'tap') tap(e.clientX, e.clientY);
+    else if (was === 'pan' && !still.matches && e.timeStamp - flick.at < 60) glide = { x: flick.x, y: flick.y };
     else if (was === 'box') select(game, unitsIn(box));
     else if (was === 'place' && game.ui.ghost) place(game, false);
     else if (was === 'wall' && line) {
@@ -912,6 +929,11 @@ export function attachInput(canvas, game) {
     }
     scroll(seconds);
     zoom(seconds);
+    if (glide) { // the map slides on after a quick swipe
+      centreOn(game, { x: cam.x + glide.x * seconds, y: cam.y + glide.y * seconds });
+      const left = Math.exp(-seconds * 3.5);
+      glide = Math.hypot(glide.x, glide.y) * left < 0.5 ? null : { x: glide.x * left, y: glide.y * left };
+    }
     const { ui } = game;
     const onMap = pointer.inside && pointer.onMap && !ui.dragBox && !pan?.moved;
     let icon = '';

@@ -5,7 +5,7 @@ import { RESOURCES, FARM, HERO_AURA, HUNT, TICKS, boostOf } from './sim/data.js'
 import { isInspired } from './sim/economy.js';
 import { draw } from './ui/view.js';
 import { ticksToRun, TICK_MS } from './ui/loop.js';
-import { attachInput, centreOnKeep, centreOf, idleVillagers, isFoe, raceOf, selection, thing, ME } from './ui/input.js';
+import { attachInput, centreOnKeep, centreOf, idleVillagers, isFoe, isPhone, raceOf, selection, thing, ME } from './ui/input.js';
 import { spoken } from './ui/names.js';
 import { renderHud } from './ui/hud.js';
 
@@ -15,7 +15,7 @@ const ctx = canvas.getContext('2d', { alpha: false });
 
 const game = {
   state: null,
-  cam: { x: 0, y: 0, zoom: Math.min(innerWidth, innerHeight) < 500 ? 0.7 : 1, w: innerWidth, h: innerHeight },
+  cam: { x: 0, y: 0, zoom: isPhone ? 0.5 : 1, w: innerWidth, h: innerHeight },
   pending: [],
   paused: true,
   ui: { selected: new Set(), hover: null, ghost: null, dragBox: null, marks: [], pendingBuilds: [], prev: new Map(), alpha: 0, now: performance.now(), floats: [], effects: [], aim: null, wallLine: null, ranges: new Set(), reveal: false, cardsOpen: false },

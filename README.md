@@ -39,7 +39,7 @@ Every race also has infantry, archers or mages, cavalry, healers, rams, its own 
 | D | Cards |
 | Space | Pause; you can still give orders |
 
-On a phone or tablet, open the same link. It works upright, but on its side you see more.
+On a phone or tablet, open the same link. It works upright, but on its side you see more. On an iPhone, add it to your Home Screen to play without the browser bars.
 
 | Touch | What it does |
 | --- | --- |
@@ -47,7 +47,9 @@ On a phone or tablet, open the same link. It works upright, but on its side you 
 | Double tap | Select everyone of that kind in view |
 | Hold, then drag | Select several with a box |
 | Drag / pinch | Move the map / zoom |
-| Tap a build button, then the land | Build there; drag for a wall |
+| Select the keep or barracks, then tap | Choose where its new people go |
+| Tap the small map | Open it large, then tap where you want to look |
+| Build, a building, then the land | Build there; drag for a wall |
 | Hold a button | Read what it does |
 | Deselect | Let go of whoever is selected |
 
