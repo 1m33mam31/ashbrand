@@ -1,6 +1,6 @@
 export const TICKS = 20; // per second
 export const MAP_SIZE = 128;
-export const MAX_POP = 80;
+export const MAX_POP = 120;
 export const FARM_SLOTS = 6;
 export const QUEUE_LIMIT = 5;
 export const SEARCH_RANGE = 12; // tiles a villager looks for the next tree or mine

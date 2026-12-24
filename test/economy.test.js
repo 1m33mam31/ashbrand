@@ -149,11 +149,11 @@ test('extra builders add half a villager each', () => {
   assert.equal(own(s, 'house')[0].progress, 1);
 });
 
-test('limit stops at 80', () => {
+test('limit stops at 120', () => {
   const { s, vs, me } = crew(6);
-  me.wood = 1000;
-  for (let i = 0; i < 10; i++) finish(s, 'house', 40 + (i % 5) * 3, 42 + (i > 4) * 3, vs);
-  assert.equal(me.popCap, 80);
+  me.wood = 2000;
+  for (let i = 0; i < 15; i++) finish(s, 'house', 40 + (i % 5) * 3, 42 + Math.floor(i / 5) * 3, vs);
+  assert.equal(me.popCap, 120);
 });
 
 test('bad placement is free', () => {
@@ -455,12 +455,12 @@ test('checking a site is quick enough for every pointer move', () => {
 test('a full town trains nobody and takes no food', () => {
   const { s, me, keep } = crew(0);
   me.food = 1000;
-  me.popUsed = 78;
-  me.popCap = 80;
+  me.popUsed = 118;
+  me.popCap = 120;
   const train = () => order(s, 'train', { buildingId: keep.id, unit: 'villager' });
   ok(train());
   ok(train());
-  assert.deepEqual(train().map((r) => r.reason), ['Your town is full (80 people)']);
+  assert.deepEqual(train().map((r) => r.reason), ['Your town is full (120 people)']);
   assert.equal(me.food, 800);
   ok(order(s, 'cancelTrain', { buildingId: keep.id }));
   ok(train());
