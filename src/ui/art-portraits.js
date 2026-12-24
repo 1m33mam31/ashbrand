@@ -364,7 +364,7 @@ function brannoch(g, rng) {
   for (const pts of [[[62, 104], [56, 94], [62, 84], [58, 74]], [[78, 94], [74, 84], [80, 76]]]) { brush(g, pts, 4, '#f4f1e9'); brush(g, move(pts, 1.6, 0.6), 0.9, '#6b665d'); }
 }
 
-// ---- Isolde and Maren: the same ink over a few plain shapes --------------
+// ---- Leeseo and Sana: the same ink over a few plain shapes --------------
 const line = (g, d, w, c = INK) => { g.strokeStyle = c; g.lineWidth = w; g.stroke(new Path2D(d)); };
 // A shape with its darker parts clipped to it, inked heavier on the side away from the light.
 function inked(g, d, c, parts = [], w = 2.2) {
@@ -456,7 +456,7 @@ function cloakSide(g, rng, s, tones) {
   drape(g, rng, guides.map((l) => l.map(([x, y]) => [150 + s * x, y])), pleats([[0.1, 0.07, 0.7], [0.36, 0.07, 0.75, s * 0.03], [0.62, 0.08, 0.7, -0.03], [0.9, 0.08, 0.7]], s < 0 ? 0.24 : 0.46), tones, { strips: 90, lines: 210, w: 1.15, light: 0.2, edge: 3.2 });
 }
 
-// ---- Isolde Marrow, the Lantern Saint -------------------------------------
+// ---- Leeseo Marrow, the Lantern Saint -------------------------------------
 const HONEY = ['#d9ae72', '#b98549', '#8d5d33', '#573620'];
 // A raised wing: three rows of broad feathers fanned up from the shoulder.
 function wing(g, s) {
@@ -522,7 +522,7 @@ function isolde(g, rng) {
 }
 const FAIR = { skin: '#e8bd9b', shade: '#c08c6c', deep: '#7c4a37', rgb: '124,74,55', flush: '205,100,80', iris: '#5f86a8', lips: '#b8695a', brow: '#6e4728' };
 
-// ---- Maren Sedge, the Marsh Wolf --------------------------------------------
+// ---- Sana Sedge, the Marsh Wolf --------------------------------------------
 const SILVER = ['#e9ebef', '#c3c7d1', '#8f94a5', '#4e5264'];
 const ELF = { skin: '#dfc0ae', shade: '#ab8680', deep: '#6b4448', rgb: '107,68,72', flush: '190,90,90', iris: '#5f9488', lips: '#a55a58', brow: '#777b8a' };
 function maren(g, rng) {

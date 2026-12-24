@@ -82,7 +82,7 @@ Requested after the town was played: pick one of four races, as you pick a civil
 |---|---|---|---|---|
 | Empire | Ashen Company | Ember Choir | Red Fen | Hollow Crown |
 | Look | Dark stone, timber, iron, bone-white banners | Weathered white stone, broken spires, lanterns, torn ash-grey wings | Living dead-wood, thorns, hides, red moss, antlers | Bone, black iron, cracked porcelain, violet witch-light |
-| Hero | Brannoch Vael | Isolde Marrow | Maren Sedge | Lucen Vire |
+| Hero | Brannoch Vael | Leeseo Marrow | Sana Sedge | Lucen Vire |
 | Unique troop | Greatblade | Wingshield | Stagrider | Hollowed |
 | Unique building | Mason's Yard | Ember Shrine | Elder Grove | Ossuary |
 | Turrets | Skewer, Dragon Mouth | Dirge Bell, Sunlance | Thornspire, Hive Tree | Pyre, Soul Well |
@@ -144,8 +144,8 @@ Requested after the town was played: four original heroes, each with a special a
 | Hero | Race | Who they are | Special ability (key Q) | Wait |
 |---|---|---|---|---|
 | **Brannoch Vael**, the Gravedigger | Human | Hulking mercenary who buried his own company; slab of a greatsword, iron jaw-guard, shaved head, ragged pelt | **Red Hour:** for 10 seconds he strikes twice as fast and twice as hard, hitting everyone around him, friend or foe | 75 s |
-| **Isolde Marrow**, the Lantern Saint | Angel | Fallen angel who swore never to step back; torn ash-grey wings, tower shield, war hammer, a lantern in her hand | **Unbroken Vow:** for 10 seconds allies within 6 tiles take 60% less damage | 75 s |
-| **Maren Sedge**, the Marsh Wolf | Elf | Raider queen of the drowned woods; long notched ears, twin glowing hooked blades, silver hair, a wolf skull on her shoulder, a stripe of red war paint | **The Hunt:** for 12 seconds allies within 6 tiles move 50% faster and strike 30% faster | 60 s |
+| **Leeseo Marrow**, the Lantern Saint | Angel | Fallen angel who swore never to step back; torn ash-grey wings, tower shield, war hammer, a lantern in her hand | **Unbroken Vow:** for 10 seconds allies within 6 tiles take 60% less damage | 75 s |
+| **Sana Sedge**, the Marsh Wolf | Elf | Raider queen of the drowned woods; long notched ears, twin glowing hooked blades, silver hair, a wolf skull on her shoulder, a stripe of red war paint | **The Hunt:** for 12 seconds allies within 6 tiles move 50% faster and strike 30% faster | 60 s |
 | **Lucen Vire**, the Pale Prince | Undead | Heir who charmed his court even after death; slim sabre, cracked porcelain half-mask over bone, long violet coat | **Golden Tongue:** up to three nearby enemy soldiers join your side for good, if you have room for them | 90 s |
 
 Every captain also makes villagers within 6 tiles gather 15% faster.

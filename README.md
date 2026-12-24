@@ -13,8 +13,8 @@ You can build anywhere, in any layout. Each race's town has its own power, where
 | Race | Hero | Town | Special soldier |
 |---|---|---|---|
 | **Humans** | Brannoch Vael, the Gravedigger | Every house makes your workplaces faster | Greatblade: hits three enemies a swing |
-| **Angels** | Isolde Marrow, the Lantern Saint | Every building sheds light that heals your people | Wingshield: halves arrow damage nearby |
-| **Elves** | Maren Sedge, the Marsh Wolf | Buildings grow by themselves and move for free | Stagrider: fast, heals with every kill |
+| **Angels** | Leeseo Marrow, the Lantern Saint | Every building sheds light that heals your people | Wingshield: halves arrow damage nearby |
+| **Elves** | Sana Sedge, the Marsh Wolf | Buildings grow by themselves and move for free | Stagrider: fast, heals with every kill |
 | **Undead** | Lucen Vire, the Pale Prince | Every crypt digs up free villagers | Hollowed: cheap, rises once after dying |
 
 Every race also has infantry, archers or mages, cavalry, healers, rams, its own wall, two turrets and a building nobody else has.

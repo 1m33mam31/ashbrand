@@ -43,24 +43,24 @@ export const HOUSES = [
     ability: { name: 'Red Hour', text: 'For 10 seconds he strikes twice as fast and twice as hard, hitting everyone around him, friend or foe.', ticks: 10 * TICKS, wait: 75 * TICKS, range: 2 },
   },
   {
-    race: 'Angels', name: 'Ember Choir', captain: 'Isolde Marrow', title: 'the Lantern Saint', troop: 'oathshield', ranged: 'mage', style: 'defend',
+    race: 'Angels', name: 'Ember Choir', captain: 'Leeseo Marrow', title: 'the Lantern Saint', troop: 'oathshield', ranged: 'mage', style: 'defend',
     town: { rule: 'light', name: 'The Light', text: 'Every building sheds a light that mends your people near it.' },
     ages: ['Embers', 'Vigil', 'Procession', 'Dawn'],
     special: 'shrine', turrets: ['bell', 'sunlance'], wall: { cost: { wood: 5 }, hp: 600, mend: 2 },
     names: {
-      ...COMMON, hero: 'Isolde Marrow', villager: 'Penitent', swordsman: 'Choir Blade', mage: 'Ember Seer', healer: 'Candle Sister', cavalry: 'Lantern Rider', ram: 'Penance Ram',
+      ...COMMON, hero: 'Leeseo Marrow', villager: 'Penitent', swordsman: 'Choir Blade', mage: 'Ember Seer', healer: 'Candle Sister', cavalry: 'Lantern Rider', ram: 'Penance Ram',
       keep: 'Broken Cathedral', house: 'Lantern Spire', farm: 'Alms Field', barracks: 'Vigil Hall', market: 'Tithe House', post: 'Pilgrim Post', forge: 'Censer Forge',
       watchtower: 'Lantern Tower', wall: 'Hallowed Wall', gate: 'Hallowed Gate',
     },
     ability: { name: 'Unbroken Vow', text: 'For 10 seconds allies within 6 tiles take 60% less damage.', ticks: 10 * TICKS, wait: 75 * TICKS, range: 6 },
   },
   {
-    race: 'Elves', name: 'Red Fen', captain: 'Maren Sedge', title: 'the Marsh Wolf', troop: 'bloodrider', ranged: 'archer', style: 'raid',
+    race: 'Elves', name: 'Red Fen', captain: 'Sana Sedge', title: 'the Marsh Wolf', troop: 'bloodrider', ranged: 'archer', style: 'raid',
     town: { rule: 'growth', name: 'Living Wood', text: 'Buildings are planted and grow by themselves. They can walk elsewhere for free, as often as you like.' },
     ages: ['Seed', 'Thicket', 'Wildwood', 'Red Moon'],
     special: 'grove', turrets: ['thorn', 'hive'], wall: { cost: { wood: 5 }, hp: 600, thorns: 4 },
     names: {
-      ...COMMON, hero: 'Maren Sedge', villager: 'Fenfolk', swordsman: 'Thornblade', archer: 'Marsh Bow', healer: 'Moss Witch', cavalry: 'Elk Rider', ram: 'Rootbreaker',
+      ...COMMON, hero: 'Sana Sedge', villager: 'Fenfolk', swordsman: 'Thornblade', archer: 'Marsh Bow', healer: 'Moss Witch', cavalry: 'Elk Rider', ram: 'Rootbreaker',
       keep: 'Elder Hall', house: 'Hollow Trunk', farm: 'Bog Garden', barracks: 'War Lodge', market: 'Barter Stump', post: 'Root Post', forge: 'Moss Forge',
       watchtower: 'Watch Tree', wall: 'Thorn Hedge', gate: 'Hedge Gate',
     },
