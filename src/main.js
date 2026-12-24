@@ -15,7 +15,7 @@ const ctx = canvas.getContext('2d', { alpha: false });
 
 const game = {
   state: null,
-  cam: { x: 0, y: 0, zoom: 1, w: innerWidth, h: innerHeight },
+  cam: { x: 0, y: 0, zoom: Math.min(innerWidth, innerHeight) < 500 ? 0.7 : 1, w: innerWidth, h: innerHeight },
   pending: [],
   paused: true,
   ui: { selected: new Set(), hover: null, ghost: null, dragBox: null, marks: [], pendingBuilds: [], prev: new Map(), alpha: 0, now: performance.now(), floats: [], effects: [], aim: null, wallLine: null, ranges: new Set(), reveal: false, cardsOpen: false },

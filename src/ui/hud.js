@@ -5,7 +5,7 @@ import { streetBonus } from '../sim/economy.js';
 import { xpNeeded } from '../sim/progress.js';
 import { drawCaptain, drawMinimap, minimapToTile } from './view.js';
 import {
-  ME, ICONS, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
+  ME, ICONS, isTouch, actionsFor, cancelTrain, centreOn, costOf, giveOrder, hero, houseOf, idleSoldiers, idleVillagers, isSure, maxHp, mine, nextIdle,
   myKeep, opensAt, order, raceOf, recoverHero, refusal, select, selectArmy, selection, soldiers, togglePause, useAbility, villagers,
 } from './input.js';
 import { warNews } from './alerts.js';
@@ -25,7 +25,7 @@ const built = (game, types) => [...game.state.entities.values()]
   .filter((e) => e.empire === ME && types.includes(e.type) && e.progress >= 1).length;
 
 const GOALS = [
-  { text: () => 'Hold the right mouse button and drag to look around', now: (g) => g.goals.looked, of: 1 },
+  { text: () => (isTouch ? 'Drag to look around, and pinch to zoom' : 'Hold the right mouse button and drag to look around'), now: (g) => g.goals.looked, of: 1 },
   { text: () => 'Click your hero, then right-click a deer to hunt it', now: (g) => +(hero(g)?.order?.type === 'gather'), of: 1 },
   { text: () => 'Send villagers to chop wood', now: (g) => +villagers(g).some((v) => working(g, v) === 'wood'), of: 1 },
   { text: (h) => `Build a ${h.names.house.toLowerCase()} for more people`, now: (g) => built(g, ['house']), of: 1 },
@@ -56,8 +56,14 @@ const CARD_ICONS = {
 };
 
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
-const setText = (el, text) => { if (el.textContent !== String(text)) el.textContent = text; };
-const setHtml = (el, html) => { if (el.shown !== html) el.innerHTML = el.shown = html; };
+// The same words for fingers.
+const words = (text) => (!isTouch || !/click/i.test(text) ? String(text) : text.replace(/ (Ctrl and r|R)ight-click does the same\./, '')
+  .replace('or drag a box', 'or hold and drag a box').replace(/right-click|click/gi, (m) => (m[0] < 'a' ? 'Tap' : 'tap')));
+const setText = (el, text) => { text = words(text); if (el.textContent !== text) el.textContent = text; };
+const setHtml = (el, html) => {
+  html = words(html);
+  if (el.shown !== html) el.innerHTML = el.shown = html;
+};
 const priceHtml = (cost) => Object.entries(cost).filter(([, n]) => n > 0)
   .map(([name, n]) => `<span>${icon(name)}${n}<span class="sr"> ${name}</span></span>`).join('');
 const share = (game, e) => Math.max(0, Math.min(1, e.hp / maxHp(game, e)));
@@ -100,7 +106,7 @@ function describe(game, e) {
     if (faster) return `Works ${faster}% faster, thanks to your houses`;
   }
   if (e.type === 'house') return houseTip(raceOf(game))[0];
-  if (BUILDINGS[e.type].trains) return e.rally ? 'New people go to the rally point' : 'Right-click the land to set a rally point';
+  if (BUILDINGS[e.type].trains) return e.rally ? 'New people go to the rally point' : isTouch ? 'New people wait outside' : 'Right-click the land to set a rally point';
   if (e.type === 'watchtower') return 'Turn it into one of your special turrets';
   return e.type === 'wall' ? `${WALLS[raceOf(game)]}.` : TIPS[e.type][0];
 }
@@ -111,6 +117,7 @@ export function renderHud(root, game) {
   const $ = (q) => root.querySelector(q);
   const $$ = (q) => [...root.querySelectorAll(q)];
   const startDialog = document.getElementById('start');
+  const small = matchMedia('(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 600px)'); // a phone, as in style.css
   const chooseRace = raceChoice(game);
   const portraitOf = (canvas, type, empire, w, h) => paintType(canvas, type, empire, raceOf(game, empire), w, h);
 
@@ -124,6 +131,8 @@ export function renderHud(root, game) {
   $('#idle').addEventListener('click', () => nextIdle(game));
   $('#idle-soldiers').addEventListener('click', () => nextIdle(game, 'soldier'));
   $('#army').addEventListener('click', () => selectArmy(game));
+  new ResizeObserver(([bar]) => root.style.setProperty('--bar', `${bar.target.offsetHeight}px`)).observe($('.bar'));
+  $('#cancel').addEventListener('click', () => game.cancel());
   $('#pause').addEventListener('click', () => togglePause(game));
   $('#cancel-train').addEventListener('click', () => cancelTrain(game));
   $('#controls').addEventListener('click', () => startDialog.showModal());
@@ -271,7 +280,7 @@ export function renderHud(root, game) {
   const mapCtx = sharpContext(minimap, MAP_W, MAP_H);
   const tileAt = (e) => {
     const box = minimap.getBoundingClientRect();
-    return minimapToTile(e.clientX - box.left, e.clientY - box.top, MAP_W, MAP_H);
+    return minimapToTile(e.clientX - box.left, e.clientY - box.top, box.width, box.height);
   };
   minimap.addEventListener('pointerdown', (e) => {
     const charge = game.ui.aim === 'attackMove';
@@ -294,7 +303,7 @@ export function renderHud(root, game) {
     message.className = tone;
     message.textContent = '';
     // Emptied first, so a repeated reason is read out and animated again.
-    requestAnimationFrame(() => { message.textContent = text; });
+    requestAnimationFrame(() => { message.textContent = words(text); });
     if (tone === 'idle') {
       $('#idle').classList.remove('pulse');
       void $('#idle').offsetWidth; // restarts the pulse
@@ -320,8 +329,8 @@ export function renderHud(root, game) {
     const { goals } = game;
     if (goalsOf !== goals) {
       goalsOf = goals;
-      $('#goals').open = true;
-      goalList.innerHTML = GOALS.map((g) => `<li><span>${g.text(houseOf(game))}</span> <small></small></li>`).join('');
+      $('#goals').open = !small.matches;
+      goalList.innerHTML = GOALS.map((g) => `<li><span>${words(g.text(houseOf(game)))}</span> <small></small></li>`).join('');
     }
     let open = 0;
     GOALS.forEach((goal, i) => {
@@ -565,6 +574,13 @@ export function renderHud(root, game) {
   root.addEventListener('pointerleave', hideTip);
   root.addEventListener('focusin', (e) => { tipFor = e.target.closest('[data-tip]'); });
   root.addEventListener('focusout', hideTip);
+  // A finger that rests on a button only wants to read about it.
+  let restedAt = 0;
+  root.addEventListener('pointerdown', (e) => { restedAt = e.pointerType === 'touch' && e.target.closest('[data-tip]') ? e.timeStamp : 0; });
+  root.addEventListener('click', (e) => {
+    if (restedAt && e.timeStamp - restedAt > 500) e.stopPropagation();
+    restedAt = 0;
+  }, true);
 
   // ---- price or refusal beside the pointer while placing ----
   const hint = $('#hint');
@@ -626,6 +642,10 @@ export function renderHud(root, game) {
   let slowAt = -Infinity;
   let slowKey = null;
   return function update() {
+    const { ghost, aim, selected } = game.ui;
+    $('#cancel').hidden = !isTouch || !(ghost || aim || selected.size);
+    setText($('#cancel'), ghost || aim ? 'Cancel' : 'Deselect');
+    root.classList.toggle('bare', !selected.size);
     updateTip();
     updateHint();
     const { ui } = game;

@@ -13,6 +13,10 @@ const SCROLL = 1000; // screen pixels a second
 const EDGE = 5; // pixels from the window edge that scroll the view
 const DOUBLE_MS = 350;
 const DRAG = 10; // pixels a pressed button may slip and still be a click
+const HOLD_MS = 350; // a finger resting this long starts a box
+const NEAR = [[0, 0], [0, 12], [0, -12], [12, 0], [-12, 0]]; // a fingertip is wide, so its surroundings count too
+// Whether fingers are the main way to point here. It changes words and layout; both ways always work.
+export const isTouch = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
 
 // Drawn in a 24 by 24 box. Used by the top bar, the buttons and the pointer.
 export const ICONS = {
@@ -155,6 +159,7 @@ export function startPlacing(game, building) {
   if (reason) return game.say(reason);
   game.ui.aim = null;
   game.ui.ghost = { building, x: -99, y: -99, reason: null };
+  if (isTouch) game.say(building === 'wall' ? 'Drag on the land to lay a line' : 'Tap the land, or drag to find the right place', 'news');
 }
 
 // A moved building keeps its id, so it stays selected. Its reach and queue are the rules' business.
@@ -163,6 +168,7 @@ function startMoving(game, building) {
   if (reason) return game.say(reason);
   game.ui.aim = null;
   game.ui.ghost = { building: building.type, x: -99, y: -99, reason: null, moving: building.id };
+  if (isTouch) game.say('Tap the new place', 'news');
 }
 const moveRefusal = (game, b) => refusal(game, { type: 'relocate', buildingId: b.id });
 
@@ -538,7 +544,9 @@ export function attachInput(canvas, game) {
   const addable = () => selection(game).every((e) => mine(e) && e.kind === 'unit');
 
   function click(x, y, shift) {
-    const hit = pickAt(x, y);
+    choose(pickAt(x, y), shift);
+  }
+  function choose(hit, shift) {
     const double = hit && hit.id === lastClick.id && game.ui.now - lastClick.at < DOUBLE_MS;
     lastClick = { id: double ? null : hit?.id ?? null, at: game.ui.now };
     if (double && mine(hit) && hit.kind === 'unit') {
@@ -572,8 +580,122 @@ export function attachInput(canvas, game) {
     lastGroup = { key, at: game.ui.now };
   }
 
+  // ---- fingers: tap to choose or order, drag to look around, hold and drag for a box, two to zoom ----
+  const fingers = new Map(); // where each one is
+  let touch = null; // what they are doing: 'tap', 'pan', 'box', 'place', 'wall' or 'pinch'
+  let holding = 0;
+  let lastTap = { x: 0, y: 0 };
+  const isFinger = (e) => e.pointerType === 'touch';
+
+  function tap(x, y) {
+    const { ui } = game;
+    // The second tap of a double tap means the same one, even if they have walked on.
+    const again = ui.now - lastClick.at < DOUBLE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < 30 && game.state.entities.get(lastClick.id);
+    const hit = again && mine(again) && again.kind === 'unit' ? again : pickAt(x, y);
+    lastTap = { x, y };
+    const units = ownUnits(game);
+    const own = mine(hit) && hit.kind === 'unit' && !hit.down;
+    const [dx, dy] = own ? NEAR[0] : NEAR.find(([a, b]) => { const e = pickAt(x + a, y + b); return e && (!units.length || !mine(e)); }) ?? NEAR[0];
+    [x, y] = [x + dx, y + dy];
+    if (ui.aim) {
+      giveOrder(game, targetAt(x, y), tileAt(x, y), ui.aim === 'attackMove');
+      ui.aim = null;
+      return;
+    }
+    const target = targetAt(x, y);
+    // One's own buildings are chosen, unless there is work to do on them.
+    const isPlain = mine(target) && target.kind === 'building' && rightClick(game, target, tileAt(x, y))?.mark === 'move';
+    if (own) choose(hit, false);
+    else if (!units.length || isPlain) click(x, y, false);
+    else giveOrder(game, target, tileAt(x, y));
+  }
+  function letFingersGo() {
+    clearTimeout(holding);
+    touch = pan = wallFrom = null;
+    game.ui.dragBox = game.ui.wallLine = null;
+  }
+  const pinchOf = () => {
+    const [a, b] = [...fingers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) };
+  };
   canvas.addEventListener('pointerdown', (e) => {
-    if (inDialog()) return;
+    if (!isFinger(e) || inDialog()) return;
+    const at = { x: e.clientX, y: e.clientY };
+    const { ui } = game;
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, at);
+    Object.assign(pointer, at, { inside: fingers.size === 1, onMap: true, held: true, atEdge: false });
+    if (fingers.size > 1) {
+      letFingersGo();
+      touch = 'pinch';
+      return;
+    }
+    if (ui.ghost) {
+      aimGhost(at.x, at.y);
+      touch = ui.ghost.building === 'wall' && !ui.ghost.moving ? 'wall' : 'place';
+      if (touch === 'wall') { wallFrom = { x: ui.ghost.x, y: ui.ghost.y }; aimWall(); }
+      return;
+    }
+    touch = 'tap';
+    pan = { ...at, moved: false, last: at };
+    holding = setTimeout(() => {
+      if (touch !== 'tap' || ui.aim) return;
+      touch = 'box';
+      pan = null;
+      ui.dragBox = { x0: at.x - 12, y0: at.y - 12, x1: at.x + 12, y1: at.y + 12 };
+      navigator.vibrate?.(15);
+    }, HOLD_MS);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    const at = { x: e.clientX, y: e.clientY };
+    if (touch === 'pinch' && fingers.size === 2) {
+      const from = pinchOf();
+      const ground = toTile(cam, from.x, from.y);
+      fingers.set(e.pointerId, at);
+      const to = pinchOf();
+      cam.zoom = zoomTo = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.zoom * to.gap / from.gap));
+      const now = toTile(cam, to.x, to.y);
+      return centreOn(game, { x: cam.x + ground.x - now.x, y: cam.y + ground.y - now.y });
+    }
+    fingers.set(e.pointerId, at);
+    if (pan) {
+      pull(at.x, at.y);
+      if (pan.moved) touch = 'pan';
+    } else if (touch === 'box') Object.assign(game.ui.dragBox, { x1: at.x, y1: at.y });
+    else if (game.ui.ghost && (touch === 'place' || touch === 'wall')) {
+      aimGhost(at.x, at.y);
+      if (touch === 'wall') aimWall();
+    }
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!fingers.delete(e.pointerId)) return;
+    pointer.inside = false; // a lifted finger points at nothing
+    if (touch === 'pinch') { // the finger left behind does nothing more
+      if (!fingers.size) touch = null;
+      return;
+    }
+    const was = touch, box = game.ui.dragBox, line = game.ui.wallLine;
+    letFingersGo();
+    if (was === 'tap') tap(e.clientX, e.clientY);
+    else if (was === 'box') select(game, unitsIn(box));
+    else if (was === 'place' && game.ui.ghost) place(game, false);
+    else if (was === 'wall' && line) {
+      game.ui.wallLine = line;
+      layWall(game, false);
+    }
+  });
+  canvas.addEventListener('pointercancel', (e) => {
+    if (!fingers.delete(e.pointerId)) return;
+    pointer.inside = false;
+    letFingersGo();
+  });
+  // Lets go of a building, an aim or the selection: what Escape does.
+  game.cancel = () => { if (!cancelAim()) select(game, []); };
+
+  // ---- the mouse ----
+  canvas.addEventListener('pointerdown', (e) => {
+    if (isFinger(e) || inDialog()) return;
     const right = e.button === 2 || (e.button === 0 && e.ctrlKey); // Ctrl+click is a Mac's right-click
     if (right || e.button === 1) { // an order waits for the release, because it may become a drag
       pan = { x: e.clientX, y: e.clientY, right, mask: [1, 4, 2][e.button], attack: e.button === 2 && e.ctrlKey, moved: false, last: { x: e.clientX, y: e.clientY } };
@@ -613,8 +735,9 @@ export function attachInput(canvas, game) {
     giveOrder(game, targetAt(x, y), tileAt(x, y), attack && fightersIn(ownUnits(game)).length > 0);
   }
   canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
-  canvas.addEventListener('lostpointercapture', () => { pan = null; });
+  canvas.addEventListener('lostpointercapture', (e) => { if (!isFinger(e)) pan = null; });
   canvas.addEventListener('pointermove', (e) => {
+    if (isFinger(e)) return;
     if (pan) {
       if (!e.buttons) pan = null; // released where nobody could tell us
       else if (e.buttons & pan.mask) pull(e.clientX, e.clientY);
@@ -631,6 +754,7 @@ export function attachInput(canvas, game) {
     }
   });
   canvas.addEventListener('pointerup', (e) => {
+    if (isFinger(e)) return;
     if (pan) return letGo(e);
     if (wallFrom) {
       wallFrom = null;
@@ -664,12 +788,15 @@ export function attachInput(canvas, game) {
   window.addEventListener('pointermove', (e) => {
     Object.assign(pointer, {
       x: e.clientX, y: e.clientY, onMap: e.target === canvas, held: e.buttons !== 0,
-      inside: e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight, // a drag goes on outside
+      inside: fingers.size < 2 && (!isFinger(e) || fingers.has(e.pointerId)) && e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight, // a drag goes on outside
       // The top bar fills that whole edge, so its outermost pixels, where no button is, count as the edge too.
       atEdge: e.target === canvas || Boolean(e.target.classList?.contains('bar')),
     });
   });
-  window.addEventListener('pointerup', () => { pointer.held = false; });
+  window.addEventListener('pointerup', (e) => {
+    pointer.held = false;
+    if (isFinger(e)) pointer.inside = false;
+  });
   document.documentElement.addEventListener('pointerleave', () => { pointer.inside = false; });
   window.addEventListener('blur', () => {
     keys.clear();
@@ -701,7 +828,7 @@ export function attachInput(canvas, game) {
     k: () => centreOnKeep(game),
     ' ': () => togglePause(game),
     d: () => { game.ui.cardsOpen = !game.ui.cardsOpen; },
-    escape: () => { if (game.ui.cardsOpen) game.ui.cardsOpen = false; else if (!cancelAim()) select(game, []); },
+    escape: () => { if (game.ui.cardsOpen) game.ui.cardsOpen = false; else game.cancel(); },
   };
   window.addEventListener('keydown', (e) => {
     if (inDialog()) return;

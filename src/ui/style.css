@@ -331,8 +331,13 @@ dialog::backdrop { background: radial-gradient(#0d0b0a59, #0d0b0ad9); }
 #start dt { font-weight: 600; text-align: right; }
 #start .primary { margin-top: 18px; padding: 7px 44px 9px; font-size: 22px; }
 @media (max-width: 900px) { #start .pages { grid-template-columns: 1fr; } }
-.touch { display: none; margin-top: 14px; font-weight: 600; color: #7d1212; }
-@media (hover: none) and (pointer: coarse) { .touch { display: block; } }
+#start dl.touch { display: none; }
+@media (pointer: coarse) {
+  #start dl.touch { display: grid; }
+  #start dl.mouse, #hud kbd { display: none; }
+  body { -webkit-touch-callout: none; touch-action: none; }
+  dialog { touch-action: pan-y; }
+}
 
 /* ---- choosing a race ---- */
 #races { width: min(1240px, 100vw - 24px); max-width: none; max-height: none; height: min(860px, 100vh - 12px); padding: 0; color: var(--bone); background: none; border: 0; overflow: visible; }
@@ -415,6 +420,86 @@ dialog::backdrop { background: radial-gradient(#0d0b0a59, #0d0b0ad9); }
   #start h1 { font-size: 60px; }
   .premise { margin: 8px auto; }
   #start dl { gap: 2px 18px; padding: 8px 0; }
+}
+/* ---- phones, upright or on their side ---- */
+#cancel { position: absolute; right: 10px; bottom: 152px; padding: 8px 16px 10px; }
+@media (pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 600px) {
+  .bar { flex-wrap: wrap; gap: 4px; height: auto; padding: 3px 6px; }
+  .bar button { padding: 5px 9px 6px; }
+  .stocks li { gap: 3px; padding: 2px 5px 2px 0; }
+  .stocks i { font-size: 18px; }
+  .stocks b { font-size: 17px; }
+  #idle-soldiers, #empires, .card .likeness, .actions h3 { display: none; }
+  #clock { min-width: 40px; font-size: 17px; }
+  #side { top: calc(var(--bar) + 6px); left: 6px; width: 146px; }
+  #age-name b { font-size: 18px; }
+  #open-cards { margin-top: 4px; padding: 5px 8px 6px; }
+  #goals { top: calc(var(--bar) + 6px); right: 148px; z-index: 1; width: 230px; }
+  #goals summary { padding: 4px 0; font-size: 18px; }
+  .map-frame { display: block; position: fixed; top: calc(var(--bar) + 4px); right: 4px; width: 140px; height: 70px; padding: 3px 6px; }
+  #minimap { width: 128px !important; height: 64px !important; }
+  #hero { left: 6px; bottom: 98px; gap: 4px; }
+  .face canvas { width: 52px !important; height: 52px !important; }
+  .ability { width: 92px; min-height: 0; padding: 6px 8px 7px; }
+  .fallen { width: 160px; }
+  footer { left: 0; right: 0; bottom: 0; flex-wrap: nowrap; align-items: stretch; gap: 0; }
+  .card { flex: 0 0 172px; width: 172px; max-width: none; height: 92px; padding: 6px 9px; overflow: hidden auto; touch-action: pan-y; scrollbar-width: none; }
+  .bare .card { display: none; }
+  .facts h2, .many .facts h2 { font-size: 19px; }
+  .facts p { font-size: 14px; }
+  .kinds canvas { width: 26px !important; height: 26px !important; }
+  .kinds button { width: 30px; }
+  .actions { flex: 1; min-width: 0; height: 92px; padding: 5px; overflow: auto hidden; flex-wrap: nowrap; touch-action: pan-x; scrollbar-width: none; }
+  .actions [role=group], .actions .trade { flex: none; grid-template-rows: 0 1fr; }
+  .actions .trade { grid-template-rows: 0 1fr 1fr; }
+  .actions button { width: 62px; }
+  .actions canvas { height: 30px; margin-bottom: 1px; }
+  .actions i { height: 30px; padding-top: 2px; margin-bottom: 1px; }
+  .actions .rich { grid-template-rows: auto 1fr auto; width: 200px; }
+  #cancel { right: 8px; bottom: 100px; }
+  #message, #hud:has(#tip:not([hidden])) #message { bottom: 166px; width: max-content; max-width: 90vw; font-size: 16px; }
+  #paused, #alerts { top: calc(var(--bar) + 78px); width: max-content; }
+  #alerts { left: 186px; right: 8px; translate: none; justify-items: start; width: auto; }
+  #alerts li { font-size: 15px; }
+  #cards { top: var(--bar); left: 6px; max-width: calc(100vw - 12px); max-height: calc(100% - var(--bar) - 6px); padding: 10px 12px; overflow-y: auto; touch-action: pan-y; }
+  #cards .close { padding: 6px 14px 8px; }
+  #ending { top: 50%; translate: -50% -50%; width: min(600px, 100vw - 16px); max-height: calc(100% - 12px); padding: 12px 16px; overflow-y: auto; touch-action: pan-y; }
+  #ending canvas { display: none; }
+  #ending h2 { font-size: 30px; }
+
+  dialog#start { width: calc(100vw - 12px); max-width: 720px; max-height: calc(100% - 12px); padding: 12px 16px 0; }
+  #start h1 { font-size: 44px; }
+  .premise { margin: 6px auto 8px; font-size: 16px; }
+  #start .primary { position: sticky; bottom: 8px; margin: 10px 0; }
+  #races { width: calc(100vw - 12px); height: calc(100% - 8px); gap: 6px; }
+  #races h2 { font-size: 26px; }
+  .cards { gap: 6px; }
+  .plate { padding: 26px 8px 6px; font-size: 13px; }
+  .plate strong { font-size: 24px; }
+  .plate .empire { font-size: 13px; }
+  .about { grid-template-columns: 1fr auto; gap: 4px 12px; height: auto; padding: 8px 12px; font-size: 14px; }
+  .about .who, .about .town, .only { display: none; }
+  .about .ability { margin: 0; padding: 0; border: 0; }
+  .ways { display: none; }
+}
+@media (pointer: coarse) and (max-width: 740px) {
+  .bar { gap: 3px; }
+  .bar button { padding: 5px 6px 6px; font-size: 15px; }
+  .stocks b { font-size: 16px; }
+}
+@media (pointer: coarse) and (max-width: 600px) and (orientation: portrait) {
+  .cards { grid-template-columns: 1fr 1fr; }
+  .bar .gap { display: none; }
+  #clock { margin-left: auto; }
+  #goals { top: calc(var(--bar) + 78px); right: 6px; }
+  #paused, #alerts { top: calc(var(--bar) + 136px); }
+  #alerts { left: 6px; }
+  #cards h2 { padding-right: 70px; }
+  footer { flex-wrap: wrap; }
+  .card { flex: 1 1 100%; height: 76px; }
+  .actions { flex: 1 1 100%; }
+  #hud:not(.bare) :is(#hero, #cancel) { bottom: 176px; }
+  #message, #hud:has(#tip:not([hidden])) #message { bottom: 246px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before { animation: none !important; transition: none !important; }

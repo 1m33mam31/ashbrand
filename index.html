@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ashbrand</title>
-<meta name="claude:search" content="Ashbrand is a real-time strategy game set in a grim medieval land of ash and dead trees. Pick one of four races, humans, angels, elves or undead, each with its own hero, turrets and troops. Send villagers to gather food, wood and silver, raise walls and turrets around your keep, and lead an army against three rival empires. It is played in the browser with a mouse and keyboard.">
+<meta name="claude:search" content="Ashbrand is a real-time strategy game set in a grim medieval land of ash and dead trees. Pick one of four races, humans, angels, elves or undead, each with its own hero, turrets and troops. Send villagers to gather food, wood and silver, raise walls and turrets around your keep, and lead an army against three rival empires. It is played in the browser, on a computer or a phone.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="./src/ui/style.css">
 </head>
@@ -78,6 +78,8 @@
 
   <p id="message" role="status" aria-live="polite"></p>
 
+  <button type="button" id="cancel" hidden></button>
+
   <section id="hero" aria-label="Your hero">
     <button type="button" class="face"><canvas></canvas><span class="life"><i></i></span><span class="sr"></span></button>
     <button type="button" class="ability"><i class="sweep"></i><b></b><small></small><kbd>Q</kbd></button>
@@ -107,7 +109,16 @@
   <h1 id="start-title">Ashbrand</h1>
   <p class="premise">The old kingdom burned. Four races hold what is left, one keep each. Raise a town, arm it, and be the last still standing.</p>
   <div class="pages">
-  <dl>
+  <dl class="touch">
+    <dt>Tap</dt><dd>Select, or tell the selected ones to move, gather, build or attack</dd>
+    <dt>Double tap</dt><dd>Select everyone of that kind in view</dd>
+    <dt>Hold, then drag</dt><dd>Select several with a box</dd>
+    <dt>Drag</dt><dd>Move the map</dd>
+    <dt>Pinch</dt><dd>Zoom</dd>
+    <dt>Build buttons</dt><dd>Swipe them sideways for more. Tap one, then tap the land. Hold one to read about it.</dd>
+    <dt>Deselect</dt><dd>Lets go of whoever is selected</dd>
+  </dl>
+  <dl class="mouse">
     <dt>Left-click or drag</dt><dd>Select your people</dd>
     <dt>Right-click</dt><dd>Move, gather, build, repair or attack</dd>
     <dt>Hold right and drag</dt><dd>Pull the map. The screen edge and arrows move it too, the wheel zooms.</dd>
@@ -123,11 +134,10 @@
   </dl>
   <section class="ages" aria-labelledby="ages-title">
     <h2 id="ages-title">The four ages</h2>
-    <p>Gather the price, click your keep and pick one of two gifts. Training uses the same food, so save some up.</p>
+    <p>Gather the price, select your keep and pick one of two gifts. Training uses the same food, so save some up.</p>
     <ol></ol>
   </section>
   </div>
-  <p class="touch">This game needs a mouse and keyboard. Open it on a computer to play.</p>
   <button type="button" class="primary">Start</button>
 </dialog>
 

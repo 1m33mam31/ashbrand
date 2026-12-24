@@ -34,7 +34,7 @@ export function newCanvas(w, h) {
 
 // ---- cache -------------------------------------------------------------
 // Everything drawn once is kept here, oldest thrown out first when over the limit.
-const LIMIT = 260e6;
+const LIMIT = globalThis.matchMedia?.('(pointer: coarse)').matches ? 120e6 : 260e6; // phones close pages that take too much
 const cache = new Map();
 let bytes = 0;
 let frame = 0;

@@ -1,4 +1,4 @@
-// Plays the real page with a real mouse and keyboard. Run with: node test/browser.mjs
+// Plays the real page with a real mouse and keyboard, then with fingers on a phone. Run with: node test/browser.mjs
 // Set SHOTS to a folder to keep screenshots.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -916,6 +916,139 @@ try {
     await page.locator('header .new-land').click();
     await page.locator('#races .primary').click();
     await until((t) => window.game.state.tick < t, later);
+  });
+
+  // ---- the same page on a phone, with fingers ----
+  const phone = await browser.newContext({ viewport: { width: 750, height: 342 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p2 = await phone.newPage();
+  p2.on('pageerror', (e) => errors.push(String(e)));
+  await p2.goto(`http://127.0.0.1:${server.address().port}/`);
+  const hand = await phone.newCDPSession(p2);
+  const send = (type, points) => hand.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  // Each argument is where the fingers are at one moment; `hold` is how long they rest before moving.
+  const fingers = async (moments, hold = 0) => {
+    await send('touchStart', moments[0]);
+    if (hold) await p2.waitForTimeout(hold);
+    for (const points of moments.slice(1)) await send('touchMove', points);
+    await send('touchEnd', []);
+    await p2.waitForTimeout(60);
+  };
+  const tapAt = (x, y) => fingers([[[x, y]]]);
+  const now = () => p2.evaluate(async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    const { state, cam, ui } = window.game;
+    const own = [...state.entities.values()].filter((e) => e.empire === 0);
+    return { cam: { ...cam }, selected: [...ui.selected], ghost: ui.ghost?.building, own: own.map(({ id, type, kind, order }) => ({ id, type, kind, order })) };
+  });
+  // Where a thing can be touched, or null when it is out of sight.
+  const seen = (type) => p2.evaluate(async (type) => {
+    const { toScreen, pick } = await import(new URL('src/ui/view.js', location.href).href);
+    const { state, cam, ui } = window.game;
+    for (const e of state.entities.values()) {
+      if (e.type !== type || e.empire > 0) continue;
+      for (const lift of [4, 12, 20, 40]) {
+        const p = toScreen(cam, e.x, e.y);
+        p.y -= lift * cam.zoom;
+        if (document.elementFromPoint(p.x, p.y)?.id === 'world' && pick(state, cam, p.x, p.y, ui)?.id === e.id) return { id: e.id, ...p };
+      }
+    }
+    return null;
+  }, type);
+  const clear = async () => { if (await p2.locator('#cancel').isVisible()) await p2.tap('#cancel'); };
+
+  await check('phone: the first pages fit and speak of fingers', async () => {
+    await p2.getByRole('button', { name: 'Start' }).waitFor();
+    assert.doesNotMatch(await p2.locator('#start').innerText(), /click|mouse|Shift/i);
+    await p2.getByRole('button', { name: 'Start' }).tap();
+    await p2.locator('#races .primary').tap();
+    await p2.waitForFunction(() => window.game.started && !document.querySelector('dialog[open]'));
+    assert.equal(await p2.evaluate(() => document.documentElement.scrollWidth), 750);
+  });
+
+  await check('phone: a drag moves the map, a pinch zooms, and nothing scrolls afterwards', async () => {
+    const a = await now();
+    await fingers([[[400, 200]], [[360, 190]], [[300, 180]]]);
+    const b = await now();
+    assert.ok(Math.hypot(b.cam.x - a.cam.x, b.cam.y - a.cam.y) > 1);
+    await fingers([[[350, 180], [400, 180]], [[330, 180], [420, 180]], [[310, 180], [440, 180]]]);
+    const c = await now();
+    assert.ok(c.cam.zoom > b.cam.zoom * 1.5, `zoom ${b.cam.zoom} to ${c.cam.zoom}`);
+    await fingers([[[310, 180], [440, 180]], [[330, 180], [420, 180]], [[350, 180], [400, 180]]]);
+    await fingers([[[300, 180]], [[2, 180]]]); // ends at the very edge
+    const d = await now();
+    await p2.waitForTimeout(300);
+    assert.deepEqual((await now()).cam, d.cam);
+    await p2.keyboard.press('k');
+    await now();
+  });
+
+  await check('phone: tap selects, a second tap orders, Deselect lets go', async () => {
+    await clear();
+    const v = await seen('villager');
+    assert.ok(v, 'no villager in sight');
+    await tapAt(v.x, v.y);
+    assert.deepEqual((await now()).selected, [v.id]);
+    await tapAt(580, 220);
+    const after = await now();
+    assert.deepEqual(after.selected, [v.id]);
+    assert.ok(after.own.find((e) => e.id === v.id).order, 'the villager got no order');
+    await p2.tap('#cancel');
+    assert.deepEqual((await now()).selected, []);
+  });
+
+  await check('phone: hold and drag boxes several, a double tap takes all of a kind', async () => {
+    await fingers([[[170, 100]], [[400, 200]], [[600, 235]]], 450);
+    const many = (await now()).selected.length;
+    assert.ok(many > 2, `${many} selected`);
+    await p2.tap('#cancel');
+    const v = await seen('villager');
+    for (let i = 0; i < 2; i++) await Promise.all([send('touchStart', [[v.x, v.y]]), send('touchEnd', [])]);
+    const { selected, own } = await now();
+    assert.ok(selected.length > 1 && selected.every((id) => own.find((e) => e.id === id).type === 'villager'), `${selected.length} selected`);
+    await clear();
+  });
+
+  await check('phone: a building goes where the finger lifts, a wall follows the finger', async () => {
+    await p2.evaluate(() => Object.assign(window.game.state.empires[0], { food: 5000, wood: 5000, silver: 5000 }));
+    const count = async (type) => (await now()).own.filter((e) => e.type === type).length;
+    await p2.tap('[data-act=house]');
+    assert.equal((await now()).ghost, 'house');
+    for (const [x, y] of [[560, 220], [600, 180], [250, 220], [200, 130], [500, 230]]) {
+      await tapAt(x, y);
+      await p2.waitForTimeout(150);
+      if (await count('house')) break;
+    }
+    assert.equal(await count('house'), 1);
+    await p2.locator('[data-act=wall]').scrollIntoViewIfNeeded();
+    await p2.tap('[data-act=wall]');
+    await fingers([[[520, 230]], [[560, 210]], [[600, 190]]]);
+    await p2.waitForTimeout(150);
+    assert.ok(await count('wall') > 2);
+  });
+
+  await check('phone: holding a button explains it and does not press it', async () => {
+    await clear();
+    const box = await p2.locator('[data-act=house]').boundingBox();
+    await send('touchStart', [[box.x + 20, box.y + 30]]);
+    await p2.waitForTimeout(650);
+    assert.ok(await p2.locator('#tip').isVisible());
+    await send('touchEnd', []);
+    assert.equal((await now()).ghost, undefined);
+    assert.ok(await p2.locator('#tip').isHidden());
+  });
+
+  await check('phone: the build buttons swipe sideways, and it can be turned upright', async () => {
+    const row = p2.locator('.actions');
+    await p2.setViewportSize({ width: 390, height: 664 });
+    const box = await row.boundingBox();
+    await row.evaluate((e) => { e.scrollLeft = 0; });
+    const y = box.y + 40;
+    await fingers([[[340, y]], [[300, y]], [[200, y]], [[80, y]]]);
+    await p2.waitForTimeout(300);
+    assert.ok(await row.evaluate((e) => e.scrollLeft) > 50);
+    assert.equal((await now()).ghost, undefined);
+    assert.equal((await now()).cam.w, 390);
+    if (process.env.SHOTS) await p2.screenshot({ path: path.join(process.env.SHOTS, 'phone.png') });
   });
 
   assert.deepEqual(errors, []);
