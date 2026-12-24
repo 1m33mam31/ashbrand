@@ -272,7 +272,7 @@ function known(sight, size, x0, y0, side) {
   return false;
 }
 
-export function drawGround(ctx, map, view, scale, sight) {
+export function drawGround(ctx, map, view, scale, sight, zoom) {
   // Only the fog needs a flat backdrop; over solid ground it would be painted twice.
   const out = [[view.l, view.t], [view.r, view.t], [view.r, view.b], [view.l, view.b]].some(([x, y]) => Math.abs(x) / 32 + Math.abs(y / 16 - map.size) > map.size);
   if (out) {
@@ -280,7 +280,8 @@ export function drawGround(ctx, map, view, scale, sight) {
     ctx.fillRect(view.l - 1, view.t - 1, view.r - view.l + 2, view.b - view.t + 2);
   }
   const tone = toneOf(map);
-  const s = scale > 1 ? 2 : scale > 0.5 ? 1 : 0.5;
+  // By zoom, not by how fine the screen is: at double size the explored land would not fit in the cache and be painted over and over.
+  const s = zoom > 1 ? 2 : scale > 0.5 ? 1 : 0.5;
   const x0 = Math.max(Math.floor(view.l / CHUNK), Math.floor(LEFT / CHUNK)), x1 = Math.min(Math.floor(view.r / CHUNK), Math.floor((LEFT + WIDE) / CHUNK));
   const y0 = Math.max(Math.floor(view.t / CHUNK), Math.floor(TOP / CHUNK)), y1 = Math.min(Math.floor(view.b / CHUNK), Math.floor((TOP + HIGH) / CHUNK));
   let whole = true, ahead = null;

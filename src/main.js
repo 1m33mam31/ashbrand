@@ -174,9 +174,12 @@ function frame(now) {
   requestAnimationFrame(frame);
   const elapsed = Math.max(0, now - last);
   last = now;
-  pace += (Math.min(elapsed, 250) - pace) * 0.02;
-  if (pace > 36 && sharpest > 0.75) {
-    sharpest = Math.max(0.75, Math.min(sharpest, devicePixelRatio || 1) * 0.75);
+  pace += (Math.min(elapsed, 100) - pace) * 0.02; // one long pause says little
+  const sharp = Math.min(sharpest, devicePixelRatio || 1);
+  // A fine screen has sharpness to spare, so it gives some up below 45 frames a second; below 28 everyone does.
+  const least = sharp > 1 && pace <= 36 ? 1 : 0.75;
+  if (pace > (sharp > 1 ? 22 : 36) && sharp > least) {
+    sharpest = Math.max(least, sharp * 0.75);
     pace = 0;
   }
   const { ui } = game;

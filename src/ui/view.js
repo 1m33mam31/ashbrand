@@ -293,7 +293,7 @@ export function draw(ctx, state, cam, ui) {
   ctx.translate(ox, oy);
   ctx.scale(zoom, zoom);
   const view = { l: -ox / zoom, t: -oy / zoom, r: (w - ox) / zoom, b: (h - oy) / zoom };
-  drawGround(ctx, state.map, view, scale, veiled);
+  drawGround(ctx, state.map, view, scale, veiled, zoom);
 
   // Gather what is on screen.
   const list = [], flat = [], tall = [], bars = [], people = [];
