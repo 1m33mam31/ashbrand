@@ -506,7 +506,9 @@ dialog::backdrop { background: radial-gradient(#0d0b0a59, #0d0b0ad9); }
   .cards { grid-template-columns: 1fr 1fr; }
   .bar .gap { display: none; }
   #idle { right: calc(6px + env(safe-area-inset-right)); bottom: calc(var(--foot) + 52px + env(safe-area-inset-bottom)); }
-  #clock { margin-left: auto; }
+  #pause { margin-left: auto; }
+  #hud:not(.menu-open) #clock { display: none; }
+  .stocks li { padding-right: 3px; }
   #goals { top: calc(var(--bar) + 78px); right: 6px; }
   #paused, #alerts { top: calc(var(--bar) + 136px); }
   #alerts { left: 6px; }

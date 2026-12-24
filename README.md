@@ -24,7 +24,7 @@ Every race also has infantry, archers or mages, cavalry, healers, rams, its own 
 ## How to play
 
 1. Send your hero to hunt deer (right-click one), and your villagers to gather food, wood and silver.
-2. Build houses for more people, and a **barracks**, which trains every kind of soldier.
+2. Build houses for more people (up to 120, villagers and soldiers together), and a **barracks**, which trains every kind of soldier.
 3. Reach new **ages** at your keep. Each one unlocks more and lets you pick a gift. The box at the top left shows what the next one costs: first 500 food, then 900 food and 500 silver, then 1300 food and 900 silver. Rivals get there at about 5, 10 and 19 minutes, and start to march at about 9.
 4. Fighting and building earn **cards** that send you villagers, goods or soldiers.
 5. Use the forge and market for upgrades, claim trading posts and open treasures.
