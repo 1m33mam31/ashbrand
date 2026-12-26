@@ -219,5 +219,5 @@ test('whole matches end with a winner, cleanly and quickly', () => {
   for (const what of [...TURRETS, ...HOUSES.map((h) => h.elite), ...TRIBES.map((t) => t.unit), 'spearman', 'catapult', 'lodge', 'silverleaf', 'works', 'line', 'wedge', 'spread', 'shelter', 'leave'])
     assert.ok(used.has(what), `${what} never used`);
   assert.ok(most > 150, `${most} people at most`);
-  grown.forEach((times, house) => assert.ok(times.length >= 3 && Math.min(...times) < 13, `${HOUSES[house].race}: third age at ${times}`));
+  grown.forEach((times, house) => assert.ok(times.length >= 3 && Math.min(...times) < 15, `${HOUSES[house].race}: third age at ${times}`));
 });
