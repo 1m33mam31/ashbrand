@@ -5,7 +5,7 @@ import { RESOURCES, FARM, HERO_AURA, HUNT, SILVERLEAF, TICKS, boostOf } from './
 import { isInspired } from './sim/economy.js';
 import { draw } from './ui/view.js';
 import { ticksToRun, TICK_MS } from './ui/loop.js';
-import { attachInput, centreOnKeep, centreOf, defendBase, idleVillagers, isFoe, isOnAtFirst, isPhone, raceOf, sendAuto, selection, thing, ME } from './ui/input.js';
+import { attachInput, centreOnKeep, centreOf, defendBase, findWork, idleVillagers, isFoe, isOnAtFirst, isPhone, raceOf, sendAuto, selection, thing, ME, WORKED } from './ui/input.js';
 import { spoken } from './ui/names.js';
 import { renderHud } from './ui/hud.js';
 import { createSound } from './ui/sound.js';
@@ -16,6 +16,7 @@ const ctx = canvas.getContext('2d', { alpha: false });
 
 const game = {
   state: null,
+  jobless: new Map(), // villagers whose work ran out: what they brought in, and how often they were sent on
   cam: { x: 0, y: 0, zoom: isPhone ? 0.5 : 1, w: innerWidth, h: innerHeight },
   pending: [],
   paused: true,
@@ -27,6 +28,7 @@ const game = {
   newMap(seed = Math.floor(Math.random() * 2 ** 32), house = game.state?.empires[ME].house ?? 0) {
     game.state = createWorld(seed, house);
     game.pending.length = 0;
+    game.jobless.clear();
     game.paused = !game.started;
     Object.assign(game.ui, { ghost: null, aim: null, wallLine: null, dragBox: null, hover: null, marks: [], floats: [], effects: [], reveal: false, alpha: 0, cardsOpen: false });
     game.ui.selected.clear();
@@ -88,14 +90,28 @@ const GONE = { tree: 'The trees are gone.', berries: 'The berries are gone.', de
 // News of one tick: what was finished, and who ran out of work without being told to stop.
 function tellNews(state, unfinished, busy) {
   const news = unfinished.filter((b) => b.progress >= 1 && b.type !== 'wall').map((b) => `Your ${spoken(b.type, raceOf(game))} is finished.`);
+  let idle = 0;
   const left = busy.filter(({ unit }) => !unit.order && state.entities.has(unit.id)); // whoever took shelter is not idle
+  for (const { unit, source } of left) if (unit.type === 'villager') game.jobless.set(unit.id, { gives: RESOURCES[source.type]?.gives ?? WORKED[source.type], tries: 0 });
+  sendOn(state, left.length > 0);
   if (left.length) {
     const gone = left.find(({ job, source }) => job === 'gather' && !state.entities.has(source.id));
     if (gone) news.push(GONE[gone.source.type]);
-    const idle = idleVillagers(game).length;
-    if (left.some(({ unit }) => unit.type === 'villager')) news.push(idle === 1 ? '1 villager is idle.' : `${idle} villagers are idle.`);
+    const sent = new Set(game.pending.flatMap((c) => c.ids ?? []));
+    idle = idleVillagers(game).filter((v) => !sent.has(v.id)).length;
+    if (gone && !idle) news.push('Your villagers go on to other work.');
+    if (idle && left.some(({ unit }) => unit.type === 'villager')) news.push(idle === 1 ? '1 villager is idle.' : `${idle} villagers are idle.`);
   }
-  if (news.length) game.say(news.join(' '), left.some(({ unit }) => unit.type === 'villager') ? 'idle' : 'news');
+  if (news.length) game.say(news.join(' '), idle && left.some(({ unit }) => unit.type === 'villager') ? 'idle' : 'news');
+}
+
+// Whoever ran out of work gets the next job, at once or as soon as there is one. Told to stop or sent elsewhere, they do as they are told.
+function sendOn(state, isNew) {
+  for (const id of game.jobless.keys()) {
+    const u = state.entities.get(id);
+    if (!u || u.empire !== ME || u.order || game.pending.some((c) => c.ids?.includes(id))) game.jobless.delete(id);
+  }
+  if (game.jobless.size && (isNew || state.tick % 40 === 0)) findWork(game, game.jobless);
 }
 
 // What every living rival wants to do. One that breaks stands idle, and the game goes on.
@@ -155,6 +171,7 @@ function runTick() {
   const { state, ui } = game;
   const commands = game.pending.splice(0);
   const ordered = new Set(commands.flatMap((c) => c.ids ?? []));
+  for (const c of commands) if (!c.unasked) for (const id of c.ids ?? []) game.jobless.delete(id);
   const unfinished = [];
   const busy = []; // villagers at work, and a hunting hero, who get no new order this tick
   ui.prev.clear();
@@ -171,7 +188,7 @@ function runTick() {
   hear(state);
   tellNews(state, unfinished, busy);
   keepSelection(state, chosen);
-  for (const { command, reason } of refused) if (command.empire === ME) game.say(reason); // last, because a refusal matters more
+  for (const { command, reason } of refused) if (command.empire === ME && !command.unasked) game.say(reason); // last, because a refusal matters more
   noteGains(state);
 }
 

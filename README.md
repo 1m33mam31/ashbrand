@@ -36,12 +36,13 @@ Four **free villages** lie on the map. Build a lodge at one and its people join 
 
 1. Send your hero to hunt deer (right-click one), and your villagers to gather food, wood and silver.
 2. Build houses for more people (up to 200, villagers and soldiers together), and a **barracks**, which trains every kind of soldier.
-3. Reach new **ages** at your keep. Each one unlocks more and lets you pick a gift. The box at the top left shows what the next one costs: first 500 food, then 900 food and 500 silver, then 1300 food and 900 silver. Rivals get there at about 5, 10 and 19 minutes, and start to march at about 9.
+3. Reach new **ages** at your keep. Each one unlocks more and lets you pick a gift. The box at the top left shows what the next one costs: first 500 food, then 900 food and 500 silver, then 1300 food and 900 silver. Rivals get there at about 5:30, 13 and 22 minutes, and start to march in force at about 10:30.
 4. Fighting and building earn **cards** that send you villagers, goods or soldiers.
 5. Use the forge and market for upgrades, claim trading posts and open treasures. Farms and silverleaf fields never run out, and in the last age the great works makes food, wood or silver by itself.
 6. When raiders come, send your villagers into a keep, house or tower. A keep or tower with people inside hits harder.
 7. When your base is attacked, soldiers who stand idle elsewhere come back to defend it. Give them Hold to keep them where they are.
-8. Destroy the rival keeps before they destroy yours. Rivals work, build and train about 15% slower than you can, since they never forget anything.
+8. Villagers whose work runs out look for the next job near them: unfinished buildings, ruins, repairs, then food, wood or silver. Rebuilding and repairs cost their usual price.
+9. Destroy the rival keeps before they destroy yours. Rivals work, build and train about 15% slower than you can, since they never forget anything.
 
 | Control | Does |
 |---|---|

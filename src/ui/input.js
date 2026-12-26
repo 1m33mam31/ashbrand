@@ -1,8 +1,9 @@
 import {
-  AGES, BUILDINGS, FORMATIONS, GIFTS, HOUSES, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, RESOURCES, TRADE, UNITS, UPGRADES,
+  AGES, BUILDINGS, FARM_SLOTS, FORMATIONS, GIFTS, HOUSES, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, RESOURCES, TRADE, UNITS, UPGRADES,
   ageFor, buildingOf, priceOf, trainsAt,
 } from '../sim/data.js';
 import { canPlace, maxHp as mostHp, roomIn } from '../sim/economy.js';
+import { canSee } from '../sim/sight.js';
 import { whyNot } from '../sim/world.js';
 import { effectOf, nameOf } from './names.js';
 import { toScreen, toTile, pick } from './view.js';
@@ -102,6 +103,46 @@ export function defendBase(game, spot) {
   if (!ids.length) return;
   order(game, { type: 'attackMove', ids, x: Math.round(spot.x), y: Math.round(spot.y), formation: game.formation });
   game.say(`${ids.length === 1 ? 'One of your soldiers comes' : `${ids.length} soldiers come`} back to defend your base`, 'news');
+}
+const REACH = 30; // tiles a villager without work looks for some
+const HELPERS = 2; // who join one site or repair by themselves
+// Gives villagers whose work ran out the next thing to do: unfinished buildings, then ruins, then repairs, then goods, the same as
+// before if there are any. `lost` holds what each brought in and how often this was tried, as the first choice may be out of reach.
+export function findWork(game, lost) {
+  const { state } = game;
+  const foes = all(game, (e) => isFoe(e) && e.kind === 'unit' && e.type !== 'villager' && canSee(state, ME, e));
+  const isSafe = (e) => !foes.some((f) => distance(f, centreOf(e)) < 10);
+  const mineHere = all(game, (e) => mine(e) && e.kind === 'building' && isSafe(e));
+  const ruins = state.rubble.filter((r) => r.empire === ME && isSafe(r));
+  const goods = all(game, (e) => e.kind === 'resource' && state.sight[ME][e.y * state.map.size + e.x] > 0 && isSafe(e));
+  const hands = new Map();
+  for (const v of villagers(game)) if (v.order?.targetId) hands.set(v.order.targetId, (hands.get(v.order.targetId) ?? 0) + 1);
+  const isTaken = (e, most) => (hands.get(e.id) ?? 0) >= most;
+  const stock = { ...state.empires[ME] };
+  const plants = houseOf(game).town.rule === 'growth'; // their buildings need no hands
+  for (const [id, job] of lost) {
+    const u = state.entities.get(id);
+    const near = (list) => list.map((e) => [distance(centreOf(e), u), e]).filter(([d]) => d <= REACH).sort((a, b) => a[0] - b[0]).map(([, e]) => e);
+    const about = near(mineHere);
+    const wants = [];
+    const add = (list, type, name = 'targetId') => { for (const e of list) wants.push({ type, ids: [id], [name]: e.id }); };
+    if (!plants) {
+      add(about.filter((b) => b.progress < 1 && !isTaken(b, HELPERS)), 'construct');
+      add(near(ruins).filter((r) => !isTaken(r, 1)), 'rebuild', 'rubbleId');
+    }
+    add(about.filter((b) => isDamaged(game, b) && !isTaken(b, HELPERS)), 'repair');
+    const found = near(goods);
+    for (const what of ['food', 'wood', 'silver'].sort((a, b) => (b === job.gives) - (a === job.gives) || stock[a] - stock[b]))
+      add([...found.filter((r) => RESOURCES[r.type].gives === what).slice(0, 2), ...about.filter((b) => WORKED[b.type] === what && b.progress >= 1 && !isTaken(b, FARM_SLOTS)).slice(0, 1)], 'gather');
+    const able = wants.filter((c) => !refusal(game, c));
+    if (!able.length) continue;
+    const command = able[job.tries++ % able.length];
+    order(game, { ...command, unasked: true });
+    const at = command.targetId ?? command.rubbleId;
+    hands.set(at, (hands.get(at) ?? 0) + 1);
+    const it = state.entities.get(at);
+    if (command.type === 'gather') stock[RESOURCES[it.type]?.gives ?? WORKED[it.type]] += 100; // so that a crowd spreads out
+  }
 }
 // What villagers bring in from a building they work at.
 export const WORKED = { farm: 'food', silverleaf: 'silver', grove: 'wood' };

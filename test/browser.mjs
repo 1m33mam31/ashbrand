@@ -613,6 +613,8 @@ try {
       const all = [...state.entities.values()];
       const worker = all.find((e) => e.type === 'villager' && e.empire === 0);
       const deer = all.filter((e) => e.type === 'deer' && Math.hypot(e.x - worker.x, e.y - worker.y) < 35); // the rivals keep theirs
+      for (const e of all) if (e.empire === 0 && e.kind === 'unit') Object.assign(e, { order: null, job: null, path: [] });
+      window.game.jobless.clear();
       for (const d of deer.slice(1)) state.entities.delete(d.id);
       Object.assign(deer[0], { x: Math.round(worker.x) + 1, y: Math.round(worker.y), amount: 0.2 });
       ui.selected = new Set([worker.id]);
@@ -621,6 +623,46 @@ try {
     await until(() => /^The deer are gone\. \d+ villagers? (is|are) idle\.$/.test(document.getElementById('message').textContent));
     assert.ok(await page.locator('#idle.pulse').count());
     await shot('idle-news');
+  });
+
+  await check('a villager whose work runs out finds the next: a site, a ruin, then goods; one told to stop stands still', async () => {
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await give();
+    const id = await page.evaluate(() => {
+      const { state } = window.game;
+      const vs = [...state.entities.values()].filter((e) => e.type === 'villager' && e.empire === 0);
+      for (const v of vs.slice(1)) state.entities.delete(v.id);
+      return vs[0].id;
+    });
+    // The last berries are eaten beside the villager, with `also` done first.
+    const runOut = (also) => page.evaluate(async ({ id, also }) => {
+      const { addBuilding } = await import(new URL('src/sim/economy.js', location.href).href);
+      const { state, pending } = window.game;
+      const u = state.entities.get(id);
+      for (const e of [...state.entities.values()]) if (e.type === 'berries' && Math.hypot(e.x - u.x, e.y - u.y) < 40) state.entities.delete(e.id);
+      const spot = { x: Math.round(u.x), y: Math.round(u.y) };
+      let made = null;
+      if (also === 'site') made = addBuilding(state, 'house', 0, spot.x + 2, spot.y + 3, 0).id;
+      if (also === 'ruin') state.rubble.push({ id: made = state.nextId++, type: 'house', empire: 0, x: spot.x + 3, y: spot.y - 4, until: state.tick + 9999 });
+      const last = state.nextId++;
+      state.entities.set(last, { id: last, kind: 'resource', type: 'berries', x: spot.x + 1, y: spot.y, amount: 0.2, empire: -1 });
+      pending.push({ type: 'gather', empire: 0, ids: [id], targetId: last });
+      return { made, last };
+    }, { id, also });
+    const doing = (type, targetId) => until(([id, type, targetId]) => { const { order } = window.game.state.entities.get(id); return order?.type === type && (!targetId || order.targetId === targetId); }, [id, type, targetId]);
+    const { made } = await runOut('site');
+    await doing('construct', made);
+    await page.evaluate((id) => window.game.pending.push({ type: 'stop', empire: 0, ids: [id] }), id);
+    await until((id) => !window.game.state.entities.get(id).order, id);
+    await page.waitForTimeout(2600);
+    assert.equal(await page.evaluate((id) => window.game.state.entities.get(id).order, id), null, 'told to stop');
+    await page.evaluate((id) => window.game.state.entities.delete(id), made);
+    const ruin = await runOut('ruin');
+    await doing('construct');
+    assert.equal(await page.evaluate((id) => window.game.state.rubble.some((r) => r.id === id), ruin.made), false);
+    // Once the house stands, there is only gathering left.
+    await doing('gather');
+    assert.equal(await page.evaluate(() => window.game.jobless.size), 0);
   });
 
   await check('a barracks is built, trains soldiers with keys and buttons, and sends them to its flag', async () => {
