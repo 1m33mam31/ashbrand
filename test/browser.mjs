@@ -636,14 +636,17 @@ try {
     });
     // The last berries are eaten beside the villager, with `also` done first.
     const runOut = (also) => page.evaluate(async ({ id, also }) => {
-      const { addBuilding } = await import(new URL('src/sim/economy.js', location.href).href);
+      const { addBuilding, canPlace } = await import(new URL('src/sim/economy.js', location.href).href);
       const { state, pending } = window.game;
       const u = state.entities.get(id);
       for (const e of [...state.entities.values()]) if (e.type === 'berries' && Math.hypot(e.x - u.x, e.y - u.y) < 40) state.entities.delete(e.id);
       const spot = { x: Math.round(u.x), y: Math.round(u.y) };
+      const free = [];
+      for (let r = 3; r < 9; r++) for (let d = -r; d <= r; d++) for (const [x, y] of [[spot.x + d, spot.y - r], [spot.x + d, spot.y + r]]) if (!canPlace(state, 0, 'house', x, y)) free.push([x, y]);
+      const [place] = free;
       let made = null;
-      if (also === 'site') made = addBuilding(state, 'house', 0, spot.x + 2, spot.y + 3, 0).id;
-      if (also === 'ruin') state.rubble.push({ id: made = state.nextId++, type: 'house', empire: 0, x: spot.x + 3, y: spot.y - 4, until: state.tick + 9999 });
+      if (also === 'site') made = addBuilding(state, 'house', 0, ...place, 0).id;
+      if (also === 'ruin') state.rubble.push({ id: made = state.nextId++, type: 'house', empire: 0, x: place[0], y: place[1], until: state.tick + 9999 });
       const last = state.nextId++;
       state.entities.set(last, { id: last, kind: 'resource', type: 'berries', x: spot.x + 1, y: spot.y, amount: 0.2, empire: -1 });
       pending.push({ type: 'gather', empire: 0, ids: [id], targetId: last });
