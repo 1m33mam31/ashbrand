@@ -101,7 +101,8 @@ test('nothing hidden by the dark can be picked', () => {
 });
 
 test('every soldier can be clicked at chest height', () => {
-  for (const type of ['swordsman', 'archer', 'cavalry', 'ram', 'greatblade', 'oathshield', 'bloodrider', 'hollowed', 'mage', 'healer', 'hero'])
+  for (const type of ['swordsman', 'archer', 'cavalry', 'ram', 'greatblade', 'oathshield', 'bloodrider', 'hollowed', 'mage', 'healer', 'hero',
+    'spearman', 'catapult', 'arbalest', 'seraph', 'wolf', 'wraith', 'stonekin', 'crowfolk', 'tuskrider'])
     assert.equal(at(world({ kind: 'unit', type, empire: 0, x: 30, y: 30 }), 30, 30, 25)?.type, type);
 });
 
@@ -117,4 +118,27 @@ test('way stones and treasures can be picked, but not through a post or in the d
   w.sight = [new Uint8Array(128 * 128)];
   assert.equal(at(w, 30.5, 30.5, 30), null);
   assert.equal(at(w, 20, 20, 8), null);
+});
+
+test('a free village can be picked, but not through a lodge or in the dark', () => {
+  const w = { ...world(), empires: [{ house: 0 }, { house: 1 }], villages: [{ id: 92, x: 30, y: 30, tribe: 2 }] };
+  assert.deepEqual([at(w, 31, 31, 60).kind, at(w, 31, 31).id, at(w, 31, 31).tribe], ['village', 92, 2]);
+  for (let y = 30; y < 33; y++) for (let x = 30; x < 33; x++) assert.equal(at(w, x, y)?.kind, 'village');
+  assert.equal(at(w, 34, 34), null);
+  w.rubble = [{ id: 93, type: 'lodge', empire: 1, x: 30, y: 30, until: 99 }];
+  assert.equal(at(w, 31, 31).kind, 'village');
+  w.rubble[0].empire = 0; // one's own can be raised again
+  assert.equal(at(w, 31, 31).kind, 'rubble');
+  w.rubble = [];
+  w.entities.set(1, { id: 1, kind: 'building', type: 'lodge', tribe: 2, empire: 0, x: 30, y: 30, hp: 1, progress: 1 });
+  assert.equal(at(w, 31, 31, 40).type, 'lodge');
+  w.entities.clear();
+  w.sight = [new Uint8Array(128 * 128)];
+  assert.equal(at(w, 31, 31), null);
+});
+
+test('people and ground marks come before a silverleaf field, as before a farm', () => {
+  const w = world({ kind: 'building', type: 'silverleaf', empire: 0, x: 20, y: 20 }, { kind: 'unit', type: 'villager', empire: 0, x: 21, y: 21 });
+  assert.equal(at(w, 21, 21, 4).type, 'villager');
+  assert.equal(at(w, 22, 20).type, 'silverleaf');
 });

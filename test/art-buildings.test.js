@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILDINGS, HOUSES } from '../src/sim/data.js';
-import { buildingHeight, buildingOutline, buildingSprite, drawBuilding, spriteOf, STAGES } from '../src/ui/art-buildings.js';
+import { buildingHeight, buildingOutline, buildingSprite, drawBuilding, isField, spriteOf, STAGES } from '../src/ui/art-buildings.js';
 import { gateAxis } from '../src/ui/art-towers.js';
 
 // A context that accepts anything and remembers whether numbers were sound.
@@ -55,7 +55,7 @@ test('buildingHeight and the outline to click fit every building and race', () =
   for (const type of Object.keys(BUILDINGS)) for (const house of races) {
     const h = buildingHeight(type, house);
     assert.ok(h >= 20 && h <= 260, `${type} ${house}: ${h}`);
-    if (type !== 'farm') assert.ok(Math.min(...buildingOutline(type, house).map((p) => p[1])) >= -h - 3);
+    if (!isField(type)) assert.ok(Math.min(...buildingOutline(type, house).map((p) => p[1])) >= -h - 3);
   }
   assert.equal(buildingHeight('keep'), buildingHeight('keep', 0));
 });
@@ -80,5 +80,18 @@ test('a finished town building changes with every age, a building site does not'
   for (const house of races) {
     assert.equal(new Set([0, 1, 2, 3].map((age) => spriteOf(make('house'), house, 1, { age }))).size, 4);
     assert.equal(spriteOf(make('house', { progress: 0.3 }), house, 1, { age: 3 }), spriteOf(make('house', { progress: 0.3 }), house, 1, { age: 0 }));
+  }
+});
+
+test('a lodge looks like the tribe that lives in it, whoever holds it', () => {
+  for (const house of races) {
+    assert.equal(new Set([0, 1, 2].map((tribe) => spriteOf(make('lodge', { tribe }), house, 1, {}))).size, 3);
+    for (const tribe of [0, 1, 2, undefined]) { paint(make('lodge', { tribe }), house); paint(make('lodge', { tribe, progress: 0.5 }), house); }
+  }
+});
+
+test('the four newest turrets draw through a whole round of shots', () => {
+  for (const [house, type] of ['repeater', 'halo', 'spore', 'dread'].entries()) for (let since = 0; since <= BUILDINGS[type].reload; since += 3) {
+    for (const aim of [{ x: 1, y: 0 }, { x: -0.6, y: -0.8 }]) paint(make(type, { hitAt: 50 - since, aim }), house);
   }
 });

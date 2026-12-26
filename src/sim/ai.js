@@ -1,5 +1,6 @@
 import {
-  AGES, BUILDINGS, CARDS, FARM_SLOTS, HOUSES, MAX_POP, MAX_TURRETS, RESOURCES, TICKS, TURRETS, UNITS, UPGRADES, ageFor, buildingOf, priceOf, trainsAt,
+  AGES, ALLIES, BUILDINGS, CARDS, FARM_SLOTS, HOUSES, MAX_POP, MAX_TURRETS, RESOURCES, SHELTER, TICKS, TURRETS, UNITS, UPGRADES, WORKS,
+  ageFor, buildingOf, priceOf, trainsAt,
 } from './data.js';
 import { maxHp } from './economy.js';
 import { canSee } from './sight.js';
@@ -9,6 +10,7 @@ const EVERY = 10; // ticks between two rounds of real thinking
 const MINUTE = 60 * TICKS;
 const PEACE = 5.5 * MINUTE; // nobody marches on anyone before this
 const LAST = 23; // minutes; from here on towns are no longer built up or mended, and armies fight to the end, so that wars end
+const LONG = 34; // minutes; from here on fresh soldiers follow an army on the attack, or two even empires would go on for ever
 const CALM = 15 * MINUTE; // until then an empire is attacked by one rival at a time
 const HAND_LIMIT = { tree: 2, berries: 6, deer: 2, mine: 9 }; // gatherers sent to one resource
 const GOODS = ['food', 'wood', 'silver'];
@@ -17,34 +19,37 @@ const GOODS = ['food', 'wood', 'silver'];
 const POWER = {
   villager: 0.1, hero: 4, swordsman: 1, archer: 1, mage: 1, healer: 0.6, cavalry: 1.6, ram: 0.2, greatblade: 1.9, oathshield: 1.9, bloodrider: 1.8, hollowed: 0.95,
   keep: 4, watchtower: 2.5, skewer: 3.5, dragon: 5, bell: 1, sunlance: 4, thorn: 2.5, hive: 3, pyre: 3, soulwell: 3,
+  spearman: 0.8, catapult: 1, arbalest: 1.9, seraph: 1.7, wolf: 0.9, wraith: 1.8, stonekin: 1.9, crowfolk: 1.4, tuskrider: 1.8,
+  repeater: 3, halo: 3, spore: 3, dread: 3,
 };
-const COUNTER = { swordsman: 'archer', archer: 'cavalry', cavalry: 'swordsman' };
+const PREY = { swordsman: ['cavalry', 'spearman'], archer: ['swordsman', 'spearman'], cavalry: ['archer'] }; // what each kind is trained against
 
 // One style per race. gather: share of villagers on food, wood, silver once the town stands. Times are in minutes.
 // first: earliest full attack, with `army` people, `grow` more for each one after. towers: when each is due.
+// posts, lodges, barracks: when each is due. catapults: how many go along late.
 // ages: when it starts to save for the next age; gifts: which it takes then. healers: soldiers to each healer.
 const STYLES = {
   balanced: {
-    villagers: 32, gather: [0.46, 0.24, 0.3], mix: { swordsman: 2, archer: 3, cavalry: 1, greatblade: 3 }, healers: 7,
-    ages: [3.7, 9.3, 17], gifts: [1, 0, 0], market: 3, posts: [6, 12],
-    barracks: [1.6, 6, 11], forge: 7, special: 5, first: 10, army: 22, grow: 6, rest: 1.6, rams: 4, towers: [6.5, 9.5, 14, 19],
+    villagers: 58, gather: [0.46, 0.24, 0.3], mix: { swordsman: 2, archer: 3, cavalry: 1, greatblade: 3, arbalest: 2.5 }, healers: 7,
+    ages: [3.7, 9.3, 17], gifts: [1, 0, 0], market: 3, posts: [6, 12], lodges: [8, 17],
+    barracks: [1.6, 6, 10, 14], forge: 7, special: 5, first: 10, army: 22, grow: 9, rest: 1.6, rams: 4, catapults: 4, towers: [6.5, 9.5, 14, 19],
   },
   defend: {
-    villagers: 32, gather: [0.43, 0.28, 0.29], mix: { swordsman: 1, mage: 3, cavalry: 0.5, oathshield: 4 }, healers: 5,
-    ages: [3.8, 9.6, 17.5], gifts: [0, 0, 1], market: 3.4, posts: [7, 13],
-    barracks: [1.7, 7, 12], forge: 8, special: 5.5, first: 10, army: 20, grow: 6, rest: 2, rams: 4, walls: 6.5,
-    towers: [6, 8, 10.5, 13, 16, 19],
+    villagers: 58, gather: [0.42, 0.24, 0.34], mix: { swordsman: 2, mage: 3, cavalry: 0.5, oathshield: 4, seraph: 3 }, healers: 5,
+    ages: [3.8, 9.6, 17.5], gifts: [0, 0, 1], market: 3.4, posts: [7, 13], lodges: [8.5, 18],
+    barracks: [1.7, 7, 11, 15], forge: 8, special: 5.5, first: 10, army: 20, grow: 9, rest: 2, rams: 4, catapults: 3,
+    towers: [6, 9, 12, 16, 19],
   },
   raid: {
-    villagers: 32, gather: [0.5, 0.2, 0.3], mix: { swordsman: 2, archer: 2, cavalry: 2, bloodrider: 5 }, healers: 8,
-    ages: [3.6, 9, 17], gifts: [0, 0, 0], market: 3.2, posts: [5.5, 9, 14],
-    barracks: [1.8, 6, 12], forge: 8, special: 6, first: 10.5, army: 24, grow: 6, rest: 1.5, rams: 4, raids: 1.5,
+    villagers: 58, gather: [0.46, 0.21, 0.33], mix: { swordsman: 2, archer: 3, cavalry: 1, bloodrider: 5, wolf: 2 }, healers: 8,
+    ages: [3.6, 9, 17], gifts: [0, 0, 0], market: 3.2, posts: [5.5, 9, 14], lodges: [7, 16],
+    barracks: [1.8, 6, 11, 15], forge: 8, special: 6, first: 10.5, army: 24, grow: 9, rest: 1.5, rams: 4, catapults: 2, raids: 1.5,
     towers: [6.5, 10, 14, 18],
   },
   swarm: {
-    villagers: 33, gather: [0.48, 0.22, 0.3], mix: { swordsman: 2, mage: 2, cavalry: 0.5, hollowed: 5 }, healers: 8,
-    ages: [3.9, 9.8, 18], gifts: [0, 1, 0], market: 3.6, posts: [6.5, 12],
-    barracks: [1.7, 6.5, 11], forge: 9, special: 7, first: 9, army: 24, grow: 5, rest: 2, rams: 5,
+    villagers: 60, gather: [0.48, 0.22, 0.3], mix: { swordsman: 2, mage: 2, cavalry: 0.5, hollowed: 5, wraith: 3 }, healers: 8,
+    ages: [3.9, 9.8, 18], gifts: [0, 1, 0], market: 3.6, posts: [6.5, 12], lodges: [8, 17],
+    barracks: [1.7, 6.5, 10, 14], forge: 9, special: 7, first: 9, army: 24, grow: 8, rest: 2, rams: 5, catapults: 3,
     towers: [5.5, 8, 12, 16],
   },
 };
@@ -53,14 +58,17 @@ const FIRST_CARDS = ['hands', 'wood', 'a', 'food', 'b', 'c', 'silver', 'rams'];
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const middle = (b) => { const half = (BUILDINGS[b.type].size - 1) / 2; return { x: b.x + half, y: b.y + half }; };
 const placeOf = (e) => (e.kind === 'building' ? middle(e) : e);
-const classOf = (type) => UNITS[type].counts ?? type;
-const people = (units) => units.reduce((sum, u) => sum + UNITS[u.type].people, 0);
+const classOf = (type) => UNITS[type]?.counts ?? type;
+const people = (units) => units.reduce((sum, u) => sum + (UNITS[u.type].people || 2), 0); // allies take no room, but they fight
 const powerOf = (list) => list.reduce((sum, e) => sum + (POWER[e.type] ?? 0) * (0.4 + 0.6 * e.hp / (UNITS[e.type] ?? BUILDINGS[e.type]).hp), 0);
 const centreOf = (units) => ({ x: units.reduce((n, u) => n + u.x, 0) / units.length, y: units.reduce((n, u) => n + u.y, 0) / units.length });
 const idsOf = (units) => units.map((u) => u.id);
 const isFighting = (u) => u.order?.type === 'attack' || u.order?.type === 'attackMove';
 const isBuilding = (u) => u.order?.type === 'construct' || u.order?.type === 'repair';
 const isTower = (b) => b.type === 'keep' || b.type === 'watchtower' || TURRETS.includes(b.type);
+const isField = (b) => Boolean(BUILDINGS[b.type]?.gives);
+const isEngine = (u) => classOf(u.type) === 'ram';
+const roomOf = (b) => SHELTER.room[TURRETS.includes(b.type) ? 'watchtower' : b.type] ?? 0;
 const isWall = (b) => b.type === 'wall' || b.type === 'gate';
 const warriors = (units) => units.filter((u) => u.type !== 'villager');
 
@@ -91,6 +99,7 @@ export function think(state, empire) {
   defend(v);
   if (mem.turn % 2) war(v);
   leadHero(v);
+  hide(v);
   spend(v);
   work(v);
   return v.out;
@@ -105,7 +114,7 @@ function look(state, me, mem) {
     state, me, mem, tick, home, size, race, style: STYLES[race.style], out: [], busy: new Set(),
     stock: { food: me.food, wood: me.wood, silver: me.silver },
     front: { x: Math.sign(size / 2 - home.x), y: Math.sign(size / 2 - home.y) },
-    villagers: [], soldiers: [], buildings: [], foes: [], foeBuildings: [], hero: null, keep: null,
+    villagers: [], soldiers: [], buildings: [], foes: [], foeBuildings: [], hero: null, keep: null, inside: 0,
   };
   for (const e of state.entities.values()) {
     if (e.kind === 'resource') continue;
@@ -115,8 +124,10 @@ function look(state, me, mem) {
       else if (e.type === 'hero') v.hero = e;
       else v.soldiers.push(e);
       if (e.type === 'keep') v.keep = e;
+      v.inside += e.inside?.length ?? 0;
     } else if (!e.down && canSee(state, me.id, e)) (e.kind === 'unit' ? v.foes : v.foeBuildings).push(e);
   }
+  v.folk = v.villagers.length + v.inside;
   v.has = (type) => v.buildings.filter((b) => b.type === type).length;
   // Soldiers wait on the side facing the enemy; beside their healing shrine, if there is one.
   const shrine = v.buildings.find((b) => b.type === 'shrine' && b.progress >= 1);
@@ -131,7 +142,7 @@ function look(state, me, mem) {
     if (old && power < old.power && tick - old.tick < 90 * TICKS) continue;
     const kinds = {};
     for (const u of units) kinds[classOf(u.type)] = (kinds[classOf(u.type)] ?? 0) + 1;
-    mem.seen[id] = { power, kinds, tick };
+    mem.seen[id] = { power, kinds, tick, blasts: units.filter((u) => UNITS[u.type].blast).length };
   }
 
   mem.danger = mem.danger.filter((d) => d.until > tick);
@@ -159,8 +170,8 @@ function say(v, type, rest) {
   v.out.push({ type, empire: v.me.id, ...rest });
 }
 
-function sendAll(v, units, at, type = 'attackMove') {
-  if (units.length) say(v, type, { ids: idsOf(units), x: Math.round(at.x), y: Math.round(at.y) });
+function sendAll(v, units, at, type = 'attackMove', formation = 'group') {
+  if (units.length) say(v, type, { ids: idsOf(units), x: Math.round(at.x), y: Math.round(at.y), ...(formation !== 'group' && { formation }) });
 }
 
 const canPay = (v, cost) => Object.entries(cost).every(([what, amount]) => v.stock[what] >= amount);
@@ -193,8 +204,8 @@ function spend(v) {
 
   // Houses go up before the room runs out: the more is being trained, the earlier.
   const cap = me.popCap + count('house') * buildingOf('house', me.house).housing;
-  const makers = finished.filter((b) => trainsAt(b.type, me.house).length).length;
-  if (cap < MAX_POP && cap - me.popUsed - queued < 3 + makers * 3 && count('house') < 2) raise(v, 'house', 2);
+  const makers = finished.filter((b) => trainsAt(b.type, me.house, b.tribe).length).length;
+  if (cap < MAX_POP && cap - me.popUsed - queued < 3 + makers * 3 && count('house') < (minute > 9 ? 3 : 2)) raise(v, 'house', 2);
 
   if (v.hero?.down) reviveHero(v);
 
@@ -204,8 +215,8 @@ function spend(v) {
 
   // Late on, fallen villagers are not all replaced: the room is worth more as soldiers.
   const isRich = me.food > 900 && me.wood > 900;
-  const wanted = Math.min(minute > LAST ? 16 : minute > 18 && isRich ? 22 : style.villagers, Math.floor(8 + minute * 4.5));
-  if (me.popUsed + queued < MAX_POP && v.villagers.length + keep.queue.length < wanted && keep.queue.length < 2 && claim(v, UNITS.villager.cost))
+  const wanted = Math.min(minute > LAST ? 45 : minute > 18 && isRich ? 50 : style.villagers, Math.floor(8 + minute * 4.5));
+  if (me.popUsed + queued < MAX_POP && v.folk + keep.queue.length < wanted && keep.queue.length < 2 && claim(v, UNITS.villager.cost))
     say(v, 'train', { buildingId: keep.id, unit: 'villager' });
 
   if (!v.has('barracks') && due(style.barracks)) raise(v, 'barracks', 4);
@@ -213,7 +224,10 @@ function spend(v) {
 
   // One farm at a time, once nature's food no longer feeds enough hands.
   const farms = v.has('farm');
-  if (minute > 2.5 && !count('farm') && farms < 6 && farms * FARM_SLOTS + naturalFood(v) < v.villagers.length * style.gather[0] + 1) raise(v, 'farm', 3);
+  if (minute > 2.5 && !count('farm') && farms < 7 && farms * FARM_SLOTS + nearby(v, 'food') < v.folk * style.gather[0] + 1) raise(v, 'farm', 3);
+  // The same with silver, once the mines around run low.
+  const fields = v.has('silverleaf');
+  if (isOpen(v, 'silverleaf') && isSafe && minute < LAST && !count('silverleaf') && fields < 4 && fields * FARM_SLOTS + nearby(v, 'silver') < v.folk * style.gather[2]) raise(v, 'silverleaf', 3);
 
   repair(v);
   rebuild(v);
@@ -222,23 +236,23 @@ function spend(v) {
   const plain = buildings.filter((b) => b.type === 'watchtower' && !b.upgrade);
   const turrets = buildings.filter((b) => TURRETS.includes(b.type) || b.upgrade).length;
   // In the last part of a match everything goes into the army.
-  if (minute < LAST && isOpen(v, 'watchtower') && (v.soldiers.length >= 4 || style.walls)) {
+  if (minute < LAST && isOpen(v, 'watchtower') && v.soldiers.length >= 4) {
     if (plain.length + turrets < due(style.towers)) raise(v, 'watchtower', 3);
     const ready = plain.find((b) => b.progress >= 1);
     if (ready && turrets < MAX_TURRETS && minute > 5) {
-      const choice = race.turrets.filter((t) => isOpen(v, t));
-      const to = choice[turrets % choice.length];
+      const owned = (t) => buildings.filter((b) => b.type === t || b.upgrade?.to === t).length;
+      const [to] = race.turrets.filter((t) => isOpen(v, t)).sort((a, b) => owned(a) - owned(b)); // some of each
       if (claim(v, BUILDINGS[to].cost)) say(v, 'upgradeTower', { buildingId: ready.id, to });
     }
   }
-  if (style.walls && minute >= style.walls) wallOff(v, minute);
+  if (isOpen(v, 'works') && isSafe && v.has('works') < WORKS.most && !count('works')) raise(v, 'works', 6);
   if (isOpen(v, 'forge') && !v.has('forge') && minute >= style.forge) raise(v, 'forge', 3);
   recruit(v, finished, queued);
 
   if (v.has('barracks') < due(style.barracks) + (isRich ? 2 : 0)) raise(v, 'barracks', 3);
 
   for (const b of finished) {
-    if (b === keep || !trainsAt(b.type, me.house).length || (b.rally && gap(b.rally, v.rally) < 2)) continue;
+    if (b === keep || !trainsAt(b.type, me.house, b.tribe).length || (b.rally && gap(b.rally, v.rally) < 2)) continue;
     say(v, 'rally', { buildingId: b.id, x: Math.round(v.rally.x), y: Math.round(v.rally.y) });
   }
 }
@@ -270,21 +284,29 @@ function progress(v, minute, isSafe) {
   }
 
   const posts = buildings.filter((b) => b.type === 'post');
-  if (posts.length < style.posts.filter((m) => minute >= m).length && v.soldiers.length >= 3 && !(mem.bad.post > tick)) {
-    const taken = [...posts, ...v.foeBuildings];
-    const stone = nearest(state.stones.filter((s) => isKnown(v, s) && gap(s, v.home) < 50 && !(mem.bad[`p${s.id}`] > tick) && !isHot(v, s)
-      && !taken.some((b) => b.x === s.x && b.y === s.y) && !v.foes.some((f) => gap(f, s) < 12)), v.home);
-    const cost = BUILDINGS.post.cost;
-    if (stone && claim(v, cost)) {
-      mem.bad[`p${stone.id}`] = tick + 1.5 * MINUTE;
-      const ids = hands(v, stone, 2);
-      if (ids.length) say(v, 'build', { ids, building: 'post', x: stone.x, y: stone.y });
-    }
+  if (posts.length < style.posts.filter((m) => minute >= m).length) settle(v, 'post', state.stones, 50);
+  if (isOpen(v, 'lodge') && v.has('lodge') < style.lodges.filter((m) => minute >= m).length) settle(v, 'lodge', state.villages ?? [], 64);
+  if (mem.turn % 60) return;
+  const scarce = [...GOODS].sort((a, c) => me[a] - me[c])[0];
+  for (const b of buildings) {
+    if (b.progress < 1 || (b.type !== 'post' && b.type !== 'works')) continue;
+    const gives = b.type === 'post' && me.cards.length < 6 ? 'xp' : scarce;
+    if (b.gives !== gives) say(v, 'postGives', { buildingId: b.id, gives });
   }
-  if (mem.turn % 60 === 0) for (const b of posts) {
-    const gives = me.cards.length < 6 ? 'xp' : [...GOODS].sort((a, c) => me[a] - me[c])[0];
-    if (b.progress >= 1 && b.gives !== gives) say(v, 'postGives', { buildingId: b.id, gives });
-  }
+}
+
+// Builds a post on a way stone or a lodge at a free village: the nearest one known that looks free and quiet.
+function settle(v, building, places, far) {
+  const { mem, tick } = v;
+  const { cost } = BUILDINGS[building];
+  if (v.soldiers.length < 3) return;
+  const taken = [...v.buildings, ...v.foeBuildings];
+  const at = nearest(places.filter((s) => isKnown(v, s) && gap(s, v.home) < far && !(mem.bad[`p${s.id}`] > tick) && !isHot(v, s)
+    && !taken.some((b) => b.x === s.x && b.y === s.y) && !v.foes.some((f) => gap(f, s) < 12)), v.home);
+  if (!at || !claim(v, cost)) return;
+  mem.bad[`p${at.id}`] = tick + (building === 'lodge' ? 4 : 1.5) * MINUTE; // someone unseen may hold it already
+  const ids = hands(v, at, building === 'lodge' ? 3 : 2);
+  if (ids.length) say(v, 'build', { ids, building, x: at.x, y: at.y });
 }
 
 function kindsSeen({ state, mem }) {
@@ -302,26 +324,36 @@ function recruit(v, finished, queued) {
   const seen = kindsSeen(v);
   const total = Object.values(seen).reduce((a, b) => a + b, 0) || 1;
   // Room is kept for villagers still to come, so that the army cannot starve the town.
-  let free = MAX_POP - v.out.reduce((n, c) => n + (c.type === 'train' ? UNITS[c.unit].people : 0), 0) - me.popUsed - queued - (tick > 18 * MINUTE ? 0 : Math.max(0, style.villagers - v.villagers.length) * (tick > 8 * MINUTE ? 1 : 0.5));
+  let free = MAX_POP - v.out.reduce((n, c) => n + (c.type === 'train' ? UNITS[c.unit].people : 0), 0) - me.popUsed - queued - (tick > 18 * MINUTE ? 0 : Math.max(0, style.villagers - v.folk) * (tick > 8 * MINUTE ? 1 : 0.5));
   const rams = style.rams + (tick > LAST * MINUTE ? 6 : tick > 22 * MINUTE ? 4 : tick > 16 * MINUTE ? 2 : 0);
   const wantsRam = () => isOpen(v, 'ram') && soldiers.length >= 6 && tick > (style.first - 2) * MINUTE && (have.ram ?? 0) < rams;
   // Late on, wood is kept for rams, as a war cannot be won without them.
   const saving = tick > 12 * MINUTE && (have.ram ?? 0) < Math.min(rams, 4) && me.wood < 350;
+  const catapults = tick > 20 * MINUTE ? style.catapults : 1;
+  const wantsCatapult = () => isOpen(v, 'catapult') && soldiers.length >= 15 && (have.ram ?? 0) >= 2 && (have.catapult ?? 0) < catapults && canPay(v, UNITS.catapult.cost);
+  const riders = (seen.cavalry ?? 0) / total;
   for (const b of finished) {
-    const options = b === v.keep ? [] : trainsAt(b.type, me.house).filter((t) => isOpen(v, t) && UNITS[t].people <= free);
+    const options = b === v.keep ? [] : trainsAt(b.type, me.house, b.tribe).filter((t) => isOpen(v, t) && UNITS[t].people <= Math.max(0, free));
     if (!options.length || v.told?.has(b.id) || b.queue.length >= (tick > 9 * MINUTE ? 2 : 1)) continue;
     let unit = null;
     // Only rams bring a keep down. One is trained at a time, so that the others go on filling the ranks.
     if (options.includes('ram') && wantsRam() && canPay(v, UNITS.ram.cost) && finished.reduce((n, o) => n + o.queue.filter((q) => q.unit === 'ram').length, 0) < (tick > LAST * MINUTE ? 4 : 1)) unit = 'ram';
     else if (options.includes('healer') && (have.healer ?? 0) < Math.floor(soldiers.length / style.healers) && canPay(v, UNITS.healer.cost)) unit = 'healer';
+    else if (options.includes('catapult') && wantsCatapult()) unit = 'catapult';
+    else if (b.type === 'lodge') {
+      const [ally] = options;
+      const lodges = finished.filter((o) => o.type === 'lodge' && o.tribe === b.tribe).length;
+      if (ally && (have[ally] ?? 0) < ALLIES.most * lodges && canPay(v, UNITS[ally].cost) && !(saving && UNITS[ally].cost.wood)) unit = ally;
+    }
     else {
       let top = 0;
       for (const t of options) {
-        if (t === 'ram' || t === 'healer' || (saving && UNITS[t].cost.wood)) continue;
-        const prey = Object.keys(COUNTER).find((k) => COUNTER[k] === classOf(t));
-        const worth = ((style.mix[t] ?? 0) + 3 * (seen[prey] ?? 0) / total) / (1 + (have[t] ?? 0));
-        // Worth saving up for its own troop, but not when no more silver is coming in.
-        if (worth > top && (canPay(v, UNITS[t].cost) || (t === race.troop && v.mem.mining))) [unit, top] = [t, worth];
+        if (['ram', 'catapult', 'healer'].includes(t) || (saving && UNITS[t].cost.wood)) continue;
+        // Spears are for riders only: none are called up until many have been seen.
+        const answer = t === 'spearman' ? 8 * Math.max(0, riders - 0.2) : 3 * (PREY[classOf(t)] ?? []).reduce((n, kind) => n + (seen[kind] ?? 0), 0) / total;
+        const worth = ((style.mix[t] ?? 0) + answer) / (1 + (have[t] ?? 0));
+        // Worth saving up for its own troops, but not when no more silver is coming in.
+        if (worth > top && (canPay(v, UNITS[t].cost) || ((t === race.troop || t === race.elite) && v.mem.mining))) [unit, top] = [t, worth];
       }
     }
     if (!unit || !claim(v, UNITS[unit].cost)) continue;
@@ -337,7 +369,7 @@ const isHot = (v, at, range = 11) => v.mem.danger.some((d) => gap(d, at) < range
 
 // Villagers who can be spared, nearest first.
 function hands(v, at, count) {
-  const free = v.villagers.filter((u) => !v.busy.has(u.id) && !isBuilding(u));
+  const free = v.villagers.filter((u) => !v.busy.has(u.id) && !isBuilding(u) && u.order?.type !== 'shelter');
   const chosen = free.sort((a, b) => gap(a, at) - gap(b, at)).slice(0, count);
   for (const u of chosen) v.busy.add(u.id);
   return idsOf(chosen);
@@ -387,11 +419,11 @@ function findSpot(v, building) {
   const { state, me, home, size, mem, tick, rally } = v;
   const wide = BUILDINGS[building].size;
   const sight = state.sight[me.id];
-  const crops = v.buildings.filter((b) => b.type === 'farm' || b.type === 'grove');
+  const crops = v.buildings.filter(isField);
   const towers = building === 'watchtower' ? v.buildings.filter((b) => b.type !== 'keep' && isTower(b)) : [];
-  const stones = state.stones.filter((s) => isKnown(v, s));
+  const kept = [...state.stones.map((s) => [s, 2]), ...(state.villages ?? []).map((s) => [s, 3])].filter(([s]) => isKnown(v, s)); // way stones and villages
   const want = idealPlace(v, building);
-  const far = 17;
+  const far = mem.crowded > tick ? 24 : 17; // further out once the town is full
   let best = null;
   let least = Infinity;
   for (let y = Math.max(1, home.y - far); y <= Math.min(size - wide - 1, home.y + far); y++) {
@@ -404,7 +436,7 @@ function findSpot(v, building) {
       for (const t of towers) score += Math.max(0, 9 - Math.hypot(t.x - x, t.y - y)) * 2;
       if (score >= least || mem.bad[`${x},${y}`] > tick) continue;
       if (crops.some((f) => x <= f.x + 3 && y <= f.y + 3 && x + wide >= f.x && y + wide >= f.y)) continue;
-      if (stones.some((s) => x <= s.x + 2 && y <= s.y + 2 && x + wide >= s.x && y + wide >= s.y)) continue;
+      if (kept.some(([s, n]) => x <= s.x + n && y <= s.y + n && x + wide >= s.x && y + wide >= s.y)) continue;
       let open = true;
       for (let ty = y - 1; open && ty <= y + wide; ty++)
         for (let tx = x - 1; tx <= x + wide; tx++)
@@ -412,6 +444,7 @@ function findSpot(v, building) {
       if (open) [best, least] = [{ x, y }, score];
     }
   }
+  if (!best) mem.crowded = tick + 2 * MINUTE;
   return best;
 }
 
@@ -445,27 +478,9 @@ function rebuild(v) {
   }
 }
 
-// A wall across the corner that faces the centre, with a gate on the old road. It turns raids aside, not armies.
-function wallOff(v, minute) {
-  const { mem, home, front, state, size, race } = v;
-  if (v.threat || mem.walled > minute || !canPay(v, { wood: 180 })) return;
-  mem.walled = minute + 4; // gaps are filled again now and then
-  const far = 15;
-  const at = (a, b) => ({ x: home.x + front.x * a, y: home.y + front.y * b });
-  const tiles = [];
-  for (let i = 3; i < far; i++) tiles.push(at(far, i), at(i, far));
-  const open = tiles.filter((t) => !state.blocked[t.y * size + t.x]);
-  const gate = at(far, far);
-  const ids = hands(v, gate, 4);
-  if (!ids.length) return;
-  claim(v, { wood: BUILDINGS.gate.cost.wood + open.length * (race.wall?.cost?.wood ?? BUILDINGS.wall.cost.wood) });
-  if (!state.blocked[gate.y * size + gate.x]) say(v, 'build', { ids, building: 'gate', ...gate });
-  if (open.length) say(v, 'buildWall', { ids, tiles: open });
-}
-
 // ---------- gathering ----------
 
-const goodOf = (target) => (target.type === 'farm' ? 'food' : target.type === 'grove' ? 'wood' : RESOURCES[target.type]?.gives);
+const goodOf = (target) => (BUILDINGS[target.type] ?? RESOURCES[target.type])?.gives;
 
 function sources(v) {
   const { state, mem, me, home, tick } = v;
@@ -481,11 +496,12 @@ function sources(v) {
   return (mem.sources = { ...found, left, until: tick + 10 * TICKS });
 }
 
-function naturalFood(v) {
+// How many can still gather this in the wild near home.
+function nearby(v, what) {
   let slots = 0;
-  for (const id of sources(v).food) {
+  for (const id of sources(v)[what]) {
     const r = v.state.entities.get(id);
-    if (r && r.amount > 100 && gap(r, v.home) < 26) slots += HAND_LIMIT[r.type];
+    if (r && r.amount > 100 && gap(r, v.home) < (what === 'silver' ? 34 : 26)) slots += HAND_LIMIT[r.type];
   }
   return slots;
 }
@@ -500,8 +516,8 @@ function sourceFor(v, u, what, load) {
     const score = gap(u, at) * 0.5 + gap(home, at) + extra;
     if (score < least) [best, least] = [target, score];
   };
-  // Farms come after nature's food; the grove comes before any tree.
-  for (const b of v.buildings) if ((b.type === 'farm' || b.type === 'grove') && b.progress >= 1 && goodOf(b) === what) weigh(b, middle(b), FARM_SLOTS, what === 'food' ? 12 : -12);
+  // Fields come after what nature gives near home; the grove comes before any tree.
+  for (const b of v.buildings) if (isField(b) && b.progress >= 1 && goodOf(b) === what) weigh(b, middle(b), FARM_SLOTS, b.type === 'grove' ? -12 : 12);
   for (const id of sources(v)[what]) {
     const r = state.entities.get(id);
     if (r) weigh(r, r, HAND_LIMIT[r.type], 0);
@@ -515,7 +531,7 @@ function work(v) {
   const doing = { food: [], wood: [], silver: [] };
   const free = [];
   for (const u of villagers) {
-    if (v.busy.has(u.id) || isBuilding(u)) continue;
+    if (v.busy.has(u.id) || isBuilding(u) || (u.order?.type === 'shelter' && isHot(v, u, 14))) continue;
     const target = state.entities.get(u.order?.targetId);
     const last = mem.sent[u.id];
     const threatened = v.raiders.length > 0 && !(last?.flee > tick) && v.raiders.some((f) => gap(f, u) < 7);
@@ -547,16 +563,16 @@ function work(v) {
     lack[good]--;
     return true;
   };
-  const shelter = [];
+  const runners = [];
   for (const [u, threatened] of free) {
     if (byLack().some((good) => assign(u, good))) {
       if (threatened) mem.sent[u.id].flee = tick + 6 * TICKS;
     } else if (threatened) {
-      shelter.push(u);
+      runners.push(u);
       mem.sent[u.id] = { to: 0, tick, flee: tick + 6 * TICKS };
     }
   }
-  sendAll(v, shelter, { x: home.x - front.x * 4, y: home.y - front.y * 4 }, 'move');
+  sendAll(v, runners, { x: home.x - front.x * 4, y: home.y - front.y * 4 }, 'move');
 
   if (!free.length && mem.turn % 8 === 0) {
     const least = byLack()[2];
@@ -567,6 +583,38 @@ function work(v) {
 }
 
 // ---------- war ----------
+
+// Villagers near strong raiders go behind walls, and come out again as soon as the place is quiet.
+function hide(v) {
+  const { mem, tick, buildings, villagers, raiders, threat } = v;
+  const shelters = buildings.filter((b) => b.inside);
+  const near = (b, range) => raiders.some((f) => gap(f, middle(b)) < range);
+  for (const b of shelters) {
+    const key = `i${b.id}`;
+    if (!b.inside.length) delete mem.bad[key];
+    else {
+      // Nobody sits out a long siege: after a minute and a half they go and work on the far side of town.
+      mem.bad[key] ??= tick + 90 * TICKS;
+      if (mem.bad[key] > tick && (near(b, 12) || isHot(v, middle(b), 6))) continue;
+      say(v, 'leave', { buildingId: b.id });
+      for (const u of b.inside) mem.sent[u.id] = { to: 0, tick, flee: tick + 30 * TICKS };
+      delete mem.bad[key];
+    }
+  }
+  if (!threat || threat.weak) return;
+  const room = new Map(shelters.filter((b) => b.progress >= 1).map((b) => [b, roomOf(b) - b.inside.length]));
+  for (const u of villagers) if (u.order?.type === 'shelter') for (const b of room.keys()) if (b.id === u.order.targetId) room.set(b, room.get(b) - 1);
+  const orders = new Map();
+  for (const u of villagers) {
+    if (v.busy.has(u.id) || u.order?.type === 'shelter' || mem.sent[u.id]?.flee > tick || !raiders.some((f) => gap(f, u) < 9)) continue;
+    const den = nearest([...room.keys()].filter((b) => room.get(b) > 0 && gap(middle(b), u) < 16 && !near(b, 3)), u);
+    if (!den) continue;
+    room.set(den, room.get(den) - 1);
+    orders.set(den.id, [...(orders.get(den.id) ?? []), u.id]);
+    v.busy.add(u.id);
+  }
+  for (const [buildingId, ids] of orders) say(v, 'shelter', { ids, buildingId });
+}
 
 // Finds enemies near the town and sends everyone who is home against them, or back under the keep's arrows.
 function defend(v) {
@@ -606,11 +654,11 @@ function defend(v) {
   const refuge = shrine ? v.rally : { x: home.x + front.x * 5, y: home.y + front.y * 5 };
   const where = v.outmatched && gap(at, home) > 7 ? refuge : at;
   const moved = !mem.stand || gap(mem.stand, where) > 6 || tick - mem.stand.tick > 6 * TICKS;
-  sendAll(v, v.atHome.filter((u) => u.type !== 'ram' && (moved ? u.order?.type !== 'attack' : !isFighting(u)) && gap(u, where) > 3), where);
+  sendAll(v, v.atHome.filter((u) => !isEngine(u) && (moved ? u.order?.type !== 'attack' : !isFighting(u)) && gap(u, where) > 3), where);
   // Rams at the keep are the worst danger, and blades are what stops them.
-  const rams = v.raiders.filter((f) => f.type === 'ram' && gap(f, home) < 14);
+  const rams = v.raiders.filter((f) => isEngine(f) && gap(f, home) < 14);
   if (rams.length) for (const u of v.atHome)
-    if (UNITS[u.type].strong.includes('ram') && v.state.entities.get(u.order?.targetId)?.type !== 'ram') say(v, 'attack', { ids: [u.id], targetId: nearest(rams, u).id });
+    if (UNITS[u.type].strong.includes('ram') && classOf(v.state.entities.get(u.order?.targetId)?.type) !== 'ram') say(v, 'attack', { ids: [u.id], targetId: nearest(rams, u).id });
   if (moved) mem.stand = { x: where.x, y: where.y, tick };
   // The army abroad turns round only for something the town cannot handle, and not from the middle of a fight.
   if (mem.war?.phase === 'march' && tick < LAST * MINUTE && theirs > ours * 1.3 + 2) goHome(v);
@@ -655,18 +703,18 @@ function war(v) {
 
   const riders = atHome.filter((u) => classOf(u.type) === 'cavalry');
   // A keep that is half down already is finished off with whatever there is.
-  const wanted = Object.entries(mem.keeps).some(([id, hp]) => hp < 0.6 && state.empires[id].alive) ? 18 : Math.min(40, style.army + style.grow * mem.waves);
+  const wanted = Object.entries(mem.keeps).some(([id, hp]) => hp < 0.6 && state.empires[id].alive) ? 18 : Math.min(75, style.army + style.grow * mem.waves);
   const isFull = me.popUsed > MAX_POP - 6;
   let army = null;
   let kind = 'attack';
-  if (minute >= style.first && (people(atHome) >= (strike ? (minute > LAST ? 26 : 14) : wanted) || (isFull && people(atHome) >= 24))) army = atHome;
+  if (minute >= style.first && (people(atHome) >= (strike ? (minute > LAST ? 26 : 14) : wanted) || (isFull && people(atHome) >= 36))) army = atHome;
   else if (style.raids && riders.length >= 3 && minute < 12) {
     kind = 'raid';
     army = riders.slice(0, Math.max(3, Math.floor(minute) - 2));
   }
   if (!army) return;
   // At the end, whoever has plenty in store sends spare villagers along, which makes room for soldiers.
-  if (minute > LAST && kind === 'attack' && me.food + me.wood > 2500) army = [...army, ...v.villagers.slice(18)];
+  if (minute > LAST && kind === 'attack' && me.food + me.wood > 2500) army = [...army, ...v.villagers.slice(40)];
   const isFree = strike && (tick >= CALM || !state.ai.some((other, id) => id !== me.id && other.war?.target === strike.id));
   const target = isFree ? strike.id : chooseTarget(v);
   if (target === null) return;
@@ -688,8 +736,20 @@ function war(v) {
   const clamp = (n) => Math.min(size - 4, Math.max(3, Math.round(n)));
   const meet = { x: clamp(to.x + dx * Math.cos(turn) - dy * Math.sin(turn)), y: clamp(to.y + dx * Math.sin(turn) + dy * Math.cos(turn)) };
   for (const u of army) v.busy.add(u.id);
-  mem.war = { kind, target, ids: idsOf(army), phase: 'march', since: tick, meet };
-  sendAll(v, army, meet);
+  const formation = formationFor(v, army, target);
+  // How close to the meeting place counts as there: a large army needs ground to stand on.
+  const wide = 8 + Math.sqrt(army.length) * (formation === 'spread' ? 1.8 : 0.6);
+  mem.war = { kind, target, ids: idsOf(army), phase: 'march', since: tick, meet, wide };
+  sendAll(v, army, meet, 'attackMove', formation);
+}
+
+// Apart against what hits many at once, riders in a wedge, and otherwise blades in front of the archers.
+function formationFor(v, army, target) {
+  const guns = v.foeBuildings.filter((b) => b.empire === target && (BUILDINGS[b.type].blast || BUILDINGS[b.type].cloud)).length;
+  if ((v.mem.seen[target]?.blasts ?? 0) + guns * 3 >= 8) return 'spread';
+  const count = (kind) => army.filter((u) => classOf(u.type) === kind).length;
+  if (count('cavalry') > army.length * 0.6) return 'wedge';
+  return army.length >= 8 && count('archer') >= 3 ? 'line' : 'group';
 }
 
 function campaign(v) {
@@ -735,7 +795,7 @@ function campaign(v) {
   if (!isEnd && !isClose && !isSiege && theirs > ours * nerve && (foes.length || w.kind === 'raid')) return goHome(v);
 
   if (w.phase === 'march') {
-    const there = army.filter((u) => gap(u, w.meet) < 9).length;
+    const there = army.filter((u) => gap(u, w.meet) < w.wide).length;
     if (there) w.arrived ??= tick;
     // Met on the way: no use standing about waiting for the rest.
     const isMet = there >= army.length * 0.4 && warriors(foes).length >= 4;
@@ -743,8 +803,12 @@ function campaign(v) {
       w.phase = 'fight';
       w.since = tick;
     } else if (age > 110 * TICKS) goHome(v);
-    else sendAll(v, idle.filter((u) => gap(u, w.meet) >= 6), w.meet);
+    else sendAll(v, idle.filter((u) => gap(u, w.meet) >= w.wide), w.meet);
     return;
+  }
+  if (isEnd && tick > LONG * MINUTE && !v.threat && v.atHome.length >= 8) {
+    w.ids.push(...idsOf(v.atHome));
+    sendAll(v, v.atHome, goal);
   }
   if (age > (w.kind === 'raid' ? 55 * TICKS : (isEnd ? 7 : 4) * MINUTE)) return goHome(v);
   (w.kind === 'raid' ? harry : storm)(v, w, army, foes, at, goal);
@@ -788,6 +852,8 @@ function storm(v, w, army, foes, at, goal) {
     if (u.type === 'ram') {
       if (keep && order?.targetId === keep.id) continue;
       prize = keep ?? (order ? null : nearest(town, u));
+    } else if (isEngine(u)) {
+      if (!order || order.type === 'attackMove') prize = nearest(town, u); // a catapult pounds whatever stands closest
     } else if ((!order || order.type === 'attackMove') && !armed.some((f) => gap(f, u) < (isWinning ? 4 : 8))) {
       prize = nearest(prey.filter((f) => gap(f, u) < 9), u) ?? (hasRams ? keep : null)
         ?? nearest(town.filter((b) => b !== keep && isTower(b) && gap(middle(b), u) < 9), u) ?? nearest(outskirts, u) ?? keep;
@@ -808,7 +874,7 @@ function scout(v) {
   const u = s && state.entities.get(s.id);
   if (u?.empire !== me.id) {
     if (tick < s?.again) return;
-    const pick = v.atHome.find((e) => classOf(e.type) === 'cavalry') ?? (v.atHome.length > 3 ? v.atHome.find((e) => e.type !== 'ram' && e.type !== 'healer') : null);
+    const pick = v.atHome.find((e) => classOf(e.type) === 'cavalry') ?? (v.atHome.length > 3 ? v.atHome.find((e) => !isEngine(e) && e.type !== 'healer') : null);
     if (pick) mem.scout = { id: pick.id, stop: s?.stop ?? 0, again: tick + 2 * MINUTE, tick: 0 };
     return;
   }
@@ -918,7 +984,7 @@ function useAbility(v, h, near) {
     now = armed.length >= 3 && friends.length >= 3 && [h, ...friends].filter((u) => v.tick - (u.hurtAt ?? -999) < 40).length >= 2;
   } else if (troop === 'bloodrider') now = friends.length >= 2 && armed.length >= 2;
   else {
-    const swayed = armed.filter((f) => f.type !== 'hero' && f.type !== 'ram' && gap(f, h) < ability.range);
+    const swayed = armed.filter((f) => f.type !== 'hero' && !isEngine(f) && gap(f, h) < ability.range);
     now = swayed.length >= 2 && v.me.popCap - v.me.popUsed >= UNITS[swayed[0].type].people;
   }
   if (now) say(v, 'ability', {});

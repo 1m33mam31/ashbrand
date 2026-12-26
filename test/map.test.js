@@ -106,3 +106,25 @@ test('berries by home are in plain sight below the keep', () => {
     });
   }
 });
+
+test('villages: one in each quarter at the turned place, all three tribes, on open ground clear of everything', () => {
+  const orders = new Set();
+  for (const s of seeds) {
+    const map = generateMap(s);
+    const isOpen = walkable(map);
+    assert.equal(map.villages.length, 4);
+    assert.equal(new Set(map.villages.map((v) => v.tribe)).size, 3, `seed ${s}`);
+    orders.add(map.villages.map((v) => v.tribe).join());
+    let { x, y } = map.villages[0];
+    for (const v of map.villages) {
+      assert.deepEqual([v.x, v.y], [x, y], `seed ${s}`);
+      [x, y] = [map.size - 3 - y, x];
+      for (let ty = v.y - 1; ty <= v.y + 3; ty++) for (let tx = v.x - 1; tx <= v.x + 3; tx++) {
+        assert.ok(isOpen(tx, ty), `seed ${s}`);
+        assert.ok(!map.treasures.some((t) => t.x === tx && t.y === ty));
+        assert.ok(!map.stones.some((t) => tx >= t.x && tx < t.x + 2 && ty >= t.y && ty < t.y + 2));
+      }
+    }
+  }
+  assert.ok(orders.size > 5);
+});

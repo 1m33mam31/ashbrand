@@ -139,7 +139,7 @@ try {
       if (i % 2) await page.locator('.race').nth(i).click();
       else for (let n = 0; n < (i ? 1 : 0); n++) await page.keyboard.press('ArrowRight');
       assert.equal(await lead.innerText(), `Lead the ${race}`);
-      assert.equal(await page.locator('.only li').count(), 5);
+      assert.equal(await page.locator('.only li').count(), 7);
       await page.waitForTimeout(250);
       await shot(`race-${race}`);
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#races *')].filter((e) => {
@@ -318,8 +318,7 @@ try {
     await shot('advance');
     await page.click('[data-act=gift1]');
     await until(() => window.game.state.empires[0].aging);
-    assert.match(await text('#age-name'), /Banner in \d+ s/);
-    assert.ok(await page.locator('#next-age').isHidden());
+    await until(() => /Banner in \d+ s/.test(document.querySelector('#age-name').textContent) && document.querySelector('#next-age').hidden);
     await give({ food: 450, silver: 0 }); // a third of the price of the age after
     await page.evaluate(() => { window.game.state.empires[0].aging.ticksLeft = 10; });
     await until(() => window.game.state.empires[0].age === 1);
@@ -391,7 +390,7 @@ try {
     await choose((await mine('post'))[0].id);
     await page.click('[data-act=give-wood]');
     await until(() => document.querySelector('[data-act=give-wood].active'));
-    assert.match(await text('.card p'), /72 wood a minute/);
+    assert.match(await text('.card p'), /90 wood a minute/);
   });
 
   await check('each race has its own houses, and nobody is told where to build', async () => {
@@ -472,6 +471,7 @@ try {
   await check('a refusal says why and clears after 3 seconds', async () => {
     await page.keyboard.press('Escape');
     await page.evaluate(() => { window.game.state.empires[0].wood = 5; }); // set up the shortage only
+    await page.waitForSelector('[data-act=farm][aria-disabled=true]'); // drawn anew with the shortage
     await page.click('[data-act=farm]', { force: true });
     await until(() => document.getElementById('message').textContent === 'Not enough wood');
     assert.ok(await page.locator('[data-stock=wood].short').count());
@@ -690,7 +690,10 @@ try {
   });
 
   await check('Q uses the ability, which then has to recover', async () => {
-    assert.ok(await page.locator('.ability.ready').count());
+    await until(() => document.querySelector('#hero .ability:not(.ready)')); // Auto used it in the fight just now
+    await page.click('#auto');
+    await page.evaluate(() => { [...window.game.state.entities.values()].find((e) => e.type === 'hero' && e.empire === 0).abilityAt = 0; });
+    await page.waitForSelector('.ability.ready');
     await page.keyboard.press('q');
     await until(() => document.querySelector('#hero .ability.active'));
     await shot('ability');
@@ -699,6 +702,7 @@ try {
     assert.equal(await text('.card h2'), 'Brannoch Vael');
     await page.click('#hero .ability', { force: true });
     await until(() => /^Ready in \d+ seconds$/.test(document.getElementById('message').textContent));
+    await page.click('#auto');
   });
 
   await check('a fallen hero can be brought back for silver', async () => {
@@ -738,7 +742,7 @@ try {
   });
 
   await check('each race turns a watchtower into its own turrets', async () => {
-    for (const [house, turrets] of [['skewer', 'dragon'], ['bell', 'sunlance'], ['thorn', 'hive'], ['pyre', 'soulwell']].entries()) {
+    for (const [house, turrets] of [['skewer', 'dragon', 'repeater'], ['bell', 'sunlance', 'halo'], ['thorn', 'hive', 'spore'], ['pyre', 'soulwell', 'dread']].entries()) {
       await page.evaluate((house) => window.game.newMap(7, house), house);
       await give({ food: 5000, wood: 5000, silver: 5000, age: 2 });
       await page.keyboard.press('w');
@@ -858,6 +862,173 @@ try {
     await page.evaluate(() => { window.game.state.ai[1] = {}; });
   });
 
+  // ---- allies, shelter, formations, income ----
+  const setSelected = (types) => page.evaluate((types) => {
+    window.game.ui.selected = new Set([...window.game.state.entities.values()].filter((e) => e.empire === 0 && types.includes(e.type)).map((e) => e.id));
+  }, types);
+  const inside = () => page.evaluate(() => [...window.game.state.entities.values()].reduce((n, e) => n + (e.empire === 0 && e.inside ? e.inside.length : 0), 0));
+
+  await check('the bigger build menu and nine trainees fit the window for every race, and no two buttons share a key', async () => {
+    for (const house of [0, 1, 2, 3]) {
+      await page.evaluate((house) => window.game.newMap(7, house), house);
+      await give({ food: 5000, wood: 5000, silver: 5000, age: 3 });
+      await raise(['barracks', 'watchtower', 'works']);
+      for (const types of [[], ['villager'], ['barracks'], ['watchtower'], ['works'], ['keep'], ['hero']]) {
+        await setSelected(types);
+        await page.waitForTimeout(150);
+        const seen = await page.evaluate(() => [...document.querySelectorAll('.actions button')].map((b) => {
+          const r = b.getBoundingClientRect();
+          return { act: b.dataset.act, key: b.querySelector('kbd')?.textContent, out: r.right > innerWidth || r.bottom > innerHeight };
+        }));
+        assert.deepEqual(seen.filter((b) => b.out).map((b) => b.act), [], `race ${house}, ${types}`);
+        const keys = seen.map((b) => b.key).filter(Boolean);
+        assert.equal(new Set(keys).size, keys.length, `${types}: ${keys}`);
+        if (types[0] === 'barracks') assert.equal(seen.filter((b) => b.act !== 'rally').length, 12, 'nine to train, and move, repair, demolish');
+        await shot(`fits-${house}-${types[0] ?? 'menu'}`);
+      }
+    }
+  });
+
+  await check('a silverleaf field is placed with I and gives silver, and the works makes what it is told', async () => {
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await give({ food: 5000, wood: 5000, silver: 5000, age: 3 });
+    await setSelected(['villager']);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('i');
+    await placeSomewhere();
+    await until(() => [...window.game.state.entities.values()].some((e) => e.type === 'silverleaf' && e.empire === 0));
+    await hurry();
+    await finished('silverleaf');
+    const { silver } = await facts();
+    await until((silver) => window.game.state.empires[0].silver > silver + 2, silver, 30000);
+    await until(() => !document.querySelector('[data-stock=silver] small').textContent.startsWith('0'));
+    await raise(['works']);
+    await setSelected(['works']);
+    await page.click('[data-act=give-silver]');
+    await page.waitForSelector('[data-act=give-silver].active');
+    assert.match(await text('.card p'), /240 silver a minute/);
+  });
+
+  await check('a click on a free village offers the lodge, which trains allies', async () => {
+    const village = await page.evaluate(() => {
+      const { state, cam, ui } = window.game;
+      const [v] = [...state.entities.values()].filter((e) => e.type === 'villager' && e.empire === 0);
+      const village = state.villages.toSorted((a, b) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y))[0];
+      Object.assign(cam, { x: village.x + 1, y: village.y + 1 });
+      Object.assign([...state.entities.values()].find((e) => e.type === 'hero' && e.empire === 0), { x: village.x - 2, y: village.y, path: [] }); // it has to be seen
+      ui.selected.clear();
+      return village;
+    });
+    await page.waitForTimeout(700);
+    await click({ x: 640, y: 360 });
+    assert.deepEqual((await facts()).selected, [village.id]);
+    await page.waitForTimeout(150);
+    await shot('village');
+    await page.click('[data-act=lodge]');
+    await until(({ x, y }) => [...window.game.state.entities.values()].some((e) => e.type === 'lodge' && e.x === x && e.y === y), village);
+    await page.evaluate(() => { // the walk there is long
+      const lodge = [...window.game.state.entities.values()].find((e) => e.type === 'lodge');
+      const v = [...window.game.state.entities.values()].find((e) => e.order?.targetId === lodge.id);
+      Object.assign(v, { x: lodge.x - 1, y: lodge.y, path: [] });
+      lodge.progress = 0.99;
+    });
+    await finished('lodge');
+    await until(() => / are with you: 5%/.test(document.getElementById('alerts').innerText));
+    await choose((await mine('lodge'))[0].id);
+    await page.keyboard.press('z');
+    await page.waitForTimeout(200);
+    await hurry();
+    await until(() => [...window.game.state.entities.values()].some((e) => e.empire === 0 && ['stonekin', 'crowfolk', 'tuskrider'].includes(e.type)));
+    await shot('lodge');
+  });
+
+  await check('a formation is chosen by key or button, remembered and sent along', async () => {
+    await page.keyboard.press('k');
+    await page.keyboard.press('u');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('c');
+    await page.waitForSelector('[data-act=line].active');
+    await page.keyboard.press('Space');
+    await page.mouse.click(700, 440, { button: 'right' });
+    await page.click('[data-act=wedge]');
+    await page.keyboard.press('a');
+    await page.mouse.click(720, 440);
+    assert.deepEqual(await page.evaluate(() => window.game.pending.map((c) => [c.type, c.formation])), [['move', 'line'], ['attackMove', 'wedge']]);
+    await shot('formation');
+    await page.keyboard.press('Space');
+    await page.evaluate(() => { window.game.formation = 'group'; });
+  });
+
+  await check('villagers shelter and return, and the alarm takes two presses', async () => {
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await page.click('#world', { position: { x: 640, y: 120 } });
+    await setSelected(['villager']);
+    await page.waitForTimeout(150);
+    await page.click('[data-act=shelter]');
+    await click(await need('keep'));
+    const [keep] = await mine('keep');
+    await until((id) => window.game.state.entities.get(id).inside.length === 6, keep.id);
+    assert.deepEqual((await facts()).selected, [keep.id], 'the keep that holds them is chosen instead');
+    await page.waitForTimeout(150);
+    assert.match(await text('.card p'), /6 of 20 sheltering here, 48% more damage/);
+    assert.doesNotMatch(await text('#message'), /died|idle/);
+    await shot('sheltered');
+    await page.keyboard.press('e');
+    await until(() => [...window.game.state.entities.values()].filter((e) => e.type === 'villager' && e.empire === 0).length === 6);
+    await page.click('#alarm');
+    await until(() => document.querySelector('#alarm span').textContent === 'Sure?');
+    await page.waitForTimeout(200);
+    assert.ok(await page.evaluate(() => [...window.game.state.entities.values()].every((e) => e.empire !== 0 || e.order?.type !== 'shelter')), 'one press does nothing');
+    await page.keyboard.press('0');
+    await until(() => [...window.game.state.entities.values()].every((e) => e.empire !== 0 || e.type !== 'villager'));
+    assert.equal(await inside(), 6);
+    assert.equal(await text('#call-back span'), 'Return 6');
+    await shot('alarm');
+    await page.keyboard.press('Shift+Digit0');
+    await page.waitForTimeout(200);
+    assert.equal(await inside(), 0);
+    await until(() => document.querySelector('#call-back').hidden);
+  });
+
+  await check('seven formations fit, each has its own key, and the same key again means a loose group', async () => {
+    await page.keyboard.press('u');
+    await page.waitForTimeout(150);
+    for (const [key, id] of Object.entries({ c: 'line', e: 'wedge', r: 'spread', z: 'column', i: 'square', m: 'crescent' })) {
+      await page.keyboard.press(key);
+      assert.equal(await page.evaluate(() => window.game.formation), id);
+    }
+    await page.waitForSelector('[data-act=crescent].active');
+    const box = await page.locator('[data-act=crescent]').boundingBox();
+    assert.ok(box.x + box.width < 1280);
+    await shot('formations');
+    await page.keyboard.press('m');
+    assert.equal(await page.evaluate(() => window.game.formation), 'group');
+    await page.keyboard.press('Escape');
+  });
+
+  await check('Auto lets the hero use the ability alone, and is remembered in the next match', async () => {
+    const isAuto = (on) => until((on) => window.game.state.empires[0].autoAbility === on, on);
+    await isAuto(true);
+    await page.click('#auto');
+    await isAuto(false);
+    await page.evaluate(() => window.game.newMap(7, 1));
+    await page.waitForTimeout(300);
+    await isAuto(false);
+    assert.equal(await page.evaluate(() => localStorage.getItem('ashbrand.auto')), 'off');
+    await page.click('#auto');
+    await isAuto(true);
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await isAuto(true);
+  });
+
+  await check('sound and music can be switched off, and stay off', async () => {
+    await page.click('#controls');
+    await page.uncheck('#music');
+    assert.deepEqual(await page.evaluate(() => [window.game.sound.isOn, window.game.sound.music, localStorage.getItem('ashbrand.music')]), [true, false, 'off']);
+    await page.check('#music');
+    await page.getByRole('button', { name: 'Back to the land' }).click();
+  });
+
   const fell = (empires) => page.evaluate((empires) => { // leaves each keep one blow from falling, with someone there to strike it
     for (const e of [...window.game.state.entities.values()]) if (e.type === 'keep' && empires.includes(e.empire)) e.hp = 1;
   }, empires);
@@ -965,6 +1136,7 @@ try {
     await p2.locator('#races .primary').tap();
     await p2.waitForFunction(() => window.game.started && !document.querySelector('dialog[open]'));
     assert.equal(await p2.evaluate(() => document.documentElement.scrollWidth), 750);
+    await p2.evaluate(() => window.game.newMap(7, 0));
   });
 
   await check('phone: a drag moves the map, a pinch zooms, and it comes to rest', async () => {
@@ -1067,6 +1239,7 @@ try {
   await check('phone: holding a button explains it and does not press it', async () => {
     await clear();
     await showBuild();
+    await p2.locator('[data-act=house]').scrollIntoViewIfNeeded(); // the row stays where it was swiped to
     const box = await p2.locator('[data-act=house]').boundingBox();
     await send('touchStart', [[box.x + 20, box.y + 30]]);
     await p2.waitForTimeout(650);
@@ -1074,6 +1247,48 @@ try {
     await send('touchEnd', []);
     assert.equal((await now()).ghost, undefined);
     assert.ok(await p2.locator('#tip').isHidden());
+  });
+
+  await check('phone: villagers shelter with their own button, and the alarm takes two taps', async () => {
+    await clear();
+    const v = await seen('villager');
+    await tapAt(v.x, v.y);
+    await p2.waitForTimeout(150);
+    const outside = () => p2.evaluate(() => [...window.game.state.entities.values()].filter((e) => e.type === 'villager' && e.empire === 0).length);
+    const all = await outside();
+    await p2.tap('[data-act=shelter]');
+    await p2.waitForTimeout(150);
+    assert.equal(await button(), 'Cancel');
+    await tapAt(330, 230); // open land: the nearest shelter
+    await p2.waitForFunction((n) => [...window.game.state.entities.values()].filter((e) => e.type === 'villager' && e.empire === 0).length === n, all - 1);
+    await clear();
+    await p2.tap('#alarm');
+    await p2.waitForTimeout(150);
+    assert.equal(await outside(), all - 1);
+    await p2.tap('#alarm');
+    await p2.waitForFunction(() => [...window.game.state.entities.values()].every((e) => e.empire !== 0 || e.type !== 'villager'), null, { timeout: 40000 });
+    if (process.env.SHOTS) await p2.screenshot({ path: path.join(process.env.SHOTS, 'phone-alarm.png') });
+    await p2.tap('#call-back');
+    await p2.waitForTimeout(200);
+    assert.ok(await outside() >= all);
+  });
+
+  await check('phone: a tap on a free village offers the lodge', async () => {
+    await clear();
+    const id = await p2.evaluate(() => {
+      const { state, cam } = window.game;
+      const [v] = state.villages;
+      Object.assign(cam, { x: v.x + 1, y: v.y + 1 });
+      Object.assign([...state.entities.values()].find((e) => e.type === 'hero' && e.empire === 0), { x: v.x - 2, y: v.y, path: [] });
+      return v.id;
+    });
+    await p2.waitForTimeout(700);
+    await tapAt(375, 171);
+    assert.deepEqual((await now()).selected, [id]);
+    await p2.waitForTimeout(150);
+    assert.ok(await p2.locator('[data-act=lodge]').isVisible());
+    await p2.keyboard.press('k');
+    await clear();
   });
 
   await check('phone: the build buttons swipe sideways, and it can be turned upright', async () => {
@@ -1093,6 +1308,24 @@ try {
     assert.equal((await now()).ghost, undefined);
     assert.equal((await now()).cam.w, 390);
     if (process.env.SHOTS) await p2.screenshot({ path: path.join(process.env.SHOTS, 'phone.png') });
+  });
+
+  await check('phone: Auto can be pressed without setting off the ability', async () => {
+    for (const size of [{ width: 390, height: 664 }, { width: 750, height: 342 }]) {
+      await p2.setViewportSize(size);
+      await p2.waitForTimeout(150);
+      const [auto, ability] = await Promise.all(['#auto', '#hero .ability'].map((q) => p2.locator(q).boundingBox()));
+      assert.ok(auto.height >= 36 && auto.width >= 40, `${auto.width} by ${auto.height}`);
+      assert.ok(auto.x >= ability.x + ability.width + 6 || auto.y + auto.height <= ability.y - 6);
+      const before = await p2.evaluate(() => window.game.autoAbility);
+      await p2.tap('#auto');
+      assert.equal(await p2.evaluate(() => window.game.autoAbility), !before);
+      if (process.env.SHOTS) await p2.screenshot({ path: path.join(process.env.SHOTS, `phone-auto-${size.width}.png`) });
+    }
+    assert.ok(await p2.locator('.ability.ready').count());
+    const [alarm, face, age] = await Promise.all(['#alarm', '.face', '#next-age'].map((q) => p2.locator(q).boundingBox()));
+    assert.ok(alarm.x >= age.x + age.width, 'the alarm is beside the age');
+    assert.ok(alarm.y + alarm.height <= face.y || alarm.x >= face.x + face.width, 'the alarm is not under the hero');
   });
 
   assert.deepEqual(errors, []);

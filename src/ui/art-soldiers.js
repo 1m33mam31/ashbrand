@@ -1,17 +1,21 @@
 // Everyone who fights for a wage, in four race looks. Drawn facing right and mirrored for left, like the villagers.
 // A house is a race: 0 humans, 1 angels, 2 elves, 3 undead.
 import { EMPIRES, INK, blob, dark, fill, iso, limb, markOn, pale, path, symbol, taper } from './art.js';
+import { ALLIES, FRONTLINE, catapult } from './art-allies.js';
 import { CASTERS } from './art-casters.js';
 import { edged } from './art-rig.js';
 
 // Ground covered in one full cycle of steps.
-export const STRIDES = { swordsman: 42, archer: 42, mage: 40, healer: 40, greatblade: 48, oathshield: 40, hollowed: 40, cavalry: 92, bloodrider: 104, ram: 60 };
+export const STRIDES = {
+  swordsman: 42, archer: 42, mage: 40, healer: 40, greatblade: 48, oathshield: 40, hollowed: 40, cavalry: 92, bloodrider: 104, ram: 60,
+  spearman: 42, catapult: 60, arbalest: 40, seraph: 64, wolf: 66, wraith: 60, stonekin: 50, crowfolk: 42, tuskrider: 60,
+};
 
 export const STEEL = '#aab1b5', GOLD = '#c39a48';
 export const BONECOL = '#d6cbb0';
 export const SKINS = ['#d3a884', '#e4c3a4', '#c3a27c', BONECOL];
 export const WITCH = '#d9a2ff'; // the light behind every dead eye
-const METAL = [STEEL, '#c9ced0', '#8f8468', '#6f6a74'];
+export const METAL = [STEEL, '#c9ced0', '#8f8468', '#6f6a74'];
 
 const smooth = (t) => t * t * (3 - 2 * t);
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -90,7 +94,7 @@ export function face(g, x, y, skin) {
 }
 
 // A soldier's head by race: a kettle helm, a lamplit hood of mail, a horned hide cowl, a crowned skull.
-function helm(g, house, x, y, back, c) {
+export function helm(g, house, x, y, back, c) {
   const metal = METAL[house];
   if (house === 3) {
     skull(g, x, y, 1.02, back);
@@ -265,6 +269,30 @@ export function body(g, house, anim, t, { stride, wide = 1, hip = -14.5, neck = 
   return p;
 }
 
+// A bow held at `grip`: hanging at rest, upright when shooting; `pull` 0..1 is how far it is drawn.
+export function bowAt(g, grip, wood, shoot, pull) {
+  g.save();
+  g.translate(...grip);
+  g.rotate(shoot ? 0 : 0.5);
+  const bend = 6 + pull * 3.5, tip = 21 - pull * 2.4;
+  limb(g, [[-bend, -tip], [shoot && pull ? -5 - pull * 13 : -bend, 0], [-bend, tip]], 1, '#f3ead4');
+  for (const [col, w] of [[INK, 4.4], [wood, 2.5]]) {
+    g.strokeStyle = col;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(-bend, -tip);
+    g.quadraticCurveTo(bend * 0.4 - 1, -tip * 0.6, 0, 0);
+    g.quadraticCurveTo(bend * 0.4 - 1, tip * 0.6, -bend, tip);
+    g.stroke();
+  }
+  if (shoot && pull > 0.3) {
+    limb(g, [[-4 - pull * 13, 0], [9, 0]], 2.2, INK);
+    limb(g, [[-4 - pull * 13, 0], [8, 0]], 1, '#e8dcbc');
+    fill(g, [[7, -2.4], [13, 0], [7, 2.4]], '#dfe5e6');
+  }
+  g.restore();
+}
+
 const FOOT = {
   swordsman(g, house, back, anim, t) {
     const c = colourOf(house), p = body(g, house, anim, t, { stride: STRIDES.swordsman });
@@ -296,28 +324,7 @@ const FOOT = {
     const shoot = anim === 'strike', pull = shoot && t > 0.12 ? p.r : 0;
     const grip = shoot ? [nx + 14, ny + 4] : [nx + 9, ny + 13 + p.w * 0.6];
     const wood = ['#9a6c3c', '#e2dccb', '#6b7342', '#cbbf9f'][house];
-    const bow = () => {
-      g.save();
-      g.translate(...grip);
-      g.rotate(shoot ? 0 : 0.5);
-      const bend = 6 + pull * 3.5, tip = 21 - pull * 2.4;
-      limb(g, [[-bend, -tip], [shoot && pull ? -5 - pull * 13 : -bend, 0], [-bend, tip]], 1, '#f3ead4');
-      for (const [col, w] of [[INK, 4.4], [wood, 2.5]]) {
-        g.strokeStyle = col;
-        g.lineWidth = w;
-        g.beginPath();
-        g.moveTo(-bend, -tip);
-        g.quadraticCurveTo(bend * 0.4 - 1, -tip * 0.6, 0, 0);
-        g.quadraticCurveTo(bend * 0.4 - 1, tip * 0.6, -bend, tip);
-        g.stroke();
-      }
-      if (shoot && pull > 0.3) {
-        limb(g, [[-4 - pull * 13, 0], [9, 0]], 2.2, INK);
-        limb(g, [[-4 - pull * 13, 0], [8, 0]], 1, '#e8dcbc');
-        fill(g, [[7, -2.4], [13, 0], [7, 2.4]], '#dfe5e6');
-      }
-      g.restore();
-    };
+    const bow = () => bowAt(g, grip, wood, shoot, pull);
     const quiver = () => {
       g.save();
       g.translate(nx - 5, ny + 10);
@@ -621,12 +628,9 @@ const FRAME = [ // frame wood, dark wood, roof, log, snout
   ['#747248', '#4e4e30', '#5b6238', '#5f4c34', '#d6cbb0'],
   ['#cfc4a8', '#8b8068', '#4b4356', '#3f3848', '#d6cbb0'],
 ];
-function ram(g, house, back, anim, t) {
-  const c = colourOf(house);
-  const [wood, deep, roof, trunk, snout] = FRAME[house];
+export function cart(g, house, back, anim, t) {
+  const [wood, deep] = FRAME[house];
   const at = (a, s, z) => (back ? iso(s, -a, z) : iso(a, s, z)); // along, sideways, up
-  const near = 0.34, far = -0.34;
-  const log = anim === 'strike' ? 0.34 - blow(t) * 0.62 : 0;
   const beam = (a, b, w, col) => { limb(g, [a, b], w + 2, INK); limb(g, [a, b], w, col); };
   const roll = anim === 'walk' ? t * 6.283 : 0;
   const wheel = (a, s) => {
@@ -640,6 +644,13 @@ function ram(g, house, back, anim, t) {
     blob(g, 0, 0, 2.4, 2.4, INK);
     g.restore();
   };
+  return { wood, deep, at, beam, wheel };
+}
+function ram(g, house, back, anim, t) {
+  const c = colourOf(house), [, , roof, trunk, snout] = FRAME[house];
+  const { wood, deep, at, beam, wheel } = cart(g, house, back, anim, t);
+  const near = 0.34, far = -0.34;
+  const log = anim === 'strike' ? 0.34 - blow(t) * 0.62 : 0;
   for (const a of [-0.55, 0.5]) wheel(a, far);
   for (const a of [-0.72, 0.68]) beam(at(a, far, 8), at(a, far, 36), 3, deep);
   beam(at(-0.8, far, 10), at(0.78, far, 10), 4, deep);
@@ -682,11 +693,13 @@ function ram(g, house, back, anim, t) {
   if (house === 2) for (let i = 0; i < 9; i++) { const m = mid(...ridge, i / 8); taper(g, m[0], m[1] + 2, m[0] + (i % 2 ? 5 : -5), m[1] - 9, 4, 0.8, INK); }
 }
 
-const BOXES = { ram: [-64, -100, 74, 50], horse: [-56, -106, 86, 14], foot: [-52, -92, 66, 20] };
-export const boxOf = (type) => BOXES[type === 'ram' ? 'ram' : type in RIDERS ? 'horse' : 'foot'];
+const BOXES = { ram: [-64, -100, 74, 50], horse: [-56, -106, 86, 14], foot: [-52, -92, 66, 20], long: [-84, -130, 116, 24], siege: [-90, -112, 90, 60] };
+const boxes = { ram: 'ram', catapult: 'siege', spearman: 'long', seraph: 'long', tuskrider: 'long', stonekin: 'long', wolf: 'long', arbalest: 'long' };
+export const boxOf = (type) => BOXES[boxes[type] ?? (type in RIDERS ? 'horse' : 'foot')];
 // `lights` collects what glows: [x, y, radius, rgb, strength], laid over the finished figure.
 export function soldier(g, type, house, view, anim, t, risen, lights = []) {
   const back = view === 'back';
   if (type === 'ram') return ram(g, house, back, anim, t);
-  return (FOOT[type] ?? CASTERS[type] ?? RIDERS[type])(g, house, back, anim, t, risen, lights);
+  if (type === 'catapult') return catapult(g, house, back, anim, t, lights);
+  return (FOOT[type] ?? CASTERS[type] ?? RIDERS[type] ?? FRONTLINE[type] ?? ALLIES[type])(g, house, back, anim, t, risen, lights);
 }

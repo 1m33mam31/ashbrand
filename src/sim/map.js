@@ -1,4 +1,4 @@
-import { BUILDINGS, MAP_SIZE, RESOURCES, TREASURE } from './data.js';
+import { BUILDINGS, MAP_SIZE, RESOURCES, TREASURE, TRIBES } from './data.js';
 
 export function makeRng(seed) {
   let a = seed >>> 0;
@@ -15,7 +15,7 @@ const CLEAR = 6; // open ground around a start
 const NEAR = 16; // everything this close is fixed in number, so starts are fair
 const HALF = MAP_SIZE / 2;
 
-// One quarter is generated, then turned three times, so all four starts are identical.
+// One quarter is generated, then turned three times, so all four starts are identical but for the tribe that lives there.
 export function generateMap(seed) {
   const rng = makeRng(seed);
   const between = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
@@ -87,7 +87,7 @@ export function generateMap(seed) {
   for (let i = 0; i < 3; i++) patch('deer', 3, false);
   for (let i = 0; i < 13; i++) patch('tree', between(12, 26), false);
 
-  const map = { size: MAP_SIZE, blocked: new Uint8Array(MAP_SIZE * MAP_SIZE), starts: [], resources: [], stones: [], treasures: [] };
+  const map = { size: MAP_SIZE, blocked: new Uint8Array(MAP_SIZE * MAP_SIZE), starts: [], resources: [], stones: [], treasures: [], villages: [] };
   for (let turn = 0; turn < 4; turn++) {
     const rotate = ({ x, y }, wide = 1) => {
       for (let i = 0; i < turn; i++) [x, y] = [MAP_SIZE - wide - y, x];
@@ -115,6 +115,30 @@ export function generateMap(seed) {
     let { x, y } = t;
     for (let i = 0; i < turn; i++) [x, y] = [MAP_SIZE - 1 - y, x];
     map.treasures.push({ x, y, gives: t.gives });
+  }
+
+  // A free village in each quarter: off the road, with open ground all around, so that a lodge there cuts nothing off.
+  const wide = BUILDINGS.lodge.size;
+  const isClear = (x, y) => {
+    if (Math.abs(x - y) < wide + 2) return false;
+    for (let ty = y - 1; ty <= y + wide; ty++) for (let tx = x - 1; tx <= x + wide; tx++) {
+      const i = ty * MAP_SIZE + tx;
+      if (used.has(i) || !open[i] || quarter.treasures.some((t) => t.x === tx && t.y === ty)) return false;
+    }
+    return true;
+  };
+  const spots = [];
+  for (let y = 3; y < HALF - wide; y++) for (let x = 3; x < HALF - wide; x++) {
+    const d = fromHome(x + 1, y + 1);
+    if (d >= NEAR + 4 && d <= NEAR + 14 && isClear(x, y)) spots.push({ x, y });
+  }
+  const village = spots[Math.floor(rng() * spots.length)];
+  const tribes = TRIBES.map((_, i) => i);
+  tribes.push(Math.floor(rng() * TRIBES.length));
+  for (let turn = 0; turn < 4; turn++) {
+    let { x, y } = village;
+    for (let i = 0; i < turn; i++) [x, y] = [MAP_SIZE - wide - y, x];
+    map.villages.push({ x, y, tribe: tribes.splice(Math.floor(rng() * tribes.length), 1)[0] });
   }
   return map;
 }

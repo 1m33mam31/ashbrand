@@ -41,7 +41,7 @@ export function flame(kind, n, scale) {
 }
 export const flameAt = (seed, now) => Math.floor(now / 85 + seed) % 8;
 export function puff(n, tone, scale) {
-  const [a, b] = { dark: ['#38353a', '#767077'], dust: ['#8d8071', '#c8bca8'], pale: ['#b9b2a6', '#f0eadd'], witch: ['#5b3a86', '#b78be6'] }[tone];
+  const [a, b] = { dark: ['#38353a', '#767077'], dust: ['#8d8071', '#c8bca8'], pale: ['#b9b2a6', '#f0eadd'], witch: ['#5b3a86', '#b78be6'], gas: ['#5f7a2a', '#b7cf62'] }[tone];
   return sprite(`cloud-${tone}${n}`, Math.min(1, scale), () => ({
     box: [-18, -16, 18, 16], line: 0, rim: 0, cast: false, seed: n + 1,
     paint: (g, rng) => { for (let k = 0; k < 7; k++) { g.globalAlpha = 0.42; blob(g, (rng() - 0.5) * 15, (rng() - 0.5) * 11, 4 + rng() * 4, 3.5 + rng() * 3, k % 3 ? a : b); } },
@@ -107,6 +107,7 @@ export function drawShot(ctx, shot, tick, house, from0, scale) {
   ctx.globalAlpha = 0.3;
   blob(ctx, ax + (bx - ax) * t, ay + (by - ay) * t, shot.type === 'arrow' ? 5 : 10, shot.type === 'arrow' ? 1.6 : 4, INK, turn);
   ctx.globalAlpha = 1;
+  if (shot.type === 'ball' && (shot.unit === 'spore' || shot.unit === 'catapult')) return lob(ctx, shot, house, at, t, tick, scale);
   if (shot.type === 'ball') {
     for (let i = 1; i < 7; i++) {
       const k = t - i * 0.055;
@@ -121,12 +122,12 @@ export function drawShot(ctx, shot, tick, house, from0, scale) {
     blob(ctx, x - 2.4, y - 2.6, 2.2, 1.8, '#d8d4cc');
     return;
   }
-  const bolt = shot.type === 'bolt', k = bolt ? 2.3 : 1;
+  const bolt = shot.type === 'bolt', k = bolt ? shot.unit === 'arbalest' ? 1.35 : 2.3 : 1;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(turn);
   ctx.globalAlpha = 0.5;
-  fill(ctx, [[-13 * k, -0.6 * k], [bolt ? -120 : -34, 0], [-13 * k, 0.6 * k]], ARROWS[house]);
+  fill(ctx, [[-13 * k, -0.6 * k], [bolt ? -52 * k : -34, 0], [-13 * k, 0.6 * k]], ARROWS[house]);
   ctx.globalAlpha = 1;
   limb(ctx, [[-13 * k, 0], [4 * k, 0]], 3.2 * k * 0.8, INK);
   limb(ctx, [[-13 * k, 0], [4 * k, 0]], 1.5 * k * 0.8, bolt ? '#a98256' : ARROWS[house]);
@@ -135,10 +136,46 @@ export function drawShot(ctx, shot, tick, house, from0, scale) {
   ctx.restore();
 }
 
+// What catapults and the Spore Cap throw: a boulder, a fallen star, a seed case, a knot of bones, a ball of spores.
+const LOBBED = [['#8d877c', 'dust'], ['#ffc552', 'pale'], ['#7d6a3c', 'dust'], ['#d5c9ab', 'witch']];
+function lob(ctx, shot, house, at, t, tick, scale) {
+  const spore = shot.unit === 'spore', [x, y] = at(t), [colour, tail] = spore ? ['#a9b84e', 'gas'] : LOBBED[house];
+  for (let i = 1; i < 6; i++) {
+    const k = t - i * 0.05;
+    if (k < 0) break;
+    ctx.globalAlpha = (spore ? 0.75 : 0.45) - i * 0.07;
+    put(ctx, puff(i % 3, tail, scale), ...at(k), 0.35 + i * (spore ? 0.12 : 0.06));
+  }
+  ctx.globalAlpha = 1;
+  if (!spore && house === 1) glow(ctx, x, y, 26, '255,205,100', 0.8);
+  ctx.save();
+  ctx.translate(x, y);
+  if (!spore) { ctx.rotate((tick + shot.id) * 0.32); ctx.scale(1.35, 1.35); }
+  if (!spore && house === 1) for (const [r, c] of [[12.5, INK], [10.6, colour], [5.5, '#fff6d2']]) fill(ctx, Array.from({ length: 12 }, (_, i) => { const a = i * 0.5236, d = i % 2 ? r * 0.5 : r; return [Math.cos(a) * d, Math.sin(a) * d]; }), c);
+  else if (!spore && house === 3) { for (const a of [0.3, 1.35, 2.4]) { const v = [[Math.cos(a) * -9, Math.sin(a) * -9], [Math.cos(a) * 9, Math.sin(a) * 9]]; limb(ctx, v, 5.6, INK); limb(ctx, v, 3.4, colour); } skull(ctx, 0, 0, 1.1); }
+  else {
+    const r = spore ? 9.5 : 8;
+    if (house === 2 && !spore) for (let i = 0; i < 8; i++) limb(ctx, [[0, 0], [Math.cos(i * 0.785) * 12, Math.sin(i * 0.785) * 12]], 2.6, INK);
+    blob(ctx, 0, 0, r + 1.8, r + 1.4, INK);
+    blob(ctx, 0, 0, r, r - 0.4, dark(colour, 0.35));
+    blob(ctx, -1.2, -1.2, r - 2, r - 2.4, colour);
+    for (const [a, b] of [[-3, -3.6], [3, 0.6], [-2, 3]]) blob(ctx, a, b, 1.9, 1.6, spore ? '#eef5a8' : house === 2 ? '#c5b06a' : dark(colour, 0.5));
+  }
+  ctx.restore();
+}
+
 // What is left where something struck.
 export function drawImpact(ctx, hit, t, scale) {
   const [x, y] = px(hit);
-  if (hit.type === 'ball') {
+  if (hit.type === 'ball' && hit.unit === 'spore') {
+    for (let i = 0; i < 12; i++) { const a = i * 0.52 + hit.id, d = (i % 3 + 1) * 24 * ease(t); ctx.globalAlpha = 0.8 * (1 - t); put(ctx, puff(i % 3, 'gas', scale), x + Math.cos(a) * d, y + Math.sin(a) * d * 0.5 - t * 12, 0.8 + t * 1.3); }
+    spray(ctx, x, y, t, 14, 70, ['#eef5a8', '#8fa03a', '#5b4a30'], hit.id, 3.4, 20);
+  } else if (hit.type === 'ball' && hit.unit === 'catapult') {
+    if (hit.house === 1 && t < 0.4) glow(ctx, x, y - 6, 70, '255,205,100', 0.8 * (1 - t * 2.5));
+    hoop(ctx, x, y, 66 * ease(t), ['#d8ccb6', '#ffe2a0', '#c9d08a', '#cfa2ff'][hit.house], 4 * (1 - t), 0.8 * (1 - t));
+    for (let i = 0; i < 7; i++) { const a = i * 0.9 + hit.id; ctx.globalAlpha = 0.8 * (1 - t); put(ctx, puff(i % 3, 'dust', scale), x + Math.cos(a) * 44 * ease(t), y + Math.sin(a) * 21 * ease(t) - t * 20, 0.7 + t * 1.2); }
+    spray(ctx, x, y, t, 14, 72, [LOBBED[hit.house][0], '#4a4038', '#8d7a64'], hit.id, 4.6, 40);
+  } else if (hit.type === 'ball') {
     if (t < 0.25) { ctx.globalAlpha = 1 - t * 4; put(ctx, flame(0, 2, scale), x, y + 8, 2.4 + t * 5); ctx.globalAlpha = 1; }
     hoop(ctx, x, y, 90 * ease(t), '#ffd9a0', 5 * (1 - t), 1 - t);
     for (let i = 0; i < 9; i++) { const a = i * 0.7 + hit.id; ctx.globalAlpha = 0.85 * (1 - t); put(ctx, puff(i % 3, i % 2 ? 'dust' : 'dark', scale), x + Math.cos(a) * 62 * ease(t), y + Math.sin(a) * 30 * ease(t) - t * 26, 0.8 + t * 1.6); }
@@ -155,6 +192,20 @@ export function drawImpact(ctx, hit, t, scale) {
 export function drawFire(ctx, f, tick, house, now, scale) {
   const [x, y] = px(f);
   const left = Math.min(1, (f.until - tick) / 24), r = f.radius * 45;
+  if (f.cloud) { // spores: a low green fog that rolls about, with an edge one can keep out of
+    ctx.globalAlpha = 0.3 * left;
+    blob(ctx, x, y, r, r / 2, '#4d6420');
+    hoop(ctx, x, y, r * 0.98, '#c3d86a', 2, 0.55 * left);
+    for (let i = 0; i < 18; i++) {
+      const h = hash(Math.round(f.x * 10), Math.round(f.y * 10), i), a = i * 2.4 + now / (2600 + (h % 900)) * (i % 2 ? 1 : -1), d = r * Math.sqrt((i + 0.5) / 18) * 0.86;
+      ctx.globalAlpha = (0.8 + 0.15 * Math.sin(now / 500 + i)) * left;
+      put(ctx, puff(h % 3, 'gas', scale), x + Math.cos(a) * d, y + Math.sin(a) * d / 2 - 8 - (h % 9), 1.9 + (h % 50) / 50);
+    }
+    ctx.fillStyle = '#eef5a8';
+    for (let i = 0; i < 8; i++) { const t = (now / 2400 + i / 8) % 1; ctx.globalAlpha = Math.sin(t * Math.PI) * left; ctx.fillRect(x + Math.cos(i * 2.4) * r * 0.7, y + Math.sin(i * 2.4) * r * 0.3 - t * 34, 2.4, 2.4); }
+    ctx.globalAlpha = 1;
+    return;
+  }
   const kind = house === 3 ? 3 : 0;
   ctx.globalAlpha = 0.5 * left;
   blob(ctx, x, y, r, r / 2, '#1c1418');
@@ -423,17 +474,35 @@ export function drawEvent(ctx, e, t, { house, still, scale, range, tall }) {
     hoop(ctx, x, y, 20 + 90 * (still ? 0.5 : ease(t)), '#e8382f', 7 * (1 - t), 1 - t);
     for (let i = 0; i < 6; i++) { ctx.globalAlpha = 0.7 * (1 - t); put(ctx, puff(i % 3, 'dust', scale), x + Math.cos(i) * 46 * ease(t), y + Math.sin(i) * 20 * ease(t), 0.7 + t); }
     ctx.globalAlpha = 1;
-  } else if (e.type === 'trained' && t < 0.5) hoop(ctx, x, y, 10 + 30 * t * 2, BONE, 3 * (1 - t * 2), 1 - t * 2);
+  } else if (e.type === 'allied') { // drums, and everybody out of doors
+    for (let i = 0; i < 3; i++) { const k = still ? 0.6 + i * 0.15 : t * 1.5 - i * 0.2; if (k > 0 && k < 1) hoop(ctx, x, y, 40 + 130 * ease(k), i % 2 ? BONE : colourOf(house), 6 * (1 - k), 1 - k); }
+    spray(ctx, x, y - 50, t, 18, 90, [colourOf(house), BONE, '#ffb347'], seed, 4, 90);
+  } else if (e.type === 'sheltered' && t < 0.4) hoop(ctx, x, y, 24 * (1 - t * 2.5) + 4, '#ffd27a', 2.6, 1 - t * 2.5);
+  else if (e.type === 'trained' && t < 0.5) hoop(ctx, x, y, 10 + 30 * t * 2, BONE, 3 * (1 - t * 2), 1 - t * 2);
 }
 
-// The slow ring that rolls out from a tolling bell.
-export function drawToll(ctx, x, y, t, reach, still) {
+// Faint on the ground, always: how far a Halo Spire guards its friends, or a Dread Totem unnerves its foes.
+export function drawAura(ctx, type, x, y, r, now) {
+  const kind = type === 'halo', c = kind ? '#ffdc8c' : '#a56be0';
+  ctx.globalAlpha = kind ? 0.06 : 0.055;
+  blob(ctx, x, y, r, r / 2, c);
+  hoop(ctx, x, y, r, c, 1.6, 0.32);
+  ctx.globalAlpha = 0.5;
+  around(16, now / (kind ? 30000 : -30000), r, (dx, dy, a) => { // small flames standing on the rim, or teeth pointing in
+    const u = x + dx, v = y + dy;
+    fill(ctx, kind ? [[u - 3, v], [u, v - 9], [u + 3, v], [u, v + 2]] : [[u - Math.sin(a) * 5, v + Math.cos(a) * 2.5], [u - Math.cos(a) * 16, v - Math.sin(a) * 8], [u + Math.sin(a) * 5, v - Math.cos(a) * 2.5]], c);
+  });
+  ctx.globalAlpha = 1;
+}
+
+// The slow ring that rolls out from a tolling bell, or a totem's dread.
+export function drawToll(ctx, x, y, t, reach, still, [first, rest] = ['#ffe2a0', '#aebdd0']) {
   for (let i = 0; i < 3; i++) {
     const k = still ? 1 - i * 0.2 : t * 1.35 - i * 0.16;
     if (k <= 0 || k > 1) continue;
     const a = (1 - (still ? t : k)) * 0.85;
     hoop(ctx, x, y, reach * ease(k), INK, 7 - i, a * 0.6);
-    hoop(ctx, x, y, reach * ease(k), i ? '#aebdd0' : '#ffe2a0', 3.6 - i * 0.7, a);
+    hoop(ctx, x, y, reach * ease(k), i ? rest : first, 3.6 - i * 0.7, a);
   }
 }
 

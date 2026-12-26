@@ -1,13 +1,14 @@
 import { createWorld, step } from './sim/world.js';
 import { think } from './sim/ai.js';
 import { canSee } from './sim/sight.js';
-import { RESOURCES, FARM, HERO_AURA, HUNT, TICKS, boostOf } from './sim/data.js';
+import { RESOURCES, FARM, HERO_AURA, HUNT, SILVERLEAF, TICKS, boostOf } from './sim/data.js';
 import { isInspired } from './sim/economy.js';
 import { draw } from './ui/view.js';
 import { ticksToRun, TICK_MS } from './ui/loop.js';
-import { attachInput, centreOnKeep, centreOf, idleVillagers, isFoe, isPhone, raceOf, selection, thing, ME } from './ui/input.js';
+import { attachInput, centreOnKeep, centreOf, idleVillagers, isFoe, isOnAtFirst, isPhone, raceOf, sendAuto, selection, thing, ME } from './ui/input.js';
 import { spoken } from './ui/names.js';
 import { renderHud } from './ui/hud.js';
+import { createSound } from './ui/sound.js';
 
 const FLOAT_EACH = 10; // a "+10 wood" rises every time a patch of land has given this much
 const canvas = document.getElementById('world');
@@ -21,6 +22,8 @@ const game = {
   ui: { selected: new Set(), hover: null, ghost: null, dragBox: null, marks: [], pendingBuilds: [], prev: new Map(), alpha: 0, now: performance.now(), floats: [], effects: [], aim: null, wallLine: null, ranges: new Set(), reveal: false, cardsOpen: false },
   groups: new Map(),
   goals: null,
+  formation: 'group', // how soldiers walk, from FORMATIONS
+  autoAbility: isOnAtFirst('auto'),
   newMap(seed = Math.floor(Math.random() * 2 ** 32), house = game.state?.empires[ME].house ?? 0) {
     game.state = createWorld(seed, house);
     game.pending.length = 0;
@@ -36,6 +39,7 @@ const game = {
     carryMs = 0;
     broken = false;
     centreOnKeep(game);
+    sendAuto(game);
   },
 };
 const given = new Map(); // how much each patch of land has given since its last float
@@ -45,6 +49,7 @@ let sharpest = 2; // canvas pixels per screen pixel, lowered for good on machine
 let pace = 0; // average milliseconds between frames
 game.newMap();
 window.game = game;
+game.sound = createSound(game);
 
 const updateInput = attachInput(canvas, game);
 const updateHud = renderHud(document.getElementById('hud'), game);
@@ -67,7 +72,7 @@ function noteGains(state) {
     if (v.empire !== ME || v.order?.type !== 'gather' || v.path.length) continue;
     const source = state.entities.get(v.order.targetId);
     if (!source) continue;
-    const { gives, rate } = RESOURCES[source.type] ?? (source.type === 'grove' ? { gives: 'wood', rate: FARM.rate } : FARM);
+    const { gives, rate } = RESOURCES[source.type] ?? (source.type === 'grove' ? { gives: 'wood', rate: FARM.rate } : source.type === 'silverleaf' ? SILVERLEAF : FARM);
     const own = state.empires[ME];
     const gain = v.type === 'hero' ? HUNT.rate / TICKS
       : (rate / TICKS) * (isInspired(state, v) ? 1 + HERO_AURA.bonus : 1) * (1 + boostOf(own, 'gather') + boostOf(own, gives));
@@ -83,7 +88,7 @@ const GONE = { tree: 'The trees are gone.', berries: 'The berries are gone.', de
 // News of one tick: what was finished, and who ran out of work without being told to stop.
 function tellNews(state, unfinished, busy) {
   const news = unfinished.filter((b) => b.progress >= 1 && b.type !== 'wall').map((b) => `Your ${spoken(b.type, raceOf(game))} is finished.`);
-  const left = busy.filter(({ unit }) => !unit.order);
+  const left = busy.filter(({ unit }) => !unit.order && state.entities.has(unit.id)); // whoever took shelter is not idle
   if (left.length) {
     const gone = left.find(({ job, source }) => job === 'gather' && !state.entities.has(source.id));
     if (gone) news.push(GONE[gone.source.type]);
@@ -115,6 +120,12 @@ function keepSelection(state, before) {
     return !now || now.empire !== e.empire || (isFoe(now) && now.kind === 'unit' && !ui.reveal && !canSee(state, ME, now));
   });
   for (const { id } of gone) ui.selected.delete(id);
+  // Once the last of them is in shelter, the building that holds them is chosen instead.
+  const home = gone.length && [...state.entities.values()].find((b) => b.empire === ME && b.inside?.some((u) => gone.some((g) => g.id === u.id)));
+  if (home) {
+    if (!ui.selected.size) ui.selected.add(home.id);
+    return;
+  }
   if (!gone.length || ui.selected.size) return;
   const [{ id, type, kind, empire }] = gone;
   const now = thing(game, id);
@@ -136,6 +147,7 @@ function hear(state) {
     if (e.type === 'eliminated' && e.by === ME) goals.keeps++;
   }
   game.news.hear(state.events);
+  game.sound.hear(state.events);
 }
 
 function runTick() {
@@ -210,6 +222,11 @@ function frame(now) {
   }
   try { // apart, so that a fault in the picture never takes the buttons away
     updateHud();
+  } catch (error) {
+    report(error);
+  }
+  try {
+    game.sound.update();
   } catch (error) {
     report(error);
   }

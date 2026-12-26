@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, step } from '../src/sim/world.js';
 import { addBuilding, addUnit, canPlace, isInspired } from '../src/sim/economy.js';
-import { HERO_AURA, TICKS, UNITS } from '../src/sim/data.js';
+import { FARM, HERO_AURA, TICKS, UNITS } from '../src/sim/data.js';
 
 const all = (s, type) => [...s.entities.values()].filter((e) => e.type === type);
 const own = (s, type, empire = 0) => all(s, type).filter((e) => e.empire === empire);
@@ -149,11 +149,11 @@ test('extra builders add half a villager each', () => {
   assert.equal(own(s, 'house')[0].progress, 1);
 });
 
-test('limit stops at 120', () => {
+test('limit stops at 200', () => {
   const { s, vs, me } = crew(6);
-  me.wood = 2000;
-  for (let i = 0; i < 15; i++) finish(s, 'house', 40 + (i % 5) * 3, 42 + Math.floor(i / 5) * 3, vs);
-  assert.equal(me.popCap, 120);
+  me.wood = 2300;
+  for (let i = 0; i < 20; i++) finish(s, 'house', 40 + (i % 5) * 3, 42 + Math.floor(i / 5) * 3, vs);
+  assert.equal(me.popCap, 200);
 });
 
 test('bad placement is free', () => {
@@ -286,7 +286,7 @@ test('farm holds six', () => {
   run(s, 6000);
   const food = me.food;
   run(s, 200);
-  near(me.food - food, 30);
+  near(me.food - food, 10 * 6 * FARM.rate);
 });
 
 test('farm builders start farming', () => {
@@ -330,7 +330,7 @@ test('rally: new villagers walk to the point, or work the target', () => {
   assert.equal(farmRally.length, 1);
 });
 
-test('each resource pays its own rate, and a farm half a food a second', () => {
+test('each resource pays its own rate, as the numbers say', () => {
   for (const [type, stock, rate] of [['berries', 'food', 0.67], ['deer', 'food', 0.84], ['mine', 'silver', 0.6], ['tree', 'wood', 0.75]]) {
     const { s, vs: [v], me } = crew(1);
     const before = me[stock];
@@ -455,12 +455,12 @@ test('checking a site is quick enough for every pointer move', () => {
 test('a full town trains nobody and takes no food', () => {
   const { s, me, keep } = crew(0);
   me.food = 1000;
-  me.popUsed = 118;
-  me.popCap = 120;
+  me.popUsed = 198;
+  me.popCap = 200;
   const train = () => order(s, 'train', { buildingId: keep.id, unit: 'villager' });
   ok(train());
   ok(train());
-  assert.deepEqual(train().map((r) => r.reason), ['Your town is full (120 people)']);
+  assert.deepEqual(train().map((r) => r.reason), ['Your town is full (200 people)']);
   assert.equal(me.food, 800);
   ok(order(s, 'cancelTrain', { buildingId: keep.id }));
   ok(train());

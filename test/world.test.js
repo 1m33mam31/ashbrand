@@ -24,7 +24,7 @@ test('start matches the design', () => {
   assert.equal(s.tick, 0);
   assert.equal(s.empires.length, 4);
   s.empires.forEach((e, i) => {
-    assert.deepEqual(e, { id: i, house: i, alive: true, food: 300, wood: 300, silver: 100, popUsed: 6, popCap: 10, lost: 0, kills: 0, age: 0, aging: null,
+    assert.deepEqual(e, { id: i, house: i, alive: true, food: 300, wood: 300, silver: 100, popUsed: 6, popCap: 10, lost: 0, kills: 0, autoAbility: false, age: 0, aging: null,
       boosts: {}, upgrades: [], xp: 0, cards: [], cardsReady: 0, arriving: [], rates: { food: 0.7, wood: 0.7, silver: 0.7 } });
     assert.deepEqual(['keep', 'villager', 'hero'].map((t) => own(s, t, i).length), [1, 6, 1]);
     const [keep] = own(s, 'keep', i);
@@ -185,6 +185,7 @@ test('bad input is refused', () => {
     for (const type of ['train', 'cancelTrain', 'rally']) bad.push({ ...base, type, buildingId: v });
     bad.push({ ...base, type: 'advance', gift: v }, { ...base, type: 'sendCard', id: v }, { ...base, type: 'study', id: v }, { ...base, type: 'cancelStudy', buildingId: v });
     bad.push({ ...base, type: 'trade', sell: v, buy: 'food' }, { ...base, type: 'trade', sell: 'food', buy: v }, { ...base, type: 'postGives', gives: v });
+    bad.push({ ...base, type: 'leave', buildingId: v }, { ...base, type: 'shelter', buildingId: v ?? -1 }, { ...base, type: 'shelter', ids: v ?? null });
     if (v !== undefined && v !== null) bad.push({ ...base, type: 'rally', targetId: v });
     bad.push({ ...base, type: 'build', building: v }, { ...base, type: 'train', unit: v });
   }

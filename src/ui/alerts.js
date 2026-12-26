@@ -1,4 +1,4 @@
-import { CARDS, GIFTS, TICKS, UPGRADES } from '../sim/data.js';
+import { CARDS, GIFTS, TICKS, TRIBES, UPGRADES } from '../sim/data.js';
 import { ME, centreOf, centreOn, houseOf, mine, raceOf, rebuild } from './input.js';
 import { effectOf, spoken } from './names.js';
 
@@ -89,6 +89,11 @@ export function warNews(root, game) {
       if (e.empire === ME && card) raise({ text: `${card.name}: ${effectOf(card, raceOf(game))}`, tone: 'good' });
     },
     studied: (e) => e.empire === ME && raise({ text: `${UPGRADES[e.upgrade].name}: ${effectOf(UPGRADES[e.upgrade])}`, tone: 'good' }),
+    allied(e) {
+      const { name, boost } = TRIBES[e.tribe];
+      if (e.empire === ME) raise({ text: `The ${name} are with you: ${effectOf({ boost })}`, tone: 'good' });
+      else raise({ text: `The ${name} have joined the ${who(e.empire)}`, tone: 'news' });
+    },
     treasure: (e) => e.empire === ME && raise({ text: `Treasure opened: ${effectOf(e)}`, tone: 'good' }),
     eliminated: (e) => e.empire !== ME && raise({ text: `${who(e.empire)} is no more${e.by === ME ? ', and by your hand' : ''}`, tone: 'good' }),
   };

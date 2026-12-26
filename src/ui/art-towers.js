@@ -1,8 +1,8 @@
-// Watchtowers, the eight turrets, walls and gates. A turret is a still base plus a head drawn once per direction.
+// Watchtowers, the twelve turrets, walls and gates. A turret is a still base plus a head drawn once per direction.
 import { INK, blob, dark, fill, hatch, ink, iso, limb, mix, outline, pale, plain, stone, timber } from './art.js';
 import {
   ANGEL, BARK, BLACK, BONES, BRONZE, ELF, GOLD, HIDE, HUMAN, IRON, LEAD, LIGHT, SLATE, STONE, UNDEAD, WHITE, WOOD, antlers, arch, at, beam,
-  bonewall, canopy, cracks, gateway, hang, lancet, lantern, moss, plane, plates, shape, skull, spike, spire, thorns, trunk, wing,
+  bonewall, canopy, cracks, dome, gateway, hang, lancet, lantern, moss, plane, plates, shape, skull, spike, spire, thorns, trunk, wing,
 } from './art-kit.js';
 
 // ---- watchtowers --------------------------------------------------------
@@ -321,7 +321,135 @@ const TURRET = {
       hang(p, house, -0.33, 0.72, 27, 11, 20, 'flat');
     },
   },
+  repeater: {
+    base(p, house) {
+      footing(p, STONE, 0.88);
+      p.box(-0.7, -0.7, 0.7, 0.7, 6, 20, stone, STONE);
+      p.lit(-0.7, 0.7, 6, 1.4, 20, (c, w) => { arch(c, w * 0.24, 5.4, 9, INK); arch(c, w * 0.24, 4.4, 8.6, '#5a4634'); });
+      p.box(-0.78, -0.78, 0.78, 0.78, 26, 16, timber, '#a99b80');
+      p.lit(-0.78, 0.78, 26, 1.56, 16, (c, w) => [0.16, 0.84].forEach((t) => lancet(c, w * t, -4, 5, 7, house)));
+      p.dark(0.78, 0.78, 26, 1.56, 16, (c, w) => [0.3, 0.7].forEach((t) => lancet(c, w * t, -4, 5, 7, house)));
+      p.box(-0.86, -0.86, 0.86, 0.86, 42, 4, plain, '#6f5844');
+      for (const [x, y] of [[-0.74, 0.74], [0.74, -0.74]]) { // quivers as tall as a man, always being filled
+        p.tube(x, y, 0.13, 46, 12, '#7d5f42', false);
+        if (!p.shadow && p.limit > 60) for (let i = -2; i < 3; i++) { const q = plane(p, x, y, 56); limb(p.g, [q(i * 2, 0), q(i * 2.7, 11 - Math.abs(i))], 2.6, INK); limb(p.g, [q(i * 2, 0), q(i * 2.7, 10 - Math.abs(i))], 1.2, '#e9dfc6'); }
+      }
+      hang(p, house, 0.02, 0.79, 40, 14, 26);
+    },
+    head(p, r, pose) { // 0 loaded; 1 and 2 have loosed one half of the bolts or the other
+      r.block([-0.24, 0.16, 46, 57], [0.2, 0.16, 46, 57], IRON);
+      r.block([-0.66, 0.27, 57, 79], [0.5, 0.33, 57, 81], '#8a6a4a', 4);
+      for (const a of [-0.45, 0.02]) r.add(a, 0, 82, () => { // iron straps, on the sides that can be seen
+        const s = r.spot(0, 1, 0)[0] + r.spot(0, 1, 0)[1] > 0 ? 1 : -1, w = 0.285 + a * 0.05;
+        for (const [k, c] of [[5, INK], [3, '#7b7a80']]) limb(p.g, [r.P(a, s * w, 57), r.P(a, s * w, 80), r.P(a, -s * w, 80)], k, p.shadow ? '#000' : c);
+      });
+      r.block([-0.42, 0.13, 80, 97], [0.02, 0.16, 81, 99], '#6f5844', 16); // the hopper
+      for (let i = 0; i < 4; i++) r.add(-0.34 + i * 0.1, 0, 130, () => { const b = -0.09 + i * 0.06; ink(p.g, [r.P(-0.45, b, 98), r.P(0.2, b, 101)], p.rng, 3.4, INK, 0); ink(p.g, [r.P(-0.45, b, 98), r.P(0.2, b, 101)], p.rng, 1.7, p.shadow ? '#000' : '#d8c08c', 0); });
+      for (const z of [62, 75]) for (const s of [-1, 1]) {
+        const back = (pose === 1) === (z < 70) && pose ? 0.12 : 0;
+        r.beam([[0.46, s * 0.26, z], [0.44 - back * 0.5, s * 0.58, z + 1], [0.24 - back, s * 0.84, z + 3]], 6.6, 2.2, '#a06a3e', false, 6);
+        r.add(0.2, s * 0.5, z, () => ink(p.g, [r.P(0.24 - back, s * 0.84, z + 3), r.P(pose ? 0.42 : -0.06, s * 0.3, z)], p.rng, 1.3, p.shadow ? '#000' : '#e4d6b2', 0));
+      }
+      r.add(0.53, 0, 78, () => { // the face: eight mouths, and whichever bolts are ready
+        shape(p, [r.P(0.51, -0.31, 58), r.P(0.51, 0.31, 58), r.P(0.51, 0.31, 80), r.P(0.51, -0.31, 80)], '#4d4d54', 1.1);
+        for (const [k, z] of [62.5, 75].entries()) for (let i = 0; i < 4; i++) {
+          const b = -0.21 + i * 0.14, [x, y] = r.P(0.52, b, z);
+          if (!p.shadow) blob(p.g, x, y, 3.2, 3.4, INK);
+          if (pose && (i + k) % 2 === pose - 1) continue;
+          shape(p, [r.P(0.52, b - 0.026, z), r.P(0.8, b - 0.026, z + 1), r.P(0.8, b + 0.026, z + 1), r.P(0.52, b + 0.026, z)], '#b39a70', 0.9);
+          shape(p, [r.P(0.78, b - 0.06, z + 1), r.P(0.98, b, z + 1.4), r.P(0.78, b + 0.06, z + 1)], '#d3d5d6', 0.9);
+          shape(p, [r.P(0.78, b, z + 3.4), r.P(0.98, b, z + 1.4), r.P(0.78, b, z - 1.6)], '#a4a7ab', 0.9);
+        }
+      });
+      for (const s of [-1, 1]) r.add(-0.36, s * 0.36, 74, () => { // crank wheels, a third of a turn at each volley
+        const rim = (k) => Array.from({ length: 14 }, (_, i) => r.P(-0.36 + (Math.cos(i * 0.4488) * k) / 40, s * 0.36, 68 + Math.sin(i * 0.4488) * k));
+        shape(p, rim(11), WOOD, 1.2);
+        if (p.shadow) return;
+        fill(p.g, rim(7.6), INK);
+        for (let i = 0; i < 3; i++) { const t = pose * 0.7 + i * 1.047, u = (Math.cos(t) * 10) / 40, v = Math.sin(t) * 10; limb(p.g, [r.P(-0.36 - u, s * 0.36, 68 - v), r.P(-0.36 + u, s * 0.36, 68 + v)], 2.4, '#a58a66'); }
+        const t = pose * 0.7 + 0.5, [x, y] = r.P(-0.36 + (Math.cos(t) * 10) / 40, s * 0.42, 68 + Math.sin(t) * 10); blob(p.g, x, y, 3, 3, INK); blob(p.g, x, y, 1.9, 1.9, BRONZE);
+      });
+    },
+  },
+  halo: {
+    base(p, house) { // the ring itself floats above and is drawn live
+      footing(p, WHITE, 0.88);
+      p.box(-0.7, -0.7, 0.7, 0.7, 6, 5, stone, dark(WHITE, 0.12));
+      for (const [x, y] of [[-0.56, -0.56], [-0.56, 0.56], [0.56, -0.56]]) { p.box(x - 0.1, y - 0.1, x + 0.1, y + 0.1, 11, 26, stone, pale(WHITE, 0.12)); spire(p, x, y, 0.15, 37, 20, WHITE); }
+      p.box(-0.4, -0.4, 0.4, 0.4, 11, 40, stone, WHITE);
+      p.lit(-0.4, 0.4, 11, 0.8, 40, (c, w) => lancet(c, w / 2, -5, 9, 27, house, pale(WHITE, 0.4)));
+      p.dark(0.4, 0.4, 11, 0.8, 40, (c, w) => lancet(c, w / 2, -5, 8, 27, house));
+      p.box(0.46, 0.46, 0.66, 0.66, 11, 22, stone, pale(WHITE, 0.12)); spire(p, 0.56, 0.56, 0.15, 33, 18, WHITE);
+      p.box(-0.46, -0.46, 0.46, 0.46, 51, 4, stone, dark(WHITE, 0.12));
+      spire(p, 0, 0, 0.44, 55, 60, LEAD, 0.72); // cut off where the light took its place
+      p.tube(0, 0, 0.17, 94, 5, GOLD);
+      for (const s of [-1, 1]) trunk(p, 0, 0, 96, [[s * 3, 0], [s * 17, 5], [s * 20, 17], [s * 13, 26]], 4.6, 1.4, s < 0 ? GOLD : dark(GOLD, 0.3), false);
+      hang(p, house, 0.02, 0.47, 52, 11, 17);
+      for (const [x, y] of [[-0.74, 0.74], [0.74, -0.74]]) lantern(p, x, y, 6, house, 0.9);
+    },
+    rest(p) { ringOfLight(p.g, 0, -124, 1, 0, -1); emberIn(p.g, 0, -122, 1); ringOfLight(p.g, 0, -124, 1, 0, 1); },
+  },
+  spore: {
+    base(p, house) {
+      for (const [a, b] of [[-54, 0], [50, 4], [-28, 21], [26, 24], [34, -15], [-32, -15]]) trunk(p, 0, 0, 0, [[a, -b], [a * 0.55, 5 - b * 0.6], [a * 0.2, 14]], 4, 14, BARK);
+      const flesh = '#c3b28d', cap = (x, y, h, r, lean) => { // its young
+        trunk(p, x, y, 0, [[0, -2], [lean * 0.5, h * 0.6], [lean, h]], r * 0.62, r * 0.4, flesh, false);
+        const q = plane(p, x, y, h), top = [q(lean - r, -1), q(lean - r * 0.8, r * 0.55), q(lean, r * 0.92), q(lean + r * 0.8, r * 0.5), q(lean + r, -1), q(lean, -r * 0.4)];
+        shape(p, top, SPORE_CAP, 1.2);
+        if (!p.shadow) { fill(p.g, [top[2], top[3], top[4], q(lean + r * 0.2, -r * 0.3)], dark(SPORE_CAP, 0.4)); blob(p.g, ...q(lean - r * 0.35, r * 0.4), r * 0.17, r * 0.13, '#e6e6a4'); blob(p.g, ...q(lean + r * 0.2, r * 0.55), r * 0.13, r * 0.1, '#e6e6a4'); }
+      };
+      cap(-0.3, -0.72, 34, 15, 5); cap(0.72, -0.3, 25, 12, 5);
+      trunk(p, 0, 0, 0, [[0, -11], [-4, 18], [3, 46], [0, 76]], 47, 29, flesh);
+      if (!p.shadow && p.limit > 60) for (const [z, w] of [[56, 21], [50, 24]]) { const q = plane(p, 0, 0, z), hem = Array.from({ length: 11 }, (_, i) => { const t = (i / 10) * 3.14; return q(-Math.cos(t) * w, -Math.sin(t) * 8 - (i % 2) * 5); }); fill(p.g, [q(-w * 0.8, 4), q(w * 0.8, 4), ...hem.reverse()], z > 52 ? pale(flesh, 0.25) : dark(flesh, 0.12)); outline(p.g, [q(-w * 0.8, 4), q(w * 0.8, 4), ...hem], p.rng, 1); } // a torn veil
+      cap(-0.72, 0.42, 21, 14, -4); cap(0.36, 0.72, 15, 11, 3); cap(-0.35, 0.8, 10, 8, -2);
+      moss(p, 0.28, 0.1, 12, 10, 5);
+      hang(p, house, -0.05, 0.42, 46, 12, 24, 'flat');
+    },
+    rest(p) { p.g.save(); p.g.translate(0, -72); sporeCap(p); p.g.restore(); },
+  },
+  dread: {
+    base(p, house) {
+      footing(p, BLACK, 0.9, 7);
+      p.box(-0.66, -0.66, 0.66, 0.66, 7, 12, bonewall, BONES, '#3a3540');
+      for (const [x, y] of [[-0.62, -0.62], [-0.72, 0.5], [0.5, -0.72]]) beam(p, [[x, y, 8], [x * 1.3, y * 1.3, 34], [x * 0.95, y * 0.95, 62]], 9, 1.2, x > 0 ? dark(BONES, 0.3) : BONES, false);
+      trunk(p, 0, 0, 19, [[0, -2], [-1, 50], [0, 104]], 17, 10, IRON);
+      for (const [z, w] of [[56, 30], [91, 37]]) for (const s of [-1, 1]) trunk(p, 0, 0, z, [[0, 0], [s * w * 0.6, -3], [s * w, 9], [s * (w - 3), 22]], 7.4, 1.2, s < 0 ? BONES : dark(BONES, 0.3), false);
+      if (!p.shadow && p.limit > 90) for (const [d, z, l] of [[-25, 57, 13], [25, 57, 18], [-31, 93, 20], [31, 93, 12]]) { const q = plane(p, 0, 0, z); limb(p.g, [q(d, 0), q(d, -l)], 2.4, INK); for (let i = 2; i < l; i += 4) limb(p.g, [q(d, -i), q(d, -i - 1.6)], 1.2, '#8f8a9c'); skull(p, d / 64, -d / 64, z - l - 9, 0.56, LIGHT[3].hi); }
+      skull(p, 0, 0.01, 21, 1.75, LIGHT[3].lo); skull(p, 0, 0.01, 53, 1.95, LIGHT[3].lo); skull(p, 0, 0.01, 88, 2.5, LIGHT[3].lo);
+      for (const s of [-1, 1]) trunk(p, 0, 0, 112, [[s * 11, 0], [s * 27, 5], [s * 31, 20], [s * 20, 34]], 9, 1.2, s < 0 ? '#6d6474' : '#494252', false);
+      for (let i = -1; i < 2; i++) spike(p, 0.05 * i, -0.05 * i, 125, 15 - Math.abs(i) * 4, 5, IRON, i * 3);
+      for (const [x, y] of [[-0.8, 0.8], [0.8, 0.8], [0.8, -0.8]]) spike(p, x, y, 5, 24, 5);
+      hang(p, house, 0.02, 0.67, 19, 13, 17);
+    },
+  },
 };
+const SPORE_CAP = '#8c7a3a';
+// A hoop of light seen from a little above: `side` -1 paints the half behind what floats in it, 1 the half before.
+export function ringOfLight(g, x, y, k, turn, side, bright = 0) {
+  const from = side < 0 ? Math.PI : 0, R = 31 * k;
+  const arc = (r, w, c, a = from, b = from + Math.PI) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.ellipse(x, y, r, r * 0.4, 0, a, b); g.stroke(); };
+  arc(R, 7.6, INK); arc(R, 5, side < 0 ? '#c98a2c' : '#f0b94c'); arc(R, 2 + bright * 2, side < 0 ? '#ffe3a0' : '#fffbe6');
+  for (let i = 0; i < 12; i++) { // tongues of light standing out from it
+    const t = i * 0.5236 + turn, u = Math.cos(t), v = Math.sin(t);
+    if (v * side < 0) continue;
+    const l = (i % 2 ? 11 : 6) * (1 + bright), at = (d, s) => [x + (u - v * s) * d, y + (v + u * s) * d * 0.4];
+    fill(g, [at(R + 2, -0.1), at(R + 2 + l, 0), at(R + 2, 0.1)], INK);
+    fill(g, [at(R + 1.4, -0.07), at(R + l, 0), at(R + 1.4, 0.07)], '#ffd27a');
+  }
+}
+export function emberIn(g, x, y, k) { for (const [m, c] of [[1.22, INK], [1, '#e2902c'], [0.7, '#ffd27a'], [0.38, '#fffbe6']]) fill(g, [[0, -17], [6, -6], [8, 3], [4, 10], [-4, 10], [-8, 3], [-5, -6]].map(([a, b]) => [x + a * k * m, y + b * k * m]), c); }
+// The giant's cap with its mouth at the top; (0, 0) is where it sits on the stalk.
+export function sporeCap(p) {
+  const { g, rng } = p;
+  if (p.shadow) return;
+  blob(g, 0, 3, 47, 20, INK); blob(g, 0, 3, 45.4, 18.6, '#5c4c34');
+  for (let i = 0; i < 22; i++) { const t = (i / 22) * 6.283; limb(g, [[Math.cos(t) * 13, 4 + Math.sin(t) * 6], [Math.cos(t) * 43, 3 + Math.sin(t) * 17]], 1.5, i % 2 ? '#d8c595' : '#a8935f'); } // gills
+  dome(p, 0, 0, 1.1, 0, 43, SPORE_CAP, (c, cx, cy, rx, ry, h) => {
+    for (const [a, b, s] of [[-34, -5, 6], [-20, -20, 7.5], [-24, 7, 6], [-4, -8, 8], [-9, 13, 6], [16, -20, 6.5], [15, 3, 7], [33, -7, 5.5], [30, 8, 5]]) { blob(c, a, b, s + 1.4, s * 0.72 + 1.4, INK); blob(c, a, b, s, s * 0.72, a > 10 ? '#aeb060' : '#d9dc8c'); blob(c, a - s * 0.25, b - s * 0.2, s * 0.45, s * 0.3, '#f7f9cf'); }
+    for (let i = -3; i <= 3; i++) ink(c, [[i * 15, ry], [i * 13, -h * 0.4], [i * 5, -h * 0.9]], rng, 0.8, INK, 0.8);
+  });
+  blob(g, 0, -40, 14, 6.4, INK); blob(g, 0, -40.4, 12.4, 5, '#d0a85a'); blob(g, 0, -39.8, 9.4, 3.5, '#33401a'); blob(g, 0, -39.4, 6, 2, LIGHT[2].hi);
+}
 export const TOWERS = [humanTower, angelTower, elfTower, undeadTower];
 export const TURRETS = TURRET;
 export const DIRECTIONS = 24;

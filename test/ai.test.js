@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorld, step } from '../src/sim/world.js';
 import { addUnit } from '../src/sim/economy.js';
 import { canSee } from '../src/sim/sight.js';
-import { BUILDINGS, HOUSES, TICKS, TURRETS, UNITS } from '../src/sim/data.js';
+import { HOUSES, TICKS, TRIBES, TURRETS } from '../src/sim/data.js';
 import { think } from '../src/sim/ai.js';
 
 const MINUTE = 60 * TICKS;
@@ -83,6 +83,42 @@ test('the town defends itself', () => {
   assert.ok(own(s, 1, 'villager').length >= 20);
 });
 
+test('villagers take shelter from a raid, and all come out again', () => {
+  const s = play(createWorld(2), 6);
+  const at = own(s, 1, 'villager')[0];
+  for (let i = 0; i < 8; i++) addUnit(s, 'swordsman', 0, Math.round(at.x) + 5 + (i % 2), Math.round(at.y) + (i >> 1));
+  const since = new Map();
+  let hid = 0;
+  play(s, 11, RIVALS, () => {
+    for (const e of s.events) if (e.type === 'sheltered' && e.empire === 1) hid++;
+    const now = new Set(own(s, 1).flatMap((b) => (b.inside ?? []).map((u) => u.id)));
+    for (const id of since.keys()) if (!now.has(id)) since.delete(id);
+    for (const id of now) {
+      if (!since.has(id)) since.set(id, s.tick);
+      assert.ok(s.tick - since.get(id) < 2.5 * MINUTE, 'left inside');
+    }
+  });
+  assert.ok(hid > 0, 'nobody hid');
+});
+
+test('spearmen are called up against riders and not otherwise', () => {
+  const calls = (kinds) => {
+    const s = play(createWorld(4), 7);
+    for (let i = 0; i < 40; i++) {
+      s.empires[1].food = s.empires[1].wood = s.empires[1].silver = 2000;
+      s.ai[1].seen = { 0: { power: 20, kinds, tick: s.tick } };
+      for (let j = 0; j < 20; j++) {
+        const commands = think(s, 1);
+        if (commands.some((c) => c.type === 'train' && c.unit === 'spearman')) return true;
+        step(s, commands);
+      }
+    }
+    return false;
+  };
+  assert.ok(calls({ cavalry: 20 }));
+  assert.ok(!calls({ archer: 20 }));
+});
+
 test('each hero uses their ability when it helps', () => {
   for (const house of ALL) {
     const s = play(createWorld(6, house), 3, []);
@@ -124,6 +160,8 @@ test('the same seed gives the same match', () => {
 
 test('whole matches end with a winner, cleanly and quickly', () => {
   const grown = HOUSES.map(() => []); // when each race reached the third age
+  const used = new Set(); // everything trained, built and marched in, over all matches
+  let most = 0;
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const s = createWorld(seed, seed % 4);
     const done = ALL.map(() => ({ ages: [], cards: 0, studies: 0, posts: 0, healers: 0, treasures: 0 }));
@@ -141,9 +179,12 @@ test('whole matches end with a winner, cleanly and quickly', () => {
       for (const c of commands) {
         if (c.type === 'upgradeTower') built.add(c.to);
         if (c.type === 'build') built.add(c.building);
+        if (c.formation) used.add(c.formation);
+        if (c.type === 'shelter' || c.type === 'leave') used.add(c.type);
       }
       refusals += step(s, commands).length;
       for (const e of s.events) {
+        if (e.type === 'trained') used.add(e.unit);
         const d = done[e.empire];
         if (e.type === 'age') d.ages.push(s.tick / MINUTE);
         else if (e.type === 'arrived') d.cards++;
@@ -152,6 +193,7 @@ test('whole matches end with a winner, cleanly and quickly', () => {
         else if (e.type === 'trained' && e.unit === 'healer') d.healers++;
       }
       if (s.tick % 200 === 0) for (const b of s.entities.values()) if (b.type === 'post' && b.progress >= 1) done[b.empire].posts++;
+      for (const e of s.empires) most = Math.max(most, e.popUsed);
       for (const e of s.empires) assert.ok(e.food >= 0 && e.wood >= 0 && e.silver >= 0);
       if (s.tick < 15 * MINUTE) {
         const targets = s.ai.flatMap((mem, id) => (mem.war && s.empires[id].alive ? mem.war.target : []));
@@ -170,9 +212,12 @@ test('whole matches end with a winner, cleanly and quickly', () => {
     assert.ok(minutes > 10, `seed ${seed} was over after ${minutes}`);
     assert.ok(refusals / minutes < 4, `seed ${seed}: ${refusals} refusals in ${minutes} minutes`);
     assert.ok(time / s.tick < 1, `${time / s.tick} ms a tick`);
-    assert.ok(slow <= 3, `${slow} slow ticks`); // the machine itself hiccups now and then
+    assert.ok(slow < s.tick / 500, `${slow} slow ticks`); // the machine itself hiccups now and then
     for (const { special } of HOUSES) assert.ok(built.has(special), `${special} never built`);
-    assert.ok(TURRETS.some((t) => built.has(t)), 'no special turret');
+    for (const b of built) used.add(b);
   }
+  for (const what of [...TURRETS, ...HOUSES.map((h) => h.elite), ...TRIBES.map((t) => t.unit), 'spearman', 'catapult', 'lodge', 'silverleaf', 'works', 'line', 'wedge', 'spread', 'shelter', 'leave'])
+    assert.ok(used.has(what), `${what} never used`);
+  assert.ok(most > 150, `${most} people at most`);
   grown.forEach((times, house) => assert.ok(times.length >= 3 && Math.min(...times) < 13, `${HOUSES[house].race}: third age at ${times}`));
 });

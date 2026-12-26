@@ -9,11 +9,13 @@ import {
   ANGEL, BARK, BONES, ELF, HUMAN, IRON, LIGHT, STONE, SLATE, TIMBER, UNDEAD, WHITE, antlers, at, beam, cracks, moss, pile, skull, spike,
   trunk, wing,
 } from './art-kit.js';
-import { COMMON, HOMES, KEEPS, SKIN, SPECIAL, WALL, raceFarm } from './art-races.js';
-import { AGED, finery } from './art-trade.js';
-import { DIRECTIONS, TOWERS, TURRETS, bellShape, gate, turretHead, wall } from './art-towers.js';
+import { COMMON, HOMES, KEEPS, SKIN, SPECIAL, WALL, raceFarm, silverleaf } from './art-races.js';
+import { puff } from './art-effects.js';
+import { AGED, FIRE_AT, finery } from './art-trade.js';
+import { DIRECTIONS, TOWERS, TURRETS, bellShape, emberIn, gate, ringOfLight, sporeCap, turretHead, wall } from './art-towers.js';
 
 export const STAGES = 10;
+export const isField = (type) => type === 'farm' || type === 'silverleaf'; // flat, and walked on
 const sizeOf = (type) => BUILDINGS[type].size;
 
 // How tall each stands, in pixels at zoom 1, for health bars, picking and construction. [human, angel, elf, undead]
@@ -21,8 +23,10 @@ const TOP = {
   keep: [233, 250, 240, 220], house: [84, 168, 98, 90], farm: [20, 48, 46, 50],
   barracks: [104, 138, 108, 108], market: [106, 106, 108, 104], post: [82, 98, 90, 90], forge: [112, 124, 120, 114],
   watchtower: [130, 164, 168, 150], wall: [46, 62, 50, 52], gate: [58, 78, 74, 68],
+  silverleaf: 40, works: [164, 158, 160, 146], lodge: 112,
   masons: 118, shrine: 122, grove: 150, ossuary: 120,
   skewer: 84, dragon: 112, bell: 146, sunlance: 140, thorn: 140, hive: 150, pyre: 122, soulwell: 108,
+  repeater: 104, halo: 146, spore: 122, dread: 146,
 };
 export const buildingHeight = (type, house = 0) => TOP[type][house] ?? TOP[type];
 
@@ -31,7 +35,7 @@ const KEEP = [[-126, 0], [-126, -92], [-104, -142], [-82, -96], [-36, -112], [-4
 export function buildingOutline(type, house = 0) {
   if (type === 'keep' && house === HUMAN) return KEEP;
   const w = sizeOf(type) * 32, h = buildingHeight(type, house);
-  if (type === 'farm') return [[-w, 0], [0, -w / 2], [w, 0], [0, w / 2]];
+  if (isField(type)) return [[-w, 0], [0, -w / 2], [w, 0], [0, w / 2]];
   return [[-w, 0], [-w * 0.86, -h * 0.5], [-w * 0.3, -h * 0.97], [w * 0.3, -h * 0.97], [w * 0.86, -h * 0.5], [w, 0], [0, w / 2]];
 }
 
@@ -274,11 +278,12 @@ function paintBuilding(p, type, house, variant) {
     // variant 1 leaves the turning part out: it is drawn live on top
     if ((variant === 0 || p.shadow) && p.limit === Infinity) {
       if (TURRETS[type].head) turretHead(p, type, 5, 0);
+      else if (TURRETS[type].rest && !p.shadow) TURRETS[type].rest(p);
       else if (type === 'bell' && !p.shadow) { p.g.save(); p.g.translate(0, -88); bellShape(p.g, p.rng); p.g.restore(); }
     }
     return;
   }
-  (COMMON[type] ?? SPECIAL[type])(p, house);
+  (COMMON[type] ?? SPECIAL[type])(p, house, variant); // a lodge's variant is its tribe
 }
 const diamond = (h) => [iso(-h, -h), iso(h, -h), iso(h, h), iso(-h, h)];
 
@@ -319,7 +324,7 @@ function raise(g, rng, type, house, variant, done, half, top) {
   }
   const limit = 6 + done * top * 0.95;
   if (type === 'wall') return make(limit);
-  const poles = Math.min(limit + 10, type === 'keep' ? 110 : 58);
+  const poles = Math.min(limit + 10, type === 'keep' ? 110 : type === 'works' ? 84 : 58);
   if (house === HUMAN) scaffold(g, rng, half - 0.2, poles, false);
   make(limit);
   if (house === HUMAN) return scaffold(g, rng, half - 0.2, poles, true);
@@ -372,10 +377,10 @@ export function buildingSprite(type, house, scale, stage = STAGES, variant = 0, 
   return sprite(`${type}${variant}/${house}/${stage}/${harm}/${age}`, scale, () => {
     const seed = 40 + (size === 1 ? 0 : variant * 7);
     const w = size * 32 + 14;
-    if (type === 'farm') {
+    if (isField(type)) {
       return {
         box: [-w, -size * 16 - 24, w, size * 16 + 8], seed, line: 1, rim: 0, cast: false,
-        paint: (g, rng) => { if (house) raceFarm(g, rng, house, done); else farm(g, rng, house, done); if (harm) wounds(g, rng, half, 30, harm); },
+        paint: (g, rng) => { if (type === 'silverleaf') silverleaf(g, rng, house, done); else if (house) raceFarm(g, rng, house, done); else farm(g, rng, house, done); if (harm) wounds(g, rng, half, 30, harm); },
       };
     }
     const small = size === 1, wide = 34; // wings and horns may lean out; empty margins are trimmed away
@@ -424,6 +429,9 @@ const GLOWS = {
   ossuary: [[[-44, 14, 26, 0.5]]],
   shrine: [[[0, -46, 48, 0.55]]],
   pyre: [[[0, -60, 40, 0.5]]],
+  works: [[[-74, 14, 40, 0.65], [84, 14, 26, 0.35]], [[0, -96, 64, 0.4], [-38, 14, 24, 0.4]], [[2, -48, 58, 0.45]], [[-68, 4, 36, 0.6], [0, -10, 40, 0.55]]],
+  halo: [[[0, -24, 22, 0.35]]],
+  dread: [[[0, -100, 34, 0.35]]],
   soulwell: [[[0, -32, 44, 0.55]]],
 };
 
@@ -504,6 +512,14 @@ const LIVE = {
   masons: [[['hoist', 0, 0]]],
   shrine: [null, [['fire', -7, 44, 17], ['fire', 8, 43, 15], ['fire', 0, 41, 24], ['light', 0, 56, 66], ['motes', 0, 50, 40]]],
   grove: [null, null, [['leaves', 0, 110, 90], ['motes', 0, 20, 90]]],
+  silverleaf: [[['glints', 0, 12, 64]], [['glints', 0, 12, 64]], [['glints', 0, 12, 64]], [['glints', 0, 12, 64]]],
+  works: [
+    [['smoke', 37, 150, 1.7], ['smoke', -37, 128, 1.4], ['light', -74, -10, 44], ['sparks', -74, -4], ['sparks', 37, 146]],
+    [['light', 5, 96, 74], ['fire', -92, 70, 10], ['fire', 92, 70, 10], ['fire', 0, 162, 13], ['smoke', 0, 160, 0.6], ['motes', 0, 70, 90]],
+    [['light', 4, 42, 60], ['light', 6, 156, 44], ['motes', 0, 44, 84], ['leaves', 0, 130, 90], ['smoke', 2, 48, 0.6]],
+    [['witchfire', 42, 146, 22], ['witchfire', 91, 101, 18], ['light', 0, 12, 48], ['wisps', 0, 14, 34], ['light', -68, 0, 34], ['smoke', 42, 158, 1.1]],
+  ],
+  lodge: Array(4).fill([['fire', (FIRE_AT.lodge[0] - FIRE_AT.lodge[1]) * 32, -(FIRE_AT.lodge[0] + FIRE_AT.lodge[1]) * 16, 14], ['smoke', (FIRE_AT.lodge[0] - FIRE_AT.lodge[1]) * 32, -10, 0.5], ['sparks', (FIRE_AT.lodge[0] - FIRE_AT.lodge[1]) * 32, -18]]),
   ossuary: [null, null, null, [['light', -44, 10, 34], ['light', 0, 82, 32], ['wisps', 0, 30, 70]]],
 };
 const PENNANTS = [[[-99, 140], [35, 208]], [[-103, 76], [60, 48]], [[-67, 74], [68, 100]], [[-102, 124], [96, 148]]]; // a second at age III, a third at IV
@@ -516,6 +532,8 @@ function enliven(ctx, part, b, house, scale, now) {
   if (kind === 'flag') flag(ctx, house, x, -up - 26, now);
   if (kind === 'smoke') puffs(ctx, x, -up, size, scale, now, seed);
   if (kind === 'fire') flame(ctx, x, -up, size, now, x);
+  if (kind === 'witchfire') { halo(ctx, x, -up - size * 0.4, size * 2, light.rgb, 0.5); flame(ctx, x, -up, size, now, x, WITCH); }
+  if (kind === 'glints') specks(ctx, 5, now, 3600, seed, '#ffffff', 2.6, (t, i) => [Math.sin(i * 2.4 + seed) * size, Math.cos(i * 1.7 + seed) * size * 0.4 - up]);
   if (kind === 'light') halo(ctx, x, -up, size, light.rgb, 0.34 + 0.14 * Math.sin(now / 420 + x) + 0.07 * Math.sin(now / 97 + x));
   if (kind === 'motes') specks(ctx, 6, now, 5200, seed, light.hi, 2.2, (t, i) => [x + Math.sin(i * 2.4 + t * 3) * size * 0.6, -up - t * 46 + Math.cos(i * 1.7) * size * 0.2]);
   if (kind === 'sparks') specks(ctx, 7, now, 1500, seed, '#ffbf5a', 2, (t, i) => [x + Math.sin(i * 2.1) * 9 + t * 16, -up - t * (30 + (i % 3) * 14)]);
@@ -532,8 +550,17 @@ function enliven(ctx, part, b, house, scale, now) {
   }
 }
 
+// What is alive in a free village: its fire. The centre of its ground is at (0, 0).
+export function villageLife(ctx, id, scale, now, still) {
+  const [x, y] = iso(...FIRE_AT.village), seed = id % 100;
+  halo(ctx, x, y - 8, 34, '255,160,70', 0.4 + (still ? 0 : 0.12 * Math.sin(now / 300 + seed)));
+  if (!still) puffs(ctx, x, y - 12, 0.45, scale, now, seed);
+  flame(ctx, x, y, 13, still ? 0 : now, seed);
+}
+
 // ---- turrets ------------------------------------------------------------
 const TURN = 6.2832;
+const seedOf = (b) => hash(b.id ?? 1, 5) % 100;
 const swing = new WeakMap(); // where each turret's head points now, so it turns instead of jumping
 function heading(b, now, calm, busy) {
   const seed = hash(b.id ?? 1, 5) % 100;
@@ -549,6 +576,7 @@ function heading(b, now, calm, busy) {
 const HEADS = { // where the head's centre of mass is and how far a shot throws it back
   skewer: { kick: 5, far: 0.98, z: 70 }, dragon: { kick: 10, far: 1.05, z: 64 }, sunlance: { kick: 0, far: 0.95, z: 102 },
   thorn: { kick: -3, far: 0.8, z: 90 }, hive: { kick: -2, far: 0.4, z: 70 }, pyre: { kick: 3, far: 0.86, z: 60 },
+  repeater: { kick: 3, far: 0.95, z: 70 },
 };
 function drawTurret(ctx, b, house, scale, { now, tick, calm }) {
   const since = b.hitAt == null ? 1e9 : Math.max(0, tick - b.hitAt), busy = since < 60;
@@ -580,9 +608,44 @@ function drawTurret(ctx, b, house, scale, { now, tick, calm }) {
     faint(ctx, 0.92, () => put(ctx, s, ax, -64 + bob + ay, 1 + fed * 0.35));
     return;
   }
+  if (type === 'halo') { // the ring dips and flares as it throws a spark
+    const fed = Math.exp(-since / 6), y = -124 + (calm ? 0 : Math.sin(now / 800) * 2.4) + fed * 9, turn = calm ? 0 : now / 2600, k = 1 + fed * 0.2;
+    halo(ctx, 0, y, 58 + fed * 26, light.rgb, 0.42 + fed * 0.5 + (calm ? 0 : 0.08 * Math.sin(now / 420)));
+    ringOfLight(ctx, 0, y, k, turn, -1, fed);
+    emberIn(ctx, 0, y + 2, 1 + fed * 0.35 + (calm ? 0 : Math.sin(now / 130) * 0.05));
+    ringOfLight(ctx, 0, y, k, turn, 1, fed);
+    if (since < 4) { const [x, v] = reach(0.5, 0); burst(ctx, x, y + v * 0.6, 13 - since * 2, a, ['#e8a63a', '#fff6d2']); }
+    return;
+  }
+  if (type === 'spore') { // it draws breath before every throw, then collapses
+    const { reload } = BUILDINGS.spore, full = since < reload ? Math.max(0, (since - reload * 0.7) / (reload * 0.3)) : 0;
+    const squash = since < 26 ? Math.exp(-since / 7) * Math.cos(since * 0.5) : 0, breath = calm ? 0 : Math.sin(now / 1300 + (b.id ?? 0)) * 0.02;
+    const s = sprite('spore-cap', scale, () => ({ box: [-60, -60, 60, 34], cast: false, rim: 0.3, paint: (g, rng) => sporeCap(solids(g, rng)) }));
+    const [lx] = b.aim && busy ? reach(1, 0) : [0];
+    ctx.save();
+    ctx.translate(0, -72);
+    ctx.rotate((lx / 45) * 0.1);
+    ctx.scale(1 + squash * 0.14 - full * 0.03, 1 - squash * 0.3 + full * 0.14 + breath);
+    put(ctx, s);
+    if (full) halo(ctx, 0, -40, 16 + full * 16, light.rgb, full * 0.9);
+    ctx.restore();
+    if (since < 30) for (let i = 0; i < 9; i++) { const t = since / 30, w = i * 0.7 + seedOf(b), d = (10 + (i % 3) * 9) * Math.sqrt(t); faint(ctx, (1 - t) * 0.9, () => put(ctx, puff(i % 3, 'gas', scale), Math.cos(w) * d, -112 - t * 24 + Math.sin(w) * d * 0.5, 0.45 + t * 0.7)); }
+    if (!calm) specks(ctx, 5, now, 4200, seedOf(b), light.hi, 2.2, (t, i) => [Math.sin(i * 2.4 + t * 4) * 34, -84 - t * 40]);
+    return;
+  }
+  if (type === 'dread') { // three faces light up one after another, and all at once when it strikes
+    const fed = Math.exp(-since / 9), beat = calm ? 0 : (now / 1500) % 1;
+    if (since < 16) { ctx.save(); faint(ctx, (1 - since / 16) * 0.8, () => { const k = 1 + since * 0.012; ctx.transform(k, 0, 0, k, 0, 0); halo(ctx, 0, -76, 96, light.rgb, 0.9); }); ctx.restore(); }
+    for (const [i, [z, s]] of [[21, 1.75], [53, 1.95], [88, 2.5]].entries()) {
+      const on = Math.max(fed, calm ? 0.4 : Math.max(0, 1 - Math.abs(beat * 4 - i - 0.6)));
+      for (const d of [-1, 1]) { const x = d * 2.5 * s, y = -z - 7.8 * s; halo(ctx, x, y, 6 * s + fed * 9, light.rgb, 0.25 + on * 0.75); faint(ctx, 0.35 + on, () => blob(ctx, x, y, 1.2 * s, 1.3 * s, on > 0.5 ? '#ffffff' : light.hi)); }
+    }
+    for (const [x, y, s] of [[-7, -133, 11], [7, -132, 10], [0, -135, 16]]) flame(ctx, x, y, s * (1 + fed * 0.8), calm ? 0 : now, x, WITCH);
+    return;
+  }
   const { kick, far, z } = HEADS[type], push = calm ? 0 : -kick * Math.exp(-since / 3.2) / 32;
   const [px, py] = reach(push, 0);
-  const pose = type === 'skewer' ? (since < 34 ? 1 : since < 72 ? 2 : 0) : type === 'thorn' ? +(since < 14) : 0;
+  const pose = type === 'skewer' ? (since < 34 ? 1 : since < 72 ? 2 : 0) : type === 'thorn' ? +(since < 14) : type === 'repeater' && since < 14 ? 1 + (Math.floor((b.hitAt ?? 0) / BUILDINGS.repeater.reload) & 1) : 0;
   const dir = ((Math.round((a / TURN) * DIRECTIONS) % DIRECTIONS) + DIRECTIONS) % DIRECTIONS;
   const head = sprite(`${type}-head${dir}/${pose}`, scale, () => ({ box: [-80, -190, 80, 40], cast: false, rim: 0.3, paint: (g) => turretHead(solids(g, makeRng(9)), type, dir, pose) }));
   const sway = calm || kick > 0 ? 0 : type === 'sunlance' ? 0 : Math.sin(now / 1100 + (b.id ?? 0)) * 0.018;
@@ -596,6 +659,7 @@ function drawTurret(ctx, b, house, scale, { now, tick, calm }) {
     if (since < 5) { halo(ctx, mx, my, 62, '255,190,90', 1); burst(ctx, mx, my, 30 - since * 4, a); }
   }
   if (type === 'sunlance' && since < 12) { halo(ctx, mx, my, 26, '255,244,200', 1); burst(ctx, mx, my, 11 + Math.sin(now / 60) * 2, a, ['#e8a63a', '#fff6d2']); }
+  if (type === 'repeater' && since < 3) burst(ctx, mx, my, 10, a, ['#8d8375', '#f1e6cc']);
   if (type === 'skewer' && since < 3) burst(ctx, mx, my, 9, a, ['#8d8375', '#f1e6cc']);
   if (type === 'pyre') {
     const hot = Math.exp(-since / 10);
@@ -673,7 +737,7 @@ export function spriteOf(b, house, scale, { hurt, neighbours = 0, age = 0 } = {}
   const { type } = b;
   // a post at every fourth tile gives a long wall its rhythm
   const variant = type === 'wall' ? neighbours + ((neighbours === 5 || neighbours === 10) && (b.x + b.y) % 4 === 0 ? 16 : 0)
-    : type === 'gate' ? neighbours : type === 'house' ? variantOf(b) : turret(type) ? 1 : 0;
+    : type === 'gate' ? neighbours : type === 'house' ? variantOf(b) : type === 'lodge' ? b.tribe ?? 0 : turret(type) ? 1 : 0;
   // walls change with every tile built, so they rise in fewer steps
   return buildingSprite(type, house, scale, type === 'wall' && stage < STAGES ? stage - (stage % 3) : stage, variant, harm, stage === STAGES && AGED.has(type) ? age : 0);
 }
@@ -702,7 +766,7 @@ export function drawBuilding(ctx, b, house, { now = 0, tick = 0, hurt, neighbour
 
   const lost = hurtOf(b, hurt);
   if (lost > 0.33 && size > 1) { // smoke first, then fire, more of both as it fails
-    const n = Math.ceil((lost - 0.33) * (2 + size * 2)), body = type === 'farm' ? 6 : Math.min(76, buildingHeight(type, house) * 0.5);
+    const n = Math.ceil((lost - 0.33) * (2 + size * 2)), body = isField(type) ? 6 : Math.min(76, buildingHeight(type, house) * 0.5);
     for (let i = 0; i < n; i++) {
       const [x, y] = iso([-0.45, 0.6, 0.05, 0.7, -0.7, 0.2, 0.4][i % 7] * half, [0.6, -0.1, 0.1, 0.6, 0.1, 0.8, -0.5][i % 7] * half);
       const up = body * [0.35, 0.8, 1.35, 0.15, 0.95, 0.6, 1.1][i % 7], s = (9 + size * 2.6) * (0.6 + lost * 0.7) * [1, 0.7, 1.15, 0.6, 0.8, 0.9, 0.7][i % 7];

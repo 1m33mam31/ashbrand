@@ -1,10 +1,10 @@
-import { HERDS, HOUSES, START, TICKS, TRADE, UNITS, trainsAt } from './data.js';
+import { FORMATIONS, HERDS, HOUSES, START, TICKS, TRADE, UNITS, trainsAt } from './data.js';
 import { generateMap } from './map.js';
 import { isClosed, sendTo, sizeOf, tileOf } from './path.js';
 import { SIGHT_EVERY, canSee, updateSight } from './sight.js';
 import {
   addBuilding, addUnit, build, buildRefusal, buildWall, cancelTrain, construct, constructRefusal, demolish, demolishRefusal, gather,
-  gatherRefusal, rebuild, rebuildRefusal, relocate, relocateRefusal, repair, repairRefusal, reroute, train, trainRefusal,
+  gatherRefusal, leave, leaveRefusal, rebuild, rebuildRefusal, relocate, relocateRefusal, repair, repairRefusal, reroute, shelter, shelterRefusal, train, trainRefusal,
   updateEconomy, updatePopCap, upgradeRefusal, upgradeTower,
 } from './economy.js';
 import {
@@ -19,13 +19,13 @@ export function createWorld(seed, house = 0) {
   const map = generateMap(seed);
   const state = {
     tick: 0, seed, herdsAt: HERDS.first, map, blocked: Uint8Array.from(map.blocked), empires: [], entities: new Map(), nextId: 1,
-    shots: [], fires: [], beams: [], rubble: [], events: [], alarms: [], stones: [], treasures: [], winner: null, ai: houses.map(() => ({})),
+    shots: [], fires: [], beams: [], rubble: [], events: [], alarms: [], stones: [], treasures: [], villages: [], winner: null, ai: houses.map(() => ({})),
     sight: houses.map(() => new Uint8Array(map.size * map.size)),
   };
   map.starts.forEach((start, id) => {
     const { food, wood, silver } = START;
     state.empires.push({
-      id, house: houses[id], alive: true, food, wood, silver, popUsed: 0, popCap: 0, lost: 0, kills: 0,
+      id, house: houses[id], alive: true, food, wood, silver, popUsed: 0, popCap: 0, lost: 0, kills: 0, autoAbility: false,
       age: 0, aging: null, boosts: {}, upgrades: [], xp: 0, cards: [], cardsReady: 0, arriving: [],
       rates: { food: TRADE.start, wood: TRADE.start, silver: TRADE.start },
     });
@@ -40,6 +40,7 @@ export function createWorld(seed, house = 0) {
     state.blocked[y * map.size + x] = 1;
   }
   state.stones = map.stones.map((s) => ({ id: state.nextId++, ...s }));
+  state.villages = map.villages.map((v) => ({ id: state.nextId++, ...v }));
   state.treasures = map.treasures.map((t) => ({ id: state.nextId++, ...t, gives: { ...t.gives }, opening: 0 }));
   updateSight(state);
   return state;
@@ -52,7 +53,9 @@ function placeOf(state, { x, y }) {
   return at.x >= 0 && at.y >= 0 && at.x < state.map.size && at.y < state.map.size ? at : null;
 }
 
+const NONSENSE = 'That order makes no sense';
 const OFF_MAP = 'That is off the map';
+const formationOf = ({ formation }) => (FORMATIONS.includes(formation) ? formation : 'group');
 const NOTHING = 'There is nothing there';
 const place = (state, c) => (placeOf(state, c) ? null : OFF_MAP);
 
@@ -60,8 +63,8 @@ const place = (state, c) => (placeOf(state, c) ? null : OFF_MAP);
 // is refused or null, `run` does it and may still refuse, for instance because there is no way there.
 // Both get (state, empire, own units or building, command).
 const ORDERS = {
-  move: { needs: 'units', check: (state, empire, units, c) => place(state, c), run: (state, empire, units, c) => { sendTo(state, units, placeOf(state, c)); } },
-  attackMove: { needs: 'units', check: (state, empire, units, c) => place(state, c), run: (state, empire, units, c) => { attackMove(state, units, placeOf(state, c)); } },
+  move: { needs: 'units', check: (state, empire, units, c) => place(state, c), run: (state, empire, units, c) => { sendTo(state, units, placeOf(state, c), 'move', formationOf(c)); } },
+  attackMove: { needs: 'units', check: (state, empire, units, c) => place(state, c), run: (state, empire, units, c) => { attackMove(state, units, placeOf(state, c), formationOf(c)); } },
   attack: {
     needs: 'units',
     check(state, empire, units, { targetId }) {
@@ -119,7 +122,13 @@ const ORDERS = {
     check: (state, empire, units, c) => rebuildRefusal(state, empire, c.rubbleId),
     run: (state, empire, units, c) => rebuild(state, empire, units, c.rubbleId),
   },
+  shelter: { needs: 'units or all villagers', check: (state, empire, units, c) => shelterRefusal(state, empire, units, c.buildingId), run: (state, empire, units, c) => shelter(state, empire, units, c.buildingId) },
+  leave: { check: (state, empire, who, c) => leaveRefusal(state, empire, c.buildingId), run: (state, empire, who, c) => leave(state, empire, c.buildingId) },
   ability: { check: abilityRefusal, run: useAbility },
+  autoAbility: {
+    check: (state, empire, who, { on }, asking) => (typeof on === 'boolean' || (asking && on === undefined) ? null : NONSENSE),
+    run(state, empire, who, { on }) { state.empires[empire].autoAbility = on; },
+  },
   recoverHero: { check: recoverRefusal, run: recoverHero },
   advance: { check: advanceRefusal, run: advance },
   sendCard: { check: cardRefusal, run: sendCard },
@@ -148,7 +157,7 @@ const ORDERS = {
   rally: {
     needs: 'building',
     check(state, empire, building, c) {
-      if (!trainsAt(building.type, state.empires[empire].house).length) return 'Nobody is trained here';
+      if (!trainsAt(building.type, state.empires[empire].house, building.tribe).length) return 'Nobody is trained here';
       return place(state, c) ?? (isGiven(c.targetId) && !state.entities.has(c.targetId) ? NOTHING : null);
     },
     run(state, empire, building, c) {
@@ -162,6 +171,9 @@ const NOT_YOURS = 'You can only command your own people';
 
 const unitsIn = (state, empire, ids) => [...new Set(Array.isArray(ids) ? ids : [])].map((id) => state.entities.get(id))
   .filter((u) => u?.kind === 'unit' && u.empire === empire && !u.down);
+// Whom an order is for. The alarm names nobody and means every villager.
+const calledBy = (state, { type, empire, ids }) => (ORDERS[type].needs === 'units or all villagers' && ids === undefined
+  ? [...state.entities.values()].filter((u) => u.type === 'villager' && u.empire === empire) : unitsIn(state, empire, ids));
 
 function halt(u) {
   u.order = null;
@@ -173,7 +185,7 @@ function halt(u) {
 // not held against it, so that a button can ask before people or a place are chosen.
 function refusalOf(state, command, asking) {
   const { type, empire, ids, buildingId } = command ?? {};
-  if (typeof type !== 'string' || !Object.hasOwn(ORDERS, type) || !Number.isInteger(empire) || !state.empires[empire]) return 'That order makes no sense';
+  if (typeof type !== 'string' || !Object.hasOwn(ORDERS, type) || !Number.isInteger(empire) || !state.empires[empire]) return NONSENSE;
   if (!state.empires[empire].alive) return 'Your empire has fallen';
   const { needs, check } = ORDERS[type];
   let who;
@@ -181,7 +193,9 @@ function refusalOf(state, command, asking) {
     who = state.entities.get(buildingId);
     if (who?.kind !== 'building') return 'Choose a building first';
     if (who.empire !== empire) return 'That building is not yours';
-  } else if (needs === 'units' && !(asking && ids === undefined)) {
+  } else if (needs === 'units or all villagers' && ids === undefined) {
+    who = calledBy(state, command);
+  } else if (needs?.startsWith('units') && !(asking && ids === undefined)) {
     who = unitsIn(state, empire, ids);
     if (!who.length) {
       const others = Array.isArray(ids) ? ids.map((id) => state.entities.get(id)).filter((u) => u?.kind === 'unit') : [];
@@ -204,18 +218,21 @@ function obey(state, command) {
   const { type, empire, ids, buildingId } = command;
   const { needs, run } = ORDERS[type];
   if (needs === 'building') return run(state, empire, state.entities.get(buildingId), command) ?? null;
-  const mine = unitsIn(state, empire, ids);
-  const before = mine.map((u) => u.order);
+  const mine = calledBy(state, command);
+  const before = mine.map(({ order, pace }) => ({ order, pace }));
+  for (const u of mine) u.pace = null; // the order may set another
   const reason = run(state, empire, mine, command) ?? null;
   // A new order ends whatever a unit was fighting, fleeing from or guarding.
   if (needs) mine.forEach((u, i) => {
-    if (u.order === before[i] && type !== 'stop') return;
+    if (u.order === before[i].order && type !== 'stop') {
+      u.pace = before[i].pace;
+      return;
+    }
     u.foe = u.wall = u.post = u.resume = u.shun = null;
     u.astray = false;
     if (type !== 'attack') u.chase = null;
-    if (type !== 'attackMove') u.pace = null;
   });
-  const isMixed = needs === 'units' && ids.some((id) => { const u = state.entities.get(id); return u?.kind === 'unit' && u.empire !== empire; });
+  const isMixed = needs?.startsWith('units') && Array.isArray(ids) && ids.some((id) => { const u = state.entities.get(id); return u?.kind === 'unit' && u.empire !== empire; });
   return reason ?? (isMixed ? NOT_YOURS : null);
 }
 

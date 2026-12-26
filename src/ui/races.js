@@ -34,7 +34,7 @@ export function sharpContext(canvas, w, h) {
   return ctx;
 }
 
-export const paintType = (canvas, type, empire, house, w, h) => drawPortrait(sharpContext(canvas, w, h), type, empire, w, h, house);
+export const paintType = (canvas, type, empire, house, w, h, tribe) => drawPortrait(sharpContext(canvas, w, h), type, empire, w, h, house, tribe);
 
 // Fills the choice screen and returns open(), which offers the four races.
 export function raceChoice(game) {
@@ -72,7 +72,7 @@ export function raceChoice(game) {
     $('.who').textContent = WHO[house];
     $('.ability').innerHTML = `<b>${h.ability.name}</b> ${h.ability.text}`;
     $('.town').innerHTML = `<b>${h.town.name}</b> ${h.town.text}`;
-    const only = [['Troop', h.troop], ['Building', h.special], ...h.turrets.map((t) => ['Turret', t]), ['Wall', 'wall']];
+    const only = [['Troop', h.troop], ['Elite', h.elite], ['Building', h.special], ...h.turrets.map((t) => ['Turret', t]), ['Wall', 'wall']];
     $('.only').innerHTML = only.map(([what, type]) => `<li><canvas aria-hidden="true"></canvas><small>${what}</small><b>${nameOf(type, house)}</b>
       <span>${type === 'wall' ? WALLS[house] : (TIPS[type][2] ?? TIPS[type][0])}</span></li>`).join('');
     [...$('.only').querySelectorAll('canvas')].forEach((c, i) => paintType(c, only[i][1], 0, house, 62, 54));

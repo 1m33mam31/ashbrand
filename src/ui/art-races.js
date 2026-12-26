@@ -5,7 +5,7 @@ import {
   anvil, arch, at, bark, beam, bonewall, canopy, cracks, dome, door, gateway, hang, lancet, lantern, moss, pile, plane, plates,
   rack, shape, skull, spike, spire, standard, target, tent, trunk, vault, wheel, wing,
 } from './art-kit.js';
-import { market, post } from './art-trade.js';
+import { lodge, market, post, works } from './art-trade.js';
 
 const TRIM = [pale(STONE, 0.25), pale(WHITE, 0.4), '#a58d6c', BONES];
 export const WALL = [STONE, WHITE, BARK, BLACK];
@@ -260,6 +260,57 @@ export function raceFarm(g, rng, house, done) {
       ink(g, [[a, b - h], [a, b - h + 8]], rng, 1.2);
     }
   }
+}
+// Silverleaf: pale tufts set apart in dark beds, never in a farm's furrows, with bundles of it hung up to dry.
+export function silverleaf(g, rng, house, done) {
+  const earth = ['#4b4844', '#625f58', '#3a4038', '#38333e'][house], grown = Math.max(0, (done - 0.25) / 0.75);
+  const p = { g, rng, shadow: false, limit: 200 }, edge = [iso(-1.45, -1.45), iso(1.45, -1.45), iso(1.45, 1.45), iso(-1.45, 1.45)];
+  fill(g, edge, earth);
+  g.save();
+  path(g, edge);
+  g.clip();
+  for (let i = 0; i < 130; i++) { const [x, y] = iso((rng() - 0.5) * 2.9, (rng() - 0.5) * 2.9); g.globalAlpha = 0.5; blob(g, x, y, 3 + rng() * 9, 1.5 + rng() * 3.5, rng() < 0.6 ? dark(earth, 0.45) : pale(earth, 0.14)); }
+  g.restore();
+  const last = Math.round(done * 9), kerb = (side, i) => (side ? [1.45, 1.45 - i * 0.32] : [-1.45 + i * 0.32, 1.45]);
+  const spots = [];
+  for (let i = 0; i < 6; i++) for (let k = 0; k < 6; k++) {
+    const x = -1.26 + k * 0.47 + (i % 2) * 0.18 + (rng() - 0.5) * 0.08, y = -1.2 + i * 0.48 + (rng() - 0.5) * 0.08;
+    if (Math.hypot(x - 0.1, y - 0.2) > 0.3) spots.push([x, y]);
+  }
+  for (const [x, y] of spots.sort((a, b) => a[0] + a[1] - b[0] - b[1])) {
+    const [a, b] = iso(x, y);
+    blob(g, a, b + 0.5, 9.5, 4.8, dark(earth, 0.6));
+    blob(g, a - 0.6, b - 0.4, 8, 3.6, pale(earth, 0.1));
+    if (grown <= 0) continue;
+    const k = (0.35 + grown * 0.65) * (0.85 + rng() * 0.3), n = 7;
+    for (const j of [0, 6, 1, 5, 2, 4, 3]) { // the outer leaves first, the upright one last
+      const t = (j - (n - 1) / 2) / 3, l = (14 - Math.abs(t) * 3.4 + rng() * 2.6) * k, u = Math.sin(t * 1.15), v = Math.cos(t * 1.15), w = 2.5 * k;
+      const tip = [a + u * l, b - v * l], mid = [a + u * l * 0.55, b - v * l * 0.55];
+      const leaf = [[a, b], [mid[0] - v * w, mid[1] - u * w], tip, [mid[0] + v * w, mid[1] + u * w]];
+      path(g, leaf); g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
+      fill(g, leaf, t > 0.4 ? '#6f828d' : t > 0 ? '#93a5ad' : '#b7c6cb');
+      fill(g, [[a, b], leaf[1], tip], t > 0.4 ? '#8b9ea8' : '#dde8ea');
+    }
+    if (grown > 0.8 && rng() < 0.4) { blob(g, a, b - 15 * k, 2.5, 2.7, INK); blob(g, a, b - 15 * k, 1.6, 1.8, '#f4fbff'); }
+  }
+  for (const side of [0, 1]) for (let i = 0; i <= last; i++) {
+    const [x, y] = kerb(side, i);
+    if (side === 0 && (i === 4 || i === 5)) continue;
+    if (house === HUMAN) { if (i % 3) solidStone(p, x, y, 3 + rng() * 3); else trunk(p, x, y, 0, [[0, -1], [0, 13]], 3.6, 2.8, IRON, false); }
+    else if (house === ANGEL) { solidStone(p, x, y, 4); if (i % 3 === 0) lantern(p, x, y, 5, house, 0.8); }
+    else if (house === ELF) { trunk(p, x, y, 0, [[-7, -1], [0, 7], [7, (side ? 9 : -3)]], 4.4, 2, BARK, false); if (i % 3 === 1) { blob(g, ...iso(x, y, 9), 4.6, 3, INK); blob(g, ...iso(x, y, 9.4), 3.6, 2.2, '#c9d4a8'); } }
+    else spike(p, x, y, 0, i % 3 ? 9 + rng() * 4 : 18, 4.4, i % 3 ? BONES : IRON);
+  }
+  if (done < 1) return;
+  const wood = TIMBER[house];
+  for (const s of [-1, 1]) trunk(p, 0.1 + s * 0.24, 0.2 - s * 0.24, 0, [[0, -1], [0, 30]], 3.8, 3, wood, false);
+  trunk(p, 0.1, 0.2, 29, [[-19, 0], [19, 0]], 3.4, 3, wood, false);
+  for (const d of [-11, 11]) { // drying upside down
+    const q = plane(p, 0.1, 0.2, 0);
+    for (const s of [-4, 4, 0]) { const l = [q(d, 28), q(d + s - 2.4, 17), q(d + s * 1.3, 11), q(d + s + 2.4, 17)]; path(g, l); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); fill(g, l, s > 0 ? '#a3b5be' : '#e6eff1'); }
+    limb(g, [q(d - 2, 25), q(d + 2, 25)], 2.2, '#8a5a3a');
+  }
+  symbolCloth(p, house, -3.2, 4.8 - 27);
 }
 function solidStone(p, x, y, h, tall) {
   const [a, b] = iso(x, y), k = tall ? h + 7 : h;
@@ -550,6 +601,6 @@ function ossuary(p, house) {
 }
 
 export const SPECIAL = { masons, shrine, grove, ossuary };
-export const COMMON = { barracks, market, post, forge };
+export const COMMON = { barracks, market, post, forge, works, lodge };
 export const HOMES = [null, angelHouse, elfHouse, undeadHouse];
 export const KEEPS = [null, angelKeep, elfKeep, undeadKeep];

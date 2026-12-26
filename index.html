@@ -42,6 +42,10 @@
       <button type="button" id="open-cards" aria-expanded="false" aria-controls="cards"><span>Cards</span> <b></b><kbd>D</kbd></button>
       <div class="meter xp"><i></i></div>
     </section>
+    <div id="refuge">
+      <button type="button" id="alarm" title="Every villager runs to shelter. Press twice."><i data-icon="bell"></i><span>Alarm</span><kbd>0</kbd></button>
+      <button type="button" id="call-back" title="Everyone leaves shelter and goes back to work. Shift and 0 does the same." hidden><i data-icon="leave"></i><span></span></button>
+    </div>
   </div>
 
   <section id="cards" class="parchment" aria-label="Cards" hidden>
@@ -87,7 +91,10 @@
 
   <section id="hero" aria-label="Your hero">
     <button type="button" class="face"><canvas></canvas><span class="life"><i></i></span><span class="sr"></span></button>
-    <button type="button" class="ability"><i class="sweep"></i><b></b><small></small><kbd>Q</kbd></button>
+    <div class="powers">
+      <button type="button" class="ability"><i class="sweep"></i><b></b><small></small><kbd>Q</kbd></button>
+      <button type="button" id="auto" role="switch" aria-checked="true" data-tip="auto">Auto <small></small></button>
+    </div>
     <div class="fallen parchment" hidden><p>Fallen. Send someone to their side, or pay.</p><button type="button" id="recover">Bring back <span></span></button></div>
   </section>
 
@@ -122,6 +129,11 @@
     <dt>Pinch</dt><dd>Zoom</dd>
     <dt>Small map</dt><dd>Tap it to open it large, then tap where you want to go</dd>
     <dt>Keep or barracks</dt><dd>Select it, then tap where its new people should go</dd>
+    <dt>Shelter</dt><dd>With villagers selected, tap it, then a keep, house or tower. Tap it twice for the nearest.</dd>
+    <dt>Alarm</dt><dd>Tap it twice and every villager hides. Return sends them back to work.</dd>
+    <dt>Free village</dt><dd>Tap it to build a lodge and win its people over</dd>
+    <dt>Auto</dt><dd>When on, your hero uses the ability alone in a fight</dd>
+    <dt>Formation</dt><dd>With soldiers selected, swipe the buttons to choose how they walk</dd>
     <dt>Build</dt><dd>Swipe the buttons sideways for more. Tap one, then tap the land. Hold one to read about it.</dd>
     <dt>Full screen</dt><dd>On an iPhone, share this page to your Home Screen and open it from there</dd>
     <dt>Deselect</dt><dd>Lets go of whoever is selected</dd>
@@ -130,11 +142,14 @@
     <dt>Left-click or drag</dt><dd>Select your people</dd>
     <dt>Right-click</dt><dd>Move, gather, build, repair or attack</dd>
     <dt>Hold right and drag</dt><dd>Pull the map. The screen edge and arrows move it too, the wheel zooms.</dd>
-    <dt><kbd>Q</kbd></dt><dd>Your hero’s special ability</dd>
+    <dt><kbd>Q</kbd> <kbd>D</kbd></dt><dd>Your hero’s ability (with Auto on, the hero uses it alone), and your cards</dd>
     <dt><kbd>A</kbd> then click</dt><dd>March, fighting whoever is in the way</dd>
     <dt><kbd>S</kbd> <kbd>G</kbd></dt><dd>Stop, or hold your ground</dd>
+    <dt><kbd>C</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>Z</kbd> <kbd>I</kbd> <kbd>M</kbd></dt><dd>Soldiers form a line, wedge, spread, column, square or crescent. The same key again: a loose group.</dd>
+    <dt><kbd>C</kbd> then click</dt><dd>Selected villagers hide in a keep, house or tower. Press it twice for the nearest.</dd>
+    <dt><kbd>0</kbd> <kbd>0</kbd></dt><dd>Alarm: every villager hides. <kbd>Shift</kbd>+<kbd>0</kbd> sends them back.</dd>
+    <dt>Free village</dt><dd>Click it to build a lodge and win its people over</dd>
     <dt><kbd>M</kbd> <kbd>R</kbd> <kbd>Del</kbd></dt><dd>Move, repair or demolish the selected building</dd>
-    <dt><kbd>D</kbd></dt><dd>Your cards: free help, earned with experience</dd>
     <dt><kbd>.</kbd> <kbd>,</kbd> <kbd>U</kbd></dt><dd>Next idle villager, next idle soldier, whole army</dd>
     <dt><kbd>K</kbd> <kbd>J</kbd></dt><dd>Back to the keep, or to the last alarm</dd>
     <dt><kbd>Shift</kbd>+<kbd>1</kbd> to <kbd>9</kbd></dt><dd>Save a group. The number alone recalls it.</dd>
@@ -144,9 +159,10 @@
     <h2 id="ages-title">The four ages</h2>
     <p>Gather the price, select your keep and pick one of two gifts. Training uses the same food, so save some up.</p>
     <ol></ol>
+    <div class="switches"><label><input type="checkbox" id="sound"> Sound</label><label><input type="checkbox" id="music"> Music</label></div>
   </section>
   </div>
-  <button type="button" class="primary">Start</button>
+  <button type="button" class="primary" autofocus>Start</button>
 </dialog>
 
 <dialog id="races" aria-labelledby="races-title">

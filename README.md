@@ -10,33 +10,51 @@ A dark fantasy real-time strategy game that runs in your browser. Build a town, 
 
 You can build anywhere, in any layout. Each race's town has its own power, wherever you put things.
 
-| Race | Hero | Town | Special soldier |
-|---|---|---|---|
-| **Humans** | Brannoch Vael, the Gravedigger | Every house makes your workplaces faster | Greatblade: hits three enemies a swing |
-| **Angels** | Leeseo Marrow, the Lantern Saint | Every building sheds light that heals your people | Wingshield: halves arrow damage nearby |
-| **Elves** | Sana Sedge, the Marsh Wolf | Buildings grow by themselves and move for free | Stagrider: fast, heals with every kill |
-| **Undead** | Lucen Vire, the Pale Prince | Every crypt digs up free villagers | Hollowed: cheap, rises once after dying |
+| Race | Hero | Town | Special soldier | Elite soldier |
+|---|---|---|---|---|
+| **Humans** | Brannoch Vael, the Gravedigger | Every house makes your workplaces faster | Greatblade: hits three enemies a swing | Arbalest: bolts that no armour stops |
+| **Angels** | Leeseo Marrow, the Lantern Saint | Every building sheds light that heals your people | Wingshield: halves arrow damage nearby | Seraph: each blow mends friends beside her |
+| **Elves** | Sana Sedge, the Marsh Wolf | Buildings grow by themselves and move for free | Stagrider: fast, heals with every kill | Fen Wolf: stronger in a pack |
+| **Undead** | Lucen Vire, the Pale Prince | Every crypt digs up free villagers | Hollowed: cheap, rises once after dying | Wraith: heals as it strikes |
 
-Every race also has infantry, archers or mages, cavalry, healers, rams, its own wall, two turrets and a building nobody else has.
+Every race also has infantry, spearmen, archers or mages, cavalry, healers, rams, catapults, its own wall and a building nobody else has.
+
+A watchtower can become one of three turrets, different for each race:
+
+| Race | Turrets |
+|---|---|
+| Humans | Skewer, Dragon Mouth, Repeater |
+| Angels | Dirge Bell, Sunlance, Halo Spire |
+| Elves | Thornspire, Hive Tree, Spore Cap |
+| Undead | Pyre, Soul Well, Dread Totem |
+
+Four **free villages** lie on the map. Build a lodge at one and its people join you: the slow, tough Stonekin, the Crowfolk archers or the Tuskfolk riders. Up to eight of them fight for each lodge, they need no houses, and the lodge helps all your people a little while it stands.
 
 ![The four towns](docs/images/towns.jpg)
 
 ## How to play
 
 1. Send your hero to hunt deer (right-click one), and your villagers to gather food, wood and silver.
-2. Build houses for more people (up to 120, villagers and soldiers together), and a **barracks**, which trains every kind of soldier.
+2. Build houses for more people (up to 200, villagers and soldiers together), and a **barracks**, which trains every kind of soldier.
 3. Reach new **ages** at your keep. Each one unlocks more and lets you pick a gift. The box at the top left shows what the next one costs: first 500 food, then 900 food and 500 silver, then 1300 food and 900 silver. Rivals get there at about 5, 10 and 19 minutes, and start to march at about 9.
 4. Fighting and building earn **cards** that send you villagers, goods or soldiers.
-5. Use the forge and market for upgrades, claim trading posts and open treasures.
-6. Destroy the rival keeps before they destroy yours.
+5. Use the forge and market for upgrades, claim trading posts and open treasures. Farms and silverleaf fields never run out, and in the last age the great works makes food, wood or silver by itself.
+6. When raiders come, send your villagers into a keep, house or tower. A keep or tower with people inside hits harder.
+7. Destroy the rival keeps before they destroy yours.
 
 | Control | Does |
 |---|---|
 | Left-click, or drag a box | Select |
 | Right-click | Move, attack, gather, build or repair |
 | Hold right-click and drag | Move the map (also the screen edge, arrow keys or the small map) |
-| Q | Your hero's special ability |
+| Q | Your hero's special ability. With the Auto switch beside it on, as it is at first, the hero uses it alone in a fight |
 | D | Cards |
+| A, then click | March, fighting whoever is in the way |
+| C, E, R, Z, I, M with soldiers | Form a line, wedge, spread, column, square or crescent. The same key again: a loose group |
+| C with villagers, then click | Hide in a keep, house or tower. Press C twice for the nearest |
+| 0 twice | Alarm: every villager hides |
+| Shift+0 | Everyone goes back to work |
+| Click a free village | Build a lodge there |
 | Space | Pause; you can still give orders |
 
 On a phone or tablet, open the same link. It works upright, but on its side you see more. On an iPhone, add it to your Home Screen to play without the browser bars.
@@ -50,8 +68,15 @@ On a phone or tablet, open the same link. It works upright, but on its side you 
 | Select the keep or barracks, then tap | Choose where its new people go |
 | Tap the small map | Open it large, then tap where you want to look |
 | Build, a building, then the land | Build there; drag for a wall |
+| Shelter, then a building | Selected villagers hide there. Tap Shelter twice for the nearest |
+| Alarm, twice | Every villager hides. Return sends them back to work |
+| Group, Line, Wedge, Spread, Column, Square, Crescent | How the selected soldiers walk; swipe the buttons for more |
+| Auto | Your hero uses the ability alone in a fight |
+| Tap a free village | Build a lodge there |
 | Hold a button | Read what it does |
 | Deselect | Let go of whoever is selected |
+
+Sound and music are made by the game itself. Switch them off on the Controls page.
 
 Every button shows its own key. The War orders list in the game walks you through your first match.
 

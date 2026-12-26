@@ -2,14 +2,14 @@ import { BUILDINGS, HERO_AURA, HOUSES, UNITS, buildingOf } from '../sim/data.js'
 import { isInspired } from '../sim/economy.js';
 import { makeRng } from '../sim/map.js';
 import { canSee } from '../sim/sight.js';
-import { BLOOD, BONE, EMPIRES, INK, beginFrame, cached, dark, fill, hash, hatch, iso, limb, markOn, mix, newCanvas, path, symbol } from './art.js';
-import { buildingHeight, buildingOutline, drawBuilding, spriteOf } from './art-buildings.js';
-import { bodyMark, drawBeam, drawEvent, drawFire, drawImpact, drawShot, drawToll, groundMark, standing } from './art-effects.js';
+import { BLOOD, BONE, EMPIRES, INK, beginFrame, blob, cached, dark, fill, hash, hatch, iso, limb, markOn, mix, newCanvas, path, symbol } from './art.js';
+import { buildingHeight, buildingOutline, drawBuilding, isField, spriteOf, villageLife } from './art-buildings.js';
+import { bodyMark, drawAura, drawBeam, drawEvent, drawFire, drawImpact, drawShot, drawToll, groundMark, standing } from './art-effects.js';
 import { drawFog, drawGround, drawTone } from './art-ground.js';
 import { TREES, TREE_SIZES, berrySprite, deerSprite, mineSprite, planRuins, ruinSprite, treeSprite } from './art-nature.js';
 import { paintCaptain } from './art-portraits.js';
 import { sightVeil } from './art-sight.js';
-import { poolSprite, stoneSprite, streetSprite, treasureSprite, yardSprite } from './art-trade.js';
+import { poolSprite, stoneSprite, streetSprite, treasureSprite, villageSprite, yardSprite } from './art-trade.js';
 import { ANIMS, STRIDE, bust, unitSprite } from './art-units.js';
 
 export { EMPIRES };
@@ -63,11 +63,18 @@ const SHAPES = {
   cavalry: box(-25, -74, 36, 6),
   bloodrider: box(-25, -82, 38, 6),
   ram: box(-36, -72, 38, 24),
+  catapult: box(-46, -78, 42, 24),
+  seraph: box(-22, -72, 24, 4),
+  wolf: box(-34, -50, 40, 6),
+  wraith: box(-18, -70, 24, 4),
+  stonekin: box(-32, -62, 32, 6),
+  tuskrider: box(-38, -82, 42, 6),
   tree: [[-9, 7], [-8, -28], [-24, -40], [-16, -72], [0, -88], [16, -72], [24, -40], [8, -28], [9, 7]],
   berries: box(-27, -27, 27, 13),
   deer: box(-19, -46, 28, 5),
   stone: box(-13, -66, 13, 6),
   treasure: box(-30, -34, 32, 15),
+  village: [[-86, 8], [-84, -34], [-46, -52], [-26, -92], [22, -92], [44, -56], [86, -44], [90, 6], [0, 48]],
   mine: [[-34, 10], [-30, -22], [-8, -42], [14, -48], [32, -22], [34, 10], [4, 19]],
 };
 function within(pts, x, y) {
@@ -103,16 +110,21 @@ export function pick(state, cam, sx, sy, ui, { skipUnits = false } = {}) {
     const p = place(e, ui);
     const s = toScreen(cam, p.x, p.y);
     if (!hits(e, (sx - s.x) / cam.zoom, (sy - s.y) / cam.zoom, cam.zoom, houseOf(state, e.empire))) continue;
-    const score = p.x + p.y + (e.kind === 'unit' ? 1e6 : e.type === 'farm' ? -1e6 : 0);
+    const score = p.x + p.y + (e.kind === 'unit' ? 1e6 : isField(e.type) ? -1e6 : 0);
     if (score > rank) [best, rank] = [e, score];
   }
-  for (const [kind, marks] of [['stone', state.stones], ['treasure', state.treasures]]) for (const m of marks ?? []) {
+  for (const [kind, marks] of marksOf(state)) for (const m of marks ?? []) {
     const c = middle(kind, m), s = toScreen(cam, c.x, c.y), dx = (sx - s.x) / cam.zoom, dy = (sy - s.y) / cam.zoom;
-    const isOver = kind === 'stone' ? Math.abs(dx) / 32 + Math.abs(dy) / 16 <= 2 || within(SHAPES.stone, dx, dy) : within(SHAPES.treasure, dx, dy);
-    if (!isOver || c.x + c.y <= rank || !seenTile(state, ui, m) || (kind === 'stone' && isTaken(state, m))) continue;
+    const isOver = kind === 'stone' ? Math.abs(dx) / 32 + Math.abs(dy) / 16 <= 2 || within(SHAPES.stone, dx, dy)
+      : kind === 'village' ? Math.abs(dx) / 32 + Math.abs(dy) / 16 <= 3 || within(SHAPES.village, dx, dy) : within(SHAPES.treasure, dx, dy);
+    if (!isOver || c.x + c.y <= rank || !seenTile(state, ui, m) || isTaken(state, kind, m)) continue;
     [best, rank] = [{ kind, ...m }, c.x + c.y];
   }
-  if (best && best.type !== 'farm') return best;
+  if (best?.kind === 'village') { // one's own fallen lodge comes first: it can be raised again
+    const old = state.rubble?.find((r) => r.type === 'lodge' && r.empire === ME && r.x === best.x && r.y === best.y);
+    if (old) return { kind: 'rubble', ...old };
+  }
+  if (best && !isField(best.type)) return best;
   const t = toTile(cam, sx, sy);
   for (const r of state.rubble ?? []) {
     const { size } = BUILDINGS[r.type];
@@ -120,14 +132,16 @@ export function pick(state, cam, sx, sy, ui, { skipUnits = false } = {}) {
   }
   return best;
 }
-// Way stones cover two tiles by two, like the post that may stand on them; a treasure lies on one.
-const middle = (kind, m) => (kind === 'stone' ? { x: m.x + 0.5, y: m.y + 0.5 } : m);
-const isTaken = (state, stone) => { for (const e of state.entities.values()) if (e.type === 'post' && e.x === stone.x && e.y === stone.y) return true; return false; };
+// Way stones cover two tiles by two and villages three by three, like what may be built on them; a treasure lies on one.
+const marksOf = (state) => [['stone', state.stones], ['village', state.villages], ['treasure', state.treasures]];
+const middle = (kind, m) => { const half = kind === 'stone' ? 0.5 : kind === 'village' ? 1 : 0; return { x: m.x + half, y: m.y + half }; };
+const TAKES = { stone: 'post', village: 'lodge' };
+const isTaken = (state, kind, m) => { if (TAKES[kind]) for (const e of state.entities.values()) if (e.type === TAKES[kind] && e.x === m.x && e.y === m.y) return true; return false; };
 const seenTile = (state, ui, { x, y }, least = 1) => ui?.reveal || !state.sight || state.sight[ME][Math.round(y) * state.map.size + Math.round(x)] >= least;
 
 // ---- how each thing looks right now ------------------------------------
 const facing = new WeakMap();
-const WORK = { tree: 'chop', mine: 'mine', berries: 'pick', deer: 'carve', farm: 'farm', grove: 'chop' };
+const WORK = { tree: 'chop', mine: 'mine', berries: 'pick', deer: 'carve', farm: 'farm', silverleaf: 'farm', grove: 'chop' };
 const isOn = (state, until) => until > state.tick;
 function unitLook(e, x, y, state, ui, clock) {
   let f = facing.get(e);
@@ -203,7 +217,7 @@ function brackets(ctx, x, y, half, colour, w) {
     }
   }
 }
-const RADIUS = { villager: 14, hero: 26, foot: 16, cavalry: 27, bloodrider: 27, ram: 38, tree: 18, berries: 29, deer: 21, mine: 36 };
+const RADIUS = { villager: 14, hero: 26, foot: 16, cavalry: 27, bloodrider: 27, ram: 38, catapult: 38, stonekin: 25, seraph: 20, wolf: 24, wraith: 18, tuskrider: 30, tree: 18, berries: 29, deer: 21, mine: 36 };
 function circle(ctx, e, x, y, colour, w, alpha) {
   if (e.kind === 'building') brackets(ctx, x, y, BUILDINGS[e.type].size / 2 + 0.06, colour, w);
   else ring(ctx, x, y + 1, RADIUS[e.type] ?? RADIUS.foot, colour, w, alpha);
@@ -307,7 +321,7 @@ export function draw(ctx, state, cam, ui) {
       if (!seen(x, y, 300, 250, 100) || !visible(state, e, ui)) continue;
       const item = { e, x, y, key: c.x + c.y, house: houseOf(state, e.empire), high: buildingHeight(e.type, houseOf(state, e.empire)) };
       item.options = { now: calm ? 0 : now, tick, hurt: Math.max(0, 1 - e.hp / hpOf(e, item.house)), neighbours: wallish(e) ? neighboursOf(state, e) : 0, still: calm, mending: mended.has(e.id), age: state.empires?.[e.empire]?.age ?? 0 };
-      if (e.type === 'farm') flat.push(item);
+      if (isField(e.type)) flat.push(item);
       else { list.push(item); tall.push(item); }
     } else if (seen(x, y, 90, 100, 40)) {
       if (e.kind === 'unit') {
@@ -334,10 +348,10 @@ export function draw(ctx, state, cam, ui) {
     const x = (r.x - r.y) * 32, y = (r.x + r.y) * 16;
     if (seen(x, y, 90, 100, 40) && seenTile(state, ui, r)) list.push({ x, y, s: ruinSprite(r.kind, r.variant, scale), key: r.x + r.y });
   }
-  for (const [kind, marks] of [['stone', state.stones], ['treasure', state.treasures]]) for (const m of marks ?? []) {
+  for (const [kind, marks] of marksOf(state)) for (const m of marks ?? []) {
     const c = middle(kind, m), x = (c.x - c.y) * 32, y = (c.x + c.y) * 16;
-    if (!seen(x, y, 60, 80, 40) || !seenTile(state, ui, m) || (kind === 'stone' && isTaken(state, m))) continue;
-    list.push({ mark: m, kind, x, y, key: c.x + c.y, s: kind === 'stone' ? stoneSprite(scale) : treasureSprite(Object.keys(m.gives ?? {})[0] ?? 'silver', m.opening > 0 ? 1 : 0, scale) });
+    if (!seen(x, y, 130, 120, 70) || !seenTile(state, ui, m) || isTaken(state, kind, m)) continue;
+    list.push({ mark: m, kind, x, y, key: c.x + c.y, s: kind === 'stone' ? stoneSprite(scale) : kind === 'village' ? villageSprite(m.tribe ?? 0, scale) : treasureSprite(Object.keys(m.gives ?? {})[0] ?? 'silver', m.opening > 0 ? 1 : 0, scale) });
   }
   list.sort((a, b) => a.key - b.key);
 
@@ -347,6 +361,7 @@ export function draw(ctx, state, cam, ui) {
   ctx.imageSmoothingEnabled = false; // far cheaper to draw, and a gradient this soft shows no steps
   for (const i of tall) if (i.house === 1 && !wallish(i.e) && !(i.e.progress < 1)) put(ctx, poolSprite(), i.x, i.y, { keep: 2.6, house: 1.8 }[i.e.type] ?? 1.3);
   ctx.imageSmoothingEnabled = true;
+  for (const i of tall) if (auraOf(i.e.type) && !(i.e.progress < 1)) drawAura(ctx, i.e.type, i.x, i.y, (auraOf(i.e.type) + 1) * 45.25, calm ? 0 : now);
   for (const i of flat) paintBuilding(ctx, i.e, i.house, i.x, i.y, i.options);
   for (const r of state.rubble ?? []) {
     const half = (BUILDINGS[r.type].size - 1) / 2;
@@ -359,21 +374,24 @@ export function draw(ctx, state, cam, ui) {
   for (const f of state.fires ?? []) if (seenTile(state, ui, f, 2)) drawFire(ctx, f, tick, houseOf(state, f.empire), calm ? 0 : now, scale);
   ctx.globalAlpha = 0.42;
   for (const i of list) {
+    ctx.imageSmoothingEnabled = !(people.length > 300 && i.e?.kind === 'unit'); // coarser in a great crowd, where drawing them soft costs a fifth of the frame
     putShadow(ctx, i.s ?? spriteOf(i.e, i.house, scale, i.options), i.x, i.y);
   }
   ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = true;
   for (const i of people) {
     const { e } = i;
     if (e.empire !== ME) standing(ctx, i.house, i.x, i.y + 1, RADIUS[e.type] ?? RADIUS.foot, scale);
     if (e.buffs) for (const name of ['slowed', 'hunt', 'vow', 'redHour']) if (isOn(state, e.buffs[name])) groundMark(ctx, name, i.x, i.y + 1, (RADIUS[e.type] ?? RADIUS.foot) * 1.3, now, scale, calm);
   }
   for (const i of tall) if (i.e.type === 'bell' && tick - i.e.hitAt < 30) drawToll(ctx, i.x, i.y, (tick - i.e.hitAt) / 30, (BUILDINGS.bell.range + 1) * 45.25, calm);
+  for (const i of tall) if (i.e.type === 'dread' && tick - i.e.hitAt < 30) drawToll(ctx, i.x, i.y, (tick - i.e.hitAt) / 30, (BUILDINGS.dread.range + 1) * 45.25, calm, ['#e3c4ff', '#8f55d8']);
   for (const i of tall) if (ui.ranges?.has(i.e.id) && BUILDINGS[i.e.type].range) reach(ctx, i, hint);
   for (const i of [...flat, ...list]) {
     if (i.mark) {
       const chosen = ui.selected?.has(i.mark.id);
       if (!chosen && ui.hover !== i.mark.id) continue;
-      if (i.kind === 'stone') brackets(ctx, i.x, i.y, 1.06, chosen ? '#e8382f' : BONE, 2 * hint);
+      if (i.kind !== 'treasure') brackets(ctx, i.x, i.y, i.kind === 'stone' ? 1.06 : 1.56, chosen ? '#e8382f' : BONE, 2 * hint);
       else ring(ctx, i.x, i.y + 1, 26, chosen ? '#e8382f' : BONE, 2 * hint);
     }
     if (!i.e) continue;
@@ -414,7 +432,10 @@ export function draw(ctx, state, cam, ui) {
     while (next < dying.length && dying[next].key <= i.key) fallen(ctx, dying[next++], scale, calm);
     const e = i.e;
     if (i.options) { paintBuilding(ctx, e, i.house, i.x, i.y, i.options); continue; }
+    ctx.imageSmoothingEnabled = !(e?.kind === 'unit' && Math.abs(i.s.img.width - i.s.w * scale) < 0.01); // drawn at its own size on whole pixels, blending changes nothing and costs a crowd dear
     putFlipped(ctx, i.s, i.x, i.y, i.left);
+    ctx.imageSmoothingEnabled = true;
+    if (i.kind === 'village') { ctx.save(); ctx.translate(i.x, i.y); villageLife(ctx, i.mark.id ?? 0, scale, now, calm); ctx.restore(); }
     if (!e) continue;
     if (e.kind === 'unit') {
       if (tick - (e.hurtAt ?? -99) < 3) { // a blink of light where it hurts
@@ -465,7 +486,7 @@ export function draw(ctx, state, cam, ui) {
     if (!e || e.kind === 'resource') continue;
     const chosen = ui.selected?.has(e.id);
     const isHouse = e.kind === 'building';
-    const up = isHouse ? (e.progress >= 1 || e.type === 'farm' ? i.high : 30 + e.progress * i.high) + 12 : tallness(e.type) + 8;
+    const up = isHouse ? (e.progress >= 1 || isField(e.type) ? i.high : 30 + e.progress * i.high) + 12 : tallness(e.type) + 8;
     const wide = isHouse ? Math.max(30, BUILDINGS[e.type].size * 24) : e.type === 'hero' ? 38 : 19;
     if (isHouse && e.progress < 1) bars.push([i.x, i.y - up, wide, e.progress, '#d8b46a']);
     else if (e.upgrade) bars.push([i.x, i.y - up, wide, 1 - e.upgrade.ticksLeft / BUILDINGS[e.upgrade.to].upgradeTicks, '#d8b46a']);
@@ -473,6 +494,7 @@ export function draw(ctx, state, cam, ui) {
       const share = isHouse ? 1 - i.options.hurt : e.hp / UNITS[e.type].hp;
       bars.push([i.x, i.y - up, wide, share, e.empire !== ME ? '#e0412f' : share > 0.6 ? '#9cb26a' : share > 0.3 ? '#dc9a3c' : '#f07a28']);
     }
+    if (e.inside?.length) sheltered(ctx, i.x - (e.empire === ME ? 6 : 0) * hint, i.y - up - 13 * hint, e.empire === ME ? e.inside.length : 0, hint);
     if (chosen && e.rally) {
       const x = (e.rally.x - e.rally.y) * 32, y = (e.rally.x + e.rally.y) * 16;
       ctx.setLineDash([5, 6]);
@@ -499,7 +521,7 @@ export function draw(ctx, state, cam, ui) {
     ctx.lineWidth = 2 * hint;
     path(ctx, base);
     ctx.stroke();
-    const { s, w, h, up } = ghostOf(p.building, mineHouse, scale, bad, p.neighbours ?? 0);
+    const { s, w, h, up } = ghostOf(p.building, mineHouse, scale, bad, p.neighbours ?? 0, state.villages?.find((v) => v.x === p.x && v.y === p.y)?.tribe);
     ctx.globalAlpha = alpha;
     ctx.drawImage(s, x - w / 2, y - up, w, h);
     ctx.globalAlpha = 1;
@@ -546,7 +568,7 @@ export function draw(ctx, state, cam, ui) {
 }
 
 const hpOf = (e, house) => (e.kind === 'unit' ? UNITS[e.type] : buildingOf(e.type, house)).hp;
-const TALL = { hero: 76, villager: 39, cavalry: 74, bloodrider: 82, ram: 62, mage: 60, healer: 56 };
+const TALL = { hero: 76, villager: 39, cavalry: 74, bloodrider: 82, ram: 62, mage: 60, healer: 56, spearman: 56, catapult: 80, arbalest: 54, seraph: 84, wolf: 52, wraith: 72, stonekin: 64, crowfolk: 56, tuskrider: 82 };
 const tallness = (type) => TALL[type] ?? 50;
 let latest = null; // the interface's state at the last drawing, for the minimap's pings
 
@@ -555,7 +577,7 @@ const heights = new WeakMap(); // shot -> pixels
 function muzzle(state, s) {
   if (!heights.has(s)) {
     const { x, y } = s.from;
-    let high = s.type === 'spark' ? 46 : 26;
+    let high = s.unit === 'catapult' ? 70 : s.type === 'spark' ? 46 : 26;
     for (const b of state.entities.values()) {
       if (b.kind !== 'building' || !BUILDINGS[b.type].range) continue;
       const half = (BUILDINGS[b.type].size - 1) / 2;
@@ -571,7 +593,7 @@ let flying = new Map(), struck = [], flyingIn = null;
 function landed(state, ui, now) {
   if (flyingIn !== state) { flyingIn = state; flying = new Map(); struck = []; }
   const current = new Map((state.shots ?? []).map((s) => [s.id, s]));
-  for (const [id, s] of flying) if (!current.has(id) && s.type !== 'bolt' && seenTile(state, ui, s.to, 2)) struck.push({ id, type: s.type, house: houseOf(state, s.empire), x: s.to.x, y: s.to.y, at: now });
+  for (const [id, s] of flying) if (!current.has(id) && s.type !== 'bolt' && seenTile(state, ui, s.to, 2)) struck.push({ id, type: s.type, unit: s.unit, house: houseOf(state, s.empire), x: s.to.x, y: s.to.y, at: now });
   flying = current;
   return struck = struck.filter((h) => now - h.at < 700 && now >= h.at).slice(-60);
 }
@@ -594,7 +616,7 @@ function fallen(ctx, d, scale, calm) {
   ctx.globalAlpha = Math.min(1, (1 - d.t) * 1.9);
   ctx.translate(d.x, d.y);
   ctx.scale(d.left ? -1 : 1, 1);
-  if (d.type === 'ram') { ctx.rotate(over * 0.12); ctx.scale(1, 1 - over * 0.45); } else ctx.rotate(-over * 1.45);
+  if (d.type === 'ram' || d.type === 'catapult') { ctx.rotate(over * 0.12); ctx.scale(1, 1 - over * 0.45); } else ctx.rotate(-over * 1.45);
   put(ctx, s, 0, 0);
   ctx.restore();
 }
@@ -613,6 +635,22 @@ function streets(ctx, tall, scale) {
   }
 }
 
+// People inside: a lit window with a head in it, and for one's own how many.
+function sheltered(ctx, x, y, n, hint) {
+  const k = hint, w = n ? 9 + 7.5 * String(n).length : 0;
+  ctx.fillStyle = INK;
+  ctx.fillRect(x - 7 * k, y - 7 * k, (14 + w) * k, 15 * k);
+  ctx.fillStyle = '#ffc552';
+  ctx.fillRect(x - 5.4 * k, y - 5.4 * k, 10.8 * k, 11.8 * k);
+  blob(ctx, x, y - 1.2 * k, 2.6 * k, 2.8 * k, INK);
+  fill(ctx, [[-4.4, 6.4], [-3.4, 2.2], [3.4, 2.2], [4.4, 6.4]].map(([a, b]) => [x + a * k, y + b * k]), INK);
+  if (!n) return;
+  ctx.textAlign = 'left';
+  ctx.font = `600 ${14 * k}px Grenze, Georgia, serif`;
+  ctx.fillStyle = '#ffe6ad';
+  ctx.fillText(n, x + 8.5 * k, y + 5.2 * k);
+}
+const auraOf = (type) => (BUILDINGS[type]?.guards ?? BUILDINGS[type]?.weakens)?.range;
 function reach(ctx, i, hint) {
   const { range, minRange } = BUILDINGS[i.e.type];
   const size = BUILDINGS[i.e.type].size / 2;
@@ -625,6 +663,8 @@ function reach(ctx, i, hint) {
   ctx.setLineDash([16, 8]);
   ring(ctx, i.x, i.y, (range + size) * 45.25, mix(EMPIRES[i.house].colour, '#ffffff', 0.35), 2 * hint, 0.9);
   if (minRange) ring(ctx, i.x, i.y, (minRange + size) * 45.25, '#ff7a5a', 1.6 * hint, 0.9);
+  const aura = auraOf(i.e.type); // where it guards or unnerves, beside where it strikes
+  if (aura) { ctx.setLineDash([3, 9]); ring(ctx, i.x, i.y, (aura + size) * 45.25, i.e.type === 'halo' ? '#ffdc8c' : '#c79af0', 2.4 * hint, 0.9); }
   ctx.setLineDash([]);
 }
 
@@ -678,16 +718,16 @@ function leaving(ctx, old, ghost, hint, now) {
 }
 
 // The outline of something not built yet, painted once per look.
-function ghostOf(type, house, scale, bad, neighbours) {
+function ghostOf(type, house, scale, bad, neighbours, tribe = 0) {
   const { size } = BUILDINGS[type];
   const up = buildingHeight(type, house) + 40, w = size * 64 + 60, h = up + size * 16 + 30;
   const k = Math.min(2, Math.max(0.5, scale));
-  const { img } = cached(`ghost ${type} ${house} ${bad} ${neighbours} ${k}`, () => {
+  const { img } = cached(`ghost ${type}${tribe} ${house} ${bad} ${neighbours} ${k}`, () => {
     const img = newCanvas(w * k, h * k);
     const g = img.getContext('2d');
     g.setTransform(k, 0, 0, k, (w / 2) * k, up * k);
     g.lineJoin = g.lineCap = 'round';
-    drawBuilding(g, { type, id: 0, x: 0, y: 0, progress: 1, hp: 1, hitAt: -1e9, hurtAt: -1e9, aim: { x: 0, y: 1 }, queue: [] }, house, { now: 0, tick: 0, hurt: 0, neighbours, still: true });
+    drawBuilding(g, { type, tribe, id: 0, x: 0, y: 0, progress: 1, hp: 1, hitAt: -1e9, hurtAt: -1e9, aim: { x: 0, y: 1 }, queue: [] }, house, { now: 0, tick: 0, hurt: 0, neighbours, still: true });
     if (bad) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalCompositeOperation = 'source-atop';
@@ -850,6 +890,11 @@ export function drawMinimap(ctx, state, cam, w, h) {
     diamond(m.x + 0.5, m.y + 0.5, r * 2.1, '#fff3c8');
     if (!post) diamond(m.x + 0.5, m.y + 0.5, r * 0.95, INK);
   }
+  for (const m of state.villages ?? []) { // a small hut while nobody has won it
+    if (!seenTile(state, latest, m) || [...state.entities.values()].some((e) => e.type === 'lodge' && e.x === m.x && e.y === m.y && visible(state, e, latest))) continue;
+    const [px, py] = onMinimap(m.x + 1, m.y + 1, w, h);
+    for (const [s, c] of [[r * 2.9, INK], [r * 1.9, '#f0a868']]) fill(ctx, [[px - s, py + s * 0.8], [px - s, py - s * 0.1], [px, py - s], [px + s, py - s * 0.1], [px + s, py + s * 0.8]], c);
+  }
   for (const m of state.treasures ?? []) if (seenTile(state, latest, m)) {
     diamond(m.x, m.y, r * 1.9, INK);
     diamond(m.x, m.y, r * 1.2, '#ffb52e');
@@ -898,11 +943,12 @@ export function drawMinimap(ctx, state, cam, w, h) {
 
 // ---- portraits ---------------------------------------------------------
 const FRAMES = { // which part of the sprite fills the portrait: centre x, centre y, half width
-  farm: [0, -4, 92], tree: [0, -46, 54], berries: [0, -7, 32], deer: [3, -26, 35], mine: [0, -15, 42], stone: [0, -24, 46], treasure: [2, -8, 28],
+  farm: [0, -4, 92], silverleaf: [0, -4, 92], village: [0, -20, 96], tree: [0, -46, 54], berries: [0, -7, 32], deer: [3, -26, 35], mine: [0, -15, 42], stone: [0, -24, 46], treasure: [2, -8, 28],
 };
-export function drawPortrait(ctx, type, empire, w, h, house = empire ?? 0) {
+// `tribe` matters for a village and a lodge.
+export function drawPortrait(ctx, type, empire, w, h, house = empire ?? 0, tribe = 0) {
   const k = ctx.getTransform().a || 1;
-  const { img } = cached(`portrait ${type} ${house} ${w}x${h}@${k}`, () => {
+  const { img } = cached(`portrait ${type}${tribe} ${house} ${w}x${h}@${k}`, () => {
     const img = newCanvas(w * k, h * k);
     const g = img.getContext('2d');
     const rng = makeRng(4);
@@ -934,11 +980,11 @@ export function drawPortrait(ctx, type, empire, w, h, house = empire ?? 0) {
     g.scale(z, z);
     g.translate(-cx, -cy);
     if (tall) {
-      const { s, w: sw, h: sh, up } = ghostOf(type, house, 2, false, 0);
+      const { s, w: sw, h: sh, up } = ghostOf(type, house, 2, false, 0, tribe);
       g.drawImage(s, -sw / 2, -up, sw, sh);
       return { img };
     }
-    const s = { tree: () => treeSprite(8, 4), berries: () => berrySprite(0, 4), deer: () => deerSprite(0, 4), mine: () => mineSprite(0, 4), stone: () => stoneSprite(4), treasure: () => treasureSprite('silver', 0, 4) }[type]();
+    const s = { tree: () => treeSprite(8, 4), berries: () => berrySprite(0, 4), deer: () => deerSprite(0, 4), mine: () => mineSprite(0, 4), stone: () => stoneSprite(4), village: () => villageSprite(tribe, 2), treasure: () => treasureSprite('silver', 0, 4) }[type]();
     g.globalAlpha = 0.45;
     putShadow(g, s, 0, 0);
     g.globalAlpha = 1;

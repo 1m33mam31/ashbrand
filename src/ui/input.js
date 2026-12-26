@@ -1,8 +1,8 @@
 import {
-  AGES, BUILDINGS, GIFTS, HOUSES, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, RESOURCES, TRADE, UNITS, UPGRADES,
+  AGES, BUILDINGS, FORMATIONS, GIFTS, HOUSES, MAP_SIZE, MAX_POP, QUEUE_LIMIT, RECOVER_COST, RESOURCES, TRADE, UNITS, UPGRADES,
   ageFor, buildingOf, priceOf, trainsAt,
 } from '../sim/data.js';
-import { canPlace, maxHp as mostHp } from '../sim/economy.js';
+import { canPlace, maxHp as mostHp, roomIn } from '../sim/economy.js';
 import { whyNot } from '../sim/world.js';
 import { effectOf, nameOf } from './names.js';
 import { toScreen, toTile, pick } from './view.js';
@@ -35,6 +35,16 @@ export const ICONS = {
   demolish: '<path d="M3 21h18l-3-6-3 2-2-6-4 4-2-3z" fill="#8b8375" stroke="#1c1815" stroke-width="1.400"/><path d="m13 1-3 5 4 1-3 5" fill="none" stroke="#e0523f" stroke-width="2.200"/>',
   xp: '<path d="m12 1 3 7.500 8 .5-6 5 2 8-7-4.500L5 22l2-8-6-5 8-.5z" fill="#d8b46a" stroke="#3a2a10" stroke-width="1.300"/>',
   chest: '<path d="M3 11c0-5 3-7 9-7s9 2 9 7v9H3z" fill="#7d5836" stroke="#1c1815" stroke-width="1.400"/><path d="M3 12h18M7 5v15M17 5v15" stroke="#c9b58a" stroke-width="1.600"/><path d="M10 10h4v5h-4z" fill="#d8b46a" stroke="#1c1815"/>',
+  shelter: '<path d="M3 11 12 3l9 8v11H3z" fill="#b59a6a" stroke="#1c1815" stroke-width="1.400"/><path d="M8 22v-9h8v9z" fill="#1c1815"/><path d="M12 9v9m-3.500-3.500L12 18l3.500-3.500" fill="none" stroke="#e4dac3" stroke-width="2"/>',
+  leave: '<path d="M3 11 12 3l9 8v11H3z" fill="#b59a6a" stroke="#1c1815" stroke-width="1.400"/><path d="M8 22v-9h8v9z" fill="#1c1815"/><path d="M12 21v-9m-3.500 3.500L12 12l3.500 3.500" fill="none" stroke="#e4dac3" stroke-width="2"/>',
+  bell: '<path d="M12 2c5 0 6 4 6 8 0 5 1 6 3 8H3c2-2 3-3 3-8 0-4 1-8 6-8z" fill="#c8a55a" stroke="#1c1815" stroke-width="1.400"/><path d="M9.500 19a2.500 2.500 0 0 0 5 0z" fill="#7d5836" stroke="#1c1815"/>',
+  group: '<g fill="#d5cbb4" stroke="#1c1815"><circle cx="8" cy="7" r="2.700"/><circle cx="16" cy="6" r="2.700"/><circle cx="5" cy="14" r="2.700"/><circle cx="12.500" cy="12.500" r="2.700"/><circle cx="19" cy="14" r="2.700"/><circle cx="10" cy="19" r="2.700"/></g>',
+  line: '<g fill="#d5cbb4" stroke="#1c1815"><circle cx="4" cy="8" r="2.700"/><circle cx="12" cy="8" r="2.700"/><circle cx="20" cy="8" r="2.700"/><circle cx="4" cy="16" r="2.700"/><circle cx="12" cy="16" r="2.700"/><circle cx="20" cy="16" r="2.700"/></g>',
+  wedge: '<g fill="#d5cbb4" stroke="#1c1815"><circle cx="12" cy="4.500" r="2.700"/><circle cx="8" cy="11.500" r="2.700"/><circle cx="16" cy="11.500" r="2.700"/><circle cx="4" cy="18.500" r="2.700"/><circle cx="12" cy="18.500" r="2.700"/><circle cx="20" cy="18.500" r="2.700"/></g>',
+  spread: '<g fill="#d5cbb4" stroke="#1c1815"><circle cx="3.500" cy="4" r="2.300"/><circle cx="20.500" cy="4" r="2.300"/><circle cx="12" cy="12" r="2.300"/><circle cx="3.500" cy="20" r="2.300"/><circle cx="20.500" cy="20" r="2.300"/></g>',
+  column: '<g fill="#d5cbb4" stroke="#1c1815"><circle cx="7" cy="4" r="2.3"/><circle cx="12" cy="4" r="2.3"/><circle cx="17" cy="4" r="2.3"/><circle cx="7" cy="9.5" r="2.3"/><circle cx="12" cy="9.5" r="2.3"/><circle cx="17" cy="9.5" r="2.3"/><circle cx="7" cy="15" r="2.3"/><circle cx="12" cy="15" r="2.3"/><circle cx="17" cy="15" r="2.3"/><circle cx="7" cy="20.5" r="2.3"/><circle cx="12" cy="20.5" r="2.3"/><circle cx="17" cy="20.5" r="2.3"/></g>',
+  square: '<g fill="#d5cbb4" stroke="#1c1815"><circle cx="4" cy="4" r="2.7"/><circle cx="12" cy="4" r="2.7"/><circle cx="20" cy="4" r="2.7"/><circle cx="4" cy="12" r="2.7"/><circle cx="20" cy="12" r="2.7"/><circle cx="4" cy="20" r="2.7"/><circle cx="12" cy="20" r="2.7"/><circle cx="20" cy="20" r="2.7"/><circle cx="12" cy="12" r="2.7"/></g>',
+  crescent: '<g fill="#d5cbb4" stroke="#1c1815"><circle cx="3" cy="6" r="2.5"/><circle cx="5" cy="12.5" r="2.5"/><circle cx="9" cy="17" r="2.5"/><circle cx="15" cy="17" r="2.5"/><circle cx="19" cy="12.5" r="2.5"/><circle cx="21" cy="6" r="2.5"/><circle cx="12" cy="11" r="2.5"/></g>',
   no: '<path d="m5 5 14 14M19 5 5 19" stroke="#1c1815" stroke-width="7"/><path d="m5 5 14 14M19 5 5 19" stroke="#c22a2a" stroke-width="4"/>',
 };
 const cursor = (icon) => {
@@ -48,11 +58,11 @@ export const CURSORS = { ...Object.fromEntries(['', ...Object.keys(ICONS)].map((
 
 export const mine = (e) => e && e.empire === ME;
 export const isFoe = (e) => e?.empire > ME;
-// An entity, or a heap of rubble, a way stone or a treasure, which can be selected too.
+// An entity, or a heap of rubble, a way stone, a free village or a treasure, which can be selected too.
 export function thing(game, id) {
-  const { entities, rubble, stones = [], treasures = [] } = game.state;
+  const { entities, rubble, stones = [], villages = [], treasures = [] } = game.state;
   const as = (kind, list) => { const it = list.find((e) => e.id === id); return it && { type: kind, ...it, kind }; };
-  return entities.get(id) ?? as('rubble', rubble) ?? as('stone', stones) ?? as('treasure', treasures);
+  return entities.get(id) ?? as('rubble', rubble) ?? as('stone', stones) ?? as('village', villages) ?? as('treasure', treasures);
 }
 const all = (game, test) => [...game.state.entities.values()].filter(test);
 export const selection = (game) => [...game.ui.selected].map((id) => thing(game, id)).filter(Boolean);
@@ -62,7 +72,7 @@ export const myKeep = (game) => all(game, (e) => mine(e) && e.type === 'keep')[0
 
 // Where something stands on the ground, in tiles.
 export function centreOf(e) {
-  const half = e.kind === 'building' || e.kind === 'rubble' ? (BUILDINGS[e.type].size - 1) / 2 : e.kind === 'stone' ? 0.5 : 0;
+  const half = e.kind === 'building' || e.kind === 'rubble' ? (BUILDINGS[e.type].size - 1) / 2 : e.kind === 'stone' ? 0.5 : e.kind === 'village' ? 1 : 0;
   return { x: e.x + half, y: e.y + half };
 }
 
@@ -80,6 +90,13 @@ export const maxHp = (game, e) => mostHp(game.state, e);
 export const hero = (game) => all(game, (e) => mine(e) && e.type === 'hero')[0];
 export const soldiers = (game) => all(game, (e) => mine(e) && e.kind === 'unit' && e.type !== 'villager' && !e.down);
 export const idleSoldiers = (game) => soldiers(game).filter((e) => !e.order && e.type !== 'hero');
+// What villagers bring in from a building they work at.
+export const WORKED = { farm: 'food', silverleaf: 'silver', grove: 'wood' };
+export const isTrainer = (game, b) => b?.kind === 'building' && trainsAt(b.type, raceOf(game), b.tribe).length > 0;
+// How many are in shelter, and with those still on their way.
+const insideCount = (game) => all(game, (e) => mine(e) && e.inside?.length).reduce((n, b) => n + b.inside.length, 0);
+export const refugees = (game) => insideCount(game) + villagers(game).filter((v) => v.order?.type === 'shelter').length;
+const nobodyLeft = (game) => (insideCount(game) ? 'Every villager is in shelter' : 'You have no villagers');
 const isDamaged = (game, b) => b.kind === 'building' && b.progress >= 1 && b.hp < maxHp(game, b);
 
 // What a pending order will cost. Orders given while paused count before they run.
@@ -153,14 +170,16 @@ export function cancelTrain(game) {
   if (mine(building) && building.queue) order(game, { type: 'cancelTrain', buildingId: building.id });
 }
 
-const freeStones = (game) => (game.state.stones ?? []).filter((s) => !all(game, (e) => e.type === 'post' && e.x === s.x && e.y === s.y).length);
+// Two buildings only stand on a place the land offers.
+const SITES = { post: 'stones', lodge: 'villages' };
+const freeSites = (game, type) => (game.state[SITES[type]] ?? []).filter((s) => !all(game, (e) => e.type === type && e.x === s.x && e.y === s.y).length);
 
 export function startPlacing(game, building) {
-  const reason = buildRefusal(game, building) ?? (villagers(game).length ? null : 'You have no villagers');
+  const reason = buildRefusal(game, building) ?? (villagers(game).length ? null : nobodyLeft(game));
   if (reason) return game.say(reason);
   game.ui.aim = null;
   game.ui.ghost = { building, x: -99, y: -99, reason: null };
-  if (isTouch) game.say(building === 'wall' ? 'Drag on the land to lay a line' : 'Tap the land, or drag to find the right place', 'news');
+  if (isTouch) game.say(building === 'wall' ? 'Drag on the land to lay a line' : building === 'post' ? 'Tap a way stone' : building === 'lodge' ? 'Tap a free village' : 'Tap the land, or drag to find the right place', 'news');
 }
 
 // A moved building keeps its id, so it stays selected. Its reach and queue are the rules' business.
@@ -180,11 +199,42 @@ export function command(game, type) {
   if (ids.length) order(game, { type, ids });
 }
 
-// The next click on the land carries this out: 'attackMove' or 'rally'.
+// The next click on the land carries this out: 'attackMove', 'rally' or 'shelter'.
 function startAim(game, aim) {
   game.ui.ghost = null;
   game.ui.aim = aim;
 }
+
+export function finishAim(game, target, tile) {
+  const { aim } = game.ui;
+  if (aim === 'shelter') sendToShelter(game, mine(target) && target.kind === 'building' && roomIn(target) ? target : null);
+  else giveOrder(game, target, tile, aim === 'attackMove');
+}
+
+// ---- shelter ----
+
+// Without a building everyone goes to the nearest one with room.
+function sendToShelter(game, building) {
+  const ids = ownUnits(game).filter((e) => e.type === 'villager').map((e) => e.id);
+  if (ids.length) attempt(game, { type: 'shelter', ids, ...(building && { buildingId: building.id }) }, building && centreOf(building));
+}
+function aimShelter(game) {
+  if (game.ui.aim !== 'shelter') return startAim(game, 'shelter');
+  game.ui.aim = null; // a second press means the nearest
+  sendToShelter(game, null);
+}
+// It stops all work, so it takes a second press.
+export const ALARM = { id: 'alarm' };
+export function ringAlarm(game) {
+  if (!villagers(game).length) return game.say(nobodyLeft(game));
+  if (!isSure(game, ALARM)) {
+    game.ui.sure = { ...ALARM, at: game.ui.now };
+    return;
+  }
+  game.ui.sure = null;
+  attempt(game, { type: 'shelter' });
+}
+export const callBack = (game, building) => attempt(game, { type: 'leave', ...(building && { buildingId: building.id }) });
 
 // Repairs and rebuilding go to whoever is nearest unless villagers are selected.
 const atWork = (game, type, target, key) => ({ type, ids: builders(game, centreOf(target)), [key]: target.id });
@@ -218,6 +268,23 @@ export function useAbility(game) {
   if (reason) game.say(reason);
   else if (!game.pending.some((c) => c.type === 'ability')) order(game, { type: 'ability' });
 }
+// Switches are on until someone turns them off. Storage may be forbidden; they then last as long as the page.
+export function isOnAtFirst(key) {
+  try { return localStorage.getItem(`ashbrand.${key}`) !== 'off'; } catch { return true; }
+}
+export function remember(key, on) {
+  try { localStorage.setItem(`ashbrand.${key}`, on ? 'on' : 'off'); } catch { /* not allowed here */ }
+}
+// Tells the rules whether the hero uses the ability alone. Every match starts without knowing.
+export function sendAuto(game) {
+  const orders = { type: 'autoAbility', on: game.autoAbility };
+  if (!refusal(game, orders)) order(game, orders);
+}
+export function toggleAuto(game) {
+  game.autoAbility = !game.autoAbility;
+  remember('auto', game.autoAbility);
+  sendAuto(game);
+}
 export const recoverHero = (game) => attempt(game, { type: 'recoverHero' });
 
 export function selectArmy(game) {
@@ -228,9 +295,12 @@ export function selectArmy(game) {
 
 // ---- what can be done now, as buttons and keys ----
 
-export const BUILD_MENU = { Town: ['house', 'farm', 'market', 'post'], Army: ['barracks', 'forge'], Defence: ['watchtower', 'wall', 'gate'] };
-const BUILD_KEYS = { house: 'h', farm: 'f', market: 't', post: 'p', barracks: 'b', forge: 'o', watchtower: 'w', wall: 'l', gate: 'n', special: 'y' };
+export const BUILD_MENU = { Town: ['house', 'farm', 'silverleaf', 'market', 'post', 'works'], Army: ['barracks', 'forge', 'lodge'], Defence: ['watchtower', 'wall', 'gate'] };
+const BUILD_KEYS = { house: 'h', farm: 'f', silverleaf: 'i', market: 't', post: 'p', works: 'z', barracks: 'b', forge: 'o', lodge: 'e', watchtower: 'w', wall: 'l', gate: 'n', special: 'y' };
 const SLOT_KEYS = ['z', 'x', 'c', 'e', 'i', 't'];
+const TROOP_KEYS = { villager: 'v', swordsman: 'z', spearman: 's', archer: 'x', mage: 'x', cavalry: 'c', healer: 'e', ram: 't', catapult: 'g' };
+const troopKey = (unit, house) => TROOP_KEYS[unit] ?? (unit === HOUSES[house].troop ? 'i' : unit === HOUSES[house].elite ? 'a' : 'z');
+const FORMATION_KEYS = { line: 'c', wedge: 'e', spread: 'r', column: 'z', square: 'i', crescent: 'm' }; // X stops, as it always did
 
 // The rules allow one of each race's own building; a planned one counts too.
 const buildRefusal = (game, type) => (type === houseOf(game).special && game.pending.some((c) => c.building === type)
@@ -252,7 +322,12 @@ const orderItems = (game, ids) => ids.map((id) => ({
   attackMove: { id, key: 'a', icon: 'charge', active: game.ui.aim === 'attackMove', run: () => startAim(game, 'attackMove') },
   stop: { id, key: 's', icon: 'no', run: () => command(game, 'stop') },
   hold: { id, key: 'g', icon: 'hold', run: () => command(game, 'hold') },
+  shelter: { id, key: 'c', icon: 'shelter', active: game.ui.aim === 'shelter', reason: refusal(game, { type: 'shelter' }), run: () => aimShelter(game) },
 })[id]);
+
+const formationItems = (game) => FORMATIONS.map((id) => ({
+  id, key: FORMATION_KEYS[id], icon: id, active: game.formation === id, run: () => { game.formation = game.formation === id ? 'group' : id; }, // the same one again: a loose group
+}));
 
 // Reaching the next age, with one of its two gifts.
 function advanceItems(game) {
@@ -270,7 +345,7 @@ function advanceItems(game) {
 }
 export function opensAt(house, age) {
   const { special, turrets } = HOUSES[house];
-  return ['forge', 'watchtower', special, turrets[1], ...trainsAt('barracks', house)].filter((type) => ageFor(type, house) === age);
+  return ['forge', 'watchtower', 'silverleaf', 'lodge', 'works', special, ...turrets.slice(1), ...trainsAt('barracks', house)].filter((type) => ageFor(type, house) === age);
 }
 // What an age brings besides its gift.
 function newAgeText(game, age) {
@@ -307,7 +382,7 @@ const tradeItems = (game, b) => GOODS.flatMap((sell) => GOODS.filter((buy) => bu
 }));
 
 
-const postItems = (game, b) => ['xp', ...GOODS].map((gives, i) => ({
+const giveItems = (game, b, goods) => goods.map((gives, i) => ({
   id: `give-${gives}`, key: SLOT_KEYS[i], icon: gives, label: gives === 'xp' ? 'Experience' : gives[0].toUpperCase() + gives.slice(1), active: b.gives === gives,
   tip: [gives === 'xp' ? 'Earns experience, which gives you cards.' : `Brings in ${gives} by itself.`],
   run: () => order(game, { type: 'postGives', buildingId: b.id, gives }),
@@ -315,7 +390,8 @@ const postItems = (game, b) => ['xp', ...GOODS].map((gives, i) => ({
 
 function buildingItems(game, b) {
   const items = [];
-  if (b.type !== 'keep') items.push({
+  if (b.inside?.length) items.push({ id: 'leave', key: 'e', icon: 'leave', run: () => callBack(game, b) });
+  if (b.type !== 'keep' && b.type !== 'lodge') items.push({
     id: 'move', key: 'm', icon: 'move2', cost: movePrice(b.type, raceOf(game)), active: game.ui.ghost?.moving === b.id,
     reason: moveRefusal(game, b), run: () => startMoving(game, b),
   });
@@ -323,7 +399,7 @@ function buildingItems(game, b) {
     const job = { type: 'repair', ids: [villagers(game)[0]?.id], buildingId: b.id };
     items.push({
       id: 'repair', key: 'r', icon: 'build', cost: isDamaged(game, b) ? repairPrice(game, b) : null,
-      reason: !isDamaged(game, b) ? 'It is not damaged' : villagers(game).length ? refusal(game, job) : 'You have no villagers',
+      reason: !isDamaged(game, b) ? 'It is not damaged' : villagers(game).length ? refusal(game, job) : nobodyLeft(game),
       run: () => (isDamaged(game, b) ? attempt(game, atWork(game, 'repair', b, 'buildingId'), centreOf(b)) : game.say('It is not damaged')),
     });
   }
@@ -341,15 +417,13 @@ export function actionsFor(game) {
       reason: refusal(game, atWork(game, 'rebuild', one, 'rubbleId')), run: () => rebuild(game, one),
     }] };
   }
-  if (one?.kind === 'stone') {
-    const post = buildItem(game, 'post');
-    return { 'Way stone': [{ ...post, active: false, run: () => { startPlacing(game, 'post'); if (game.ui.ghost) { Object.assign(game.ui.ghost, { x: one.x, y: one.y }); place(game, false); game.ui.ghost = null; } } }] };
-  }
+  if (one?.kind === 'stone') return { 'Way stone': [buildHere(game, 'post', one)] };
+  if (one?.kind === 'village') return { 'Free village': [buildHere(game, 'lodge', one)] };
   if (one?.kind === 'building' && mine(one)) {
     const groups = {};
-    const trains = one.progress >= 1 ? trainsAt(one.type, game.state.empires[ME].house) : [];
+    const trains = one.progress >= 1 ? trainsAt(one.type, raceOf(game), one.tribe) : [];
     if (trains.length) {
-      groups.Train = trains.map((unit, i) => trainItem(game, one, unit, unit === 'villager' ? 'v' : SLOT_KEYS[i]));
+      groups.Train = trains.map((unit) => trainItem(game, one, unit, troopKey(unit, raceOf(game))));
       groups.Train.push({ id: 'rally', key: 'p', icon: 'rally', active: game.ui.aim === 'rally', run: () => startAim(game, 'rally') });
     }
     const next = one.type === 'keep' && !game.state.empires[ME].aging && houseOf(game).ages[ageOf(game) + 1];
@@ -359,7 +433,8 @@ export function actionsFor(game) {
       if (studies.length) groups.Upgrades = studies;
       if (one.type === 'market') groups[`Sell ${TRADE.lot} of one for`] = tradeItems(game, one);
     }
-    if (one.type === 'post' && one.progress >= 1) groups['What it brings you'] = postItems(game, one);
+    if (one.type === 'post' && one.progress >= 1) groups['What it brings you'] = giveItems(game, one, ['xp', ...GOODS]);
+    if (one.type === 'works' && one.progress >= 1) groups['What it makes'] = giveItems(game, one, GOODS);
     if (one.type === 'watchtower' && one.progress >= 1 && !one.upgrade) {
       groups['Turn it into'] = houseOf(game).turrets.map((to, i) => {
         const orders = { type: 'upgradeTower', buildingId: one.id, to };
@@ -370,13 +445,26 @@ export function actionsFor(game) {
     return groups;
   }
   const units = chosen.filter((e) => mine(e) && e.kind === 'unit');
-  if (units.length && !units.some((e) => e.type === 'villager')) return { Orders: orderItems(game, ['attackMove', 'stop', 'hold']) };
+  if (units.length && !units.some((e) => e.type === 'villager')) return { Orders: orderItems(game, ['attackMove', 'stop', 'hold']), Formation: formationItems(game) };
   const groups = Object.fromEntries(Object.entries(BUILD_MENU).map(([name, types]) => [name, types.map((type) => buildItem(game, type))]));
   groups.Army.push(buildItem(game, houseOf(game).special));
-  if (units.length) groups.Orders = orderItems(game, ['stop']);
-  else groups.Town.push(trainItem(game, myKeep(game), 'villager', 'v'));
+  const orders = units.length && { Orders: orderItems(game, ['stop', 'shelter']) };
+  if (units.length) return isPhone ? { ...orders, ...groups } : { ...groups, ...orders }; // a phone shows only the first few at once
+  groups.Town.push(trainItem(game, myKeep(game), 'villager', 'v'));
   return groups;
 }
+
+// A building on the place that is selected, without aiming.
+const buildHere = (game, type, { x, y, tribe }) => ({
+  ...buildItem(game, type), active: false, tribe,
+  run() {
+    startPlacing(game, type);
+    if (!game.ui.ghost) return;
+    Object.assign(game.ui.ghost, { x, y });
+    place(game, false);
+    game.ui.ghost = null;
+  },
+});
 
 export function centreOnKeep(game) {
   const keep = myKeep(game);
@@ -472,7 +560,7 @@ export function rightClick(game, target, tile, attackMove = false) {
   }
 
   const gives = target?.kind === 'resource' ? RESOURCES[target.type].gives
-    : mine(target) && target.progress >= 1 ? { farm: 'food', grove: 'wood' }[target.type] : null;
+    : mine(target) && target.progress >= 1 ? WORKED[target.type] : null;
   const unfinished = mine(target) && target.kind === 'building' && target.progress < 1;
   const job = !mine(target) && target?.kind !== 'resource' ? null
     : unfinished ? { type: 'construct', targetId: target.id }
@@ -488,7 +576,7 @@ export function rightClick(game, target, tile, attackMove = false) {
   if (target?.kind === 'treasure' && units.some((e) => e.type === 'hero')) return { icon: 'chest', mark: 'move', at, commands: [{ type: 'move', ids, ...spot }] };
   if (units.length) return { icon: 'move', mark: 'move', at, commands: [{ type: 'move', ids, ...spot }] };
   const [trainer] = chosen;
-  if (trainer?.kind !== 'building' || !BUILDINGS[trainer.type].trains) return null;
+  if (!isTrainer(game, trainer)) return null;
   const rally = { type: 'rally', buildingId: trainer.id, ...spot };
   if (gives || unfinished) rally.targetId = target.id;
   return { icon: 'rally', mark: 'rally', at, commands: [rally] };
@@ -497,7 +585,9 @@ export function rightClick(game, target, tile, attackMove = false) {
 export function giveOrder(game, target, tile, attackMove = false) {
   const action = rightClick(game, target, tile, attackMove);
   if (!action) return;
-  for (const c of action.commands) order(game, c);
+  // Soldiers keep the chosen formation; villagers walk as they like.
+  const marches = (c) => ['move', 'attackMove'].includes(c.type) && c.ids.some((id) => game.state.entities.get(id)?.type !== 'villager');
+  for (const c of action.commands) order(game, marches(c) ? { ...c, formation: game.formation } : c);
   mark(game, action.mark, action.at);
 }
 
@@ -599,12 +689,12 @@ export function attachInput(canvas, game) {
     lastTap = { x, y };
     const units = ownUnits(game);
     const [first] = selection(game);
-    const trainer = mine(first) && first.kind === 'building' && BUILDINGS[first.type].trains;
+    const trainer = mine(first) && isTrainer(game, first);
     const own = mine(hit) && hit.kind === 'unit' && !hit.down;
     const [dx, dy] = own ? NEAR[0] : NEAR.find(([a, b]) => { const e = pickAt(x + a, y + b); return e && (!(units.length || trainer) || !mine(e)); }) ?? NEAR[0];
     [x, y] = [x + dx, y + dy];
     if (ui.aim) {
-      giveOrder(game, targetAt(x, y), tileAt(x, y), ui.aim === 'attackMove');
+      finishAim(game, targetAt(x, y), tileAt(x, y));
       ui.aim = null;
       return;
     }
@@ -612,6 +702,7 @@ export function attachInput(canvas, game) {
     // One's own buildings are chosen, unless there is work to do on them.
     const isPlain = mine(target) && target.kind === 'building' && rightClick(game, target, tileAt(x, y))?.mark === 'move';
     if (own) choose(hit, false);
+    else if (target?.kind === 'village' && !fightersIn(units).length) choose(target, false); // offers the lodge
     else if (trainer && (!target || target.kind === 'resource')) { // where new people go
       giveOrder(game, target, tileAt(x, y));
       game.say('New people will go there', 'news');
@@ -719,7 +810,7 @@ export function attachInput(canvas, game) {
       canvas.setPointerCapture(e.pointerId);
     } else if (e.button === 0) {
       if (game.ui.aim) {
-        giveOrder(game, targetAt(e.clientX, e.clientY), tileAt(e.clientX, e.clientY), game.ui.aim === 'attackMove');
+        finishAim(game, targetAt(e.clientX, e.clientY), tileAt(e.clientX, e.clientY));
         if (!e.shiftKey) game.ui.aim = null;
       } else if (game.ui.ghost?.building === 'wall' && !game.ui.ghost.moving) {
         aimGhost(e.clientX, e.clientY);
@@ -850,6 +941,11 @@ export function attachInput(canvas, game) {
   window.addEventListener('keydown', (e) => {
     if (inDialog()) return;
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+    if (e.code === 'Digit0' && !e.metaKey && !e.altKey && !e.ctrlKey) {
+      e.preventDefault();
+      if (!e.repeat) (e.shiftKey ? callBack : ringAlarm)(game);
+      return;
+    }
     if (e.metaKey || e.altKey || (e.ctrlKey && !digit)) return;
     if (digit) {
       e.preventDefault();
@@ -876,8 +972,8 @@ export function attachInput(canvas, game) {
     const t = toTile(cam, sx, sy);
     ghost.x = Math.round(t.x - (size - 1) / 2);
     ghost.y = Math.round(t.y - (size - 1) / 2);
-    if (ghost.building === 'post') { // jumps onto a stone close by
-      const near = freeStones(game).find((s) => distance(s, ghost) < 3);
+    if (SITES[ghost.building]) { // jumps onto a stone or village close by
+      const near = freeSites(game, ghost.building).find((s) => distance(s, ghost) < 3);
       if (near) Object.assign(ghost, { x: near.x, y: near.y });
     }
     const planned = game.pending.some((c) => {
@@ -943,7 +1039,7 @@ export function attachInput(canvas, game) {
       icon = ui.ghost.reason ? 'no' : 'build';
     } else if (onMap) {
       ui.hover = pickAt(pointer.x, pointer.y)?.id ?? null;
-      icon = ui.aim === 'attackMove' ? 'sword' : rightClick(game, targetAt(pointer.x, pointer.y), tileAt(pointer.x, pointer.y))?.icon ?? '';
+      icon = ui.aim === 'attackMove' ? 'sword' : ui.aim === 'shelter' ? 'shelter' : rightClick(game, targetAt(pointer.x, pointer.y), tileAt(pointer.x, pointer.y))?.icon ?? '';
     }
     if (pan?.moved) icon = 'grab';
     ui.pointer = pointer;

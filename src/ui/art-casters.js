@@ -24,11 +24,11 @@ function robe(g, p, anim, c, { wide = 10, rag = 0, top = 5.6, belt, hem = 0.4, t
   return foot;
 }
 const shoes = (g, p, c) => { for (const i of [2, 0]) { const [x, y] = [p.step[i], -p.step[i + 1]]; limb(g, [[x, y - 1], [x + 3.4, y - 0.4]], 4.8, INK); limb(g, [[x, y - 1], [x + 3.2, y - 0.6]], 2.8, c); } };
-function fire(g, x, y, s, flick, [low, mid, high] = ['#d6581e', '#ffab3e', '#fff0b8']) {
+export function fire(g, x, y, s, flick, [low, mid, high] = ['#d6581e', '#ffab3e', '#fff0b8']) {
   const tongue = (k, c, o = 0) => { const w = 3.6 * s * k + o, h = 10 * s * k + o * 1.6; fill(g, [[x - w, y - w * 0.5], [x - w * 0.75, y - h * 0.5], [x + flick * s, y - h], [x + w * 0.85, y - h * 0.45], [x + w, y - w * 0.4], [x + w * 0.4, y + w * 0.55], [x - w * 0.5, y + w * 0.5]], c); };
   tongue(1, INK, 1.1); tongue(1, low); tongue(0.72, mid); tongue(0.4, high);
 }
-const VIOLET = ['#7a35c4', '#b26bff', '#f6e6ff'], GREEN = ['#71902f', '#b9d850', '#fbffcf'];
+export const VIOLET = ['#7a35c4', '#b26bff', '#f6e6ff'], GREEN = ['#71902f', '#b9d850', '#fbffcf'];
 
 // How far the working arm is held out: struck low and forward at the moment of release for mages, a slow blessing for healers.
 const reachOf = (anim, p, t) => (anim === 'strike' ? 1 - p.r : anim === 'mend' ? 0.82 + Math.sin(t * 6.283) * 0.18 : 0);

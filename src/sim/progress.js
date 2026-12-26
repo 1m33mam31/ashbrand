@@ -1,7 +1,7 @@
 // What makes an empire more than its people: ages, experience and cards, upgrades, trade, way stones, treasures,
 // and the four ways to build a town.
 import {
-  AGES, BUILDINGS, CARDS, GIFTS, GRAVES, HERDS, HOUSES, LIGHT, POST, RESOURCES, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP,
+  AGES, BUILDINGS, CARDS, GIFTS, GRAVES, HERDS, HOUSES, LIGHT, POST, RESOURCES, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, WORKS, XP,
   boostOf, priceOf,
 } from './data.js';
 import { emerge, maxHp, pay, refund, shortOf } from './economy.js';
@@ -46,13 +46,16 @@ export function lightsOf(state, empire) {
     .map((b) => ({ ...middleOf(b), r: LIGHT[b.type] ?? LIGHT.other }));
 }
 
-// Why a way stone or a treasure forbids this place, or null.
+// Why a way stone, a village or a treasure forbids this place, or null.
 export function groundRefusal(state, type, x, y) {
   const { size } = BUILDINGS[type];
   const covers = (at, wide) => at.x < x + size && at.y < y + size && at.x + wide > x && at.y + wide > y;
   if (type === 'post') {
     if (!state.stones.some((s) => s.x === x && s.y === y)) return 'That can only stand on a way stone';
   } else if (state.stones.some((s) => covers(s, BUILDINGS.post.size))) return 'Keep the way stone clear';
+  if (type === 'lodge') {
+    if (!state.villages.some((v) => v.x === x && v.y === y)) return 'That can only stand at a village';
+  } else if (state.villages.some((v) => covers(v, BUILDINGS.lodge.size))) return 'Keep the village clear';
   return state.treasures.some((t) => covers(t, 1)) ? 'Open the treasure there first' : null;
 }
 
@@ -60,11 +63,11 @@ export function groundRefusal(state, type, x, y) {
 
 export const needsAge = (owner, age) => (owner.age >= age ? null : `You need the ${HOUSES[owner.house].ages[age]} age`);
 
-function addBoost(state, empire, boost) {
+export function addBoost(state, empire, boost) {
   const owner = state.empires[empire];
-  const mine = [...state.entities.values()].filter((e) => e.empire === empire);
+  const mine = [...state.entities.values()].filter((e) => e.empire === empire).flatMap((e) => [e, ...(e.inside ?? [])]);
   const before = mine.map((e) => maxHp(state, e));
-  for (const [what, amount] of Object.entries(boost)) owner.boosts[what] = boostOf(owner, what) + amount;
+  for (const [what, amount] of Object.entries(boost)) owner.boosts[what] = Math.round((boostOf(owner, what) + amount) * 1e6) / 1e6; // a lodge's can be taken away again
   mine.forEach((e, i) => { e.hp *= maxHp(state, e) / before[i]; }); // the wounded stay as wounded as they were
 }
 
@@ -194,8 +197,9 @@ export function trade(state, empire, who, { sell, buy }) {
 }
 
 export function postRefusal(state, empire, b, { gives }, asking) {
-  if (b.type !== 'post') return 'Only a trading post can do that';
-  return (asking && gives === undefined) || gives === 'xp' || GOODS.includes(gives) ? null : 'A trading post cannot give that';
+  if (b.type !== 'post' && b.type !== 'works') return 'Only a trading post can do that';
+  if ((asking && gives === undefined) || GOODS.includes(gives) || (gives === 'xp' && b.type === 'post')) return null;
+  return b.type === 'post' ? 'A trading post cannot give that' : 'That cannot be made here';
 }
 export function postGives(state, empire, b, { gives }) { b.gives = gives; }
 
@@ -222,6 +226,7 @@ export function updateProgress(state, units, buildings) {
     if (!isDone(b)) continue;
     if (b.study) updateStudy(state, b, buildings);
     if (b.type === 'post' && isSecond) takeIn(state, b.empire, { [b.gives]: b.gives === 'xp' ? POST.xp : POST.goods });
+    if (b.type === 'works' && isSecond) takeIn(state, b.empire, { [b.gives]: WORKS.goods });
     if (b.type === 'house' && ruleOf(state, b.empire) === 'graves') dig(state, b, units, buildings);
   }
   if (isSecond) mendInLight(state, units);
@@ -253,7 +258,8 @@ function dig(state, b, units, buildings) {
   b.dig = Math.min(GRAVES.every, (b.dig ?? 0) + 1);
   const owner = state.empires[b.empire];
   if (b.dig < GRAVES.every || owner.popUsed + UNITS.villager.people > owner.popCap) return;
-  if (units.filter((u) => u.type === 'villager' && u.empire === b.empire).length >= GRAVES.most) return;
+  const mine = (e) => e.empire === b.empire;
+  if (units.filter((u) => u.type === 'villager' && mine(u)).length + buildings.filter(mine).reduce((n, { inside }) => n + (inside?.length ?? 0), 0) >= GRAVES.most) return;
   const keep = buildings.find((k) => k.type === 'keep' && k.empire === b.empire);
   const unit = emerge(state, b, 'villager', keep?.rally);
   if (!unit) return;
@@ -282,7 +288,7 @@ function roam(state, buildings) {
   const half = size / 2;
   const count = 1 + Math.floor(rng() * HERDS.biggest);
   const deer = [...state.entities.values()].filter((e) => e.type === 'deer');
-  const taken = [...state.stones, ...state.treasures];
+  const taken = [...state.stones, ...state.treasures, ...state.villages.map((v) => ({ x: v.x + 1, y: v.y + 1 }))];
   const isFree = (x, y) => {
     for (let ty = y - 2; ty <= y + 2; ty++) for (let tx = x - 2; tx <= x + 2; tx++) if (state.blocked[ty * size + tx]) return false;
     return state.empires.every((e) => !e.alive || state.sight[e.id][y * size + x] !== 2)

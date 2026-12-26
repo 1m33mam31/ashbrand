@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGES, BUILDINGS, CARDS, GRAVES, GROWTH, HERDS, LIGHT, POST, STREETS, TICKS, TRADE, TREASURE, UNITS, UPGRADES, UPGRADE_TICKS, XP, trainsAt } from '../src/sim/data.js';
+import { AGES, ALLIES, BUILDINGS, CARDS, GRAVES, GROWTH, HERDS, LIGHT, POST, SILVERLEAF, STREETS, TICKS, TRADE, TREASURE, TRIBES, UNITS, UPGRADES, UPGRADE_TICKS, WORKS, XP, trainsAt } from '../src/sim/data.js';
 import { canPlace, lightsOf, maxHp, streetBonus } from '../src/sim/economy.js';
 import { xpNeeded } from '../src/sim/progress.js';
 import { createWorld, step, whyNot } from '../src/sim/world.js';
@@ -271,6 +271,85 @@ test('a post stands only on a way stone, and pays what its owner wants', () => {
   ok(order(s, 'relocate', { ids: [v.id], buildingId: b.id, x: 70, y: 60 }));
 });
 
+// ---- lodges, silverleaf, works ----
+
+// A finished lodge of tribe 0 at (60, 60), a second village free, and a builder.
+function village(tribe = 0) {
+  const s = young();
+  me(s).age = 1;
+  s.villages = [{ id: 1, tribe, x: 60, y: 60 }, { id: 2, tribe: 1, x: 70, y: 60 }];
+  const [v] = squad(s, 'villager', 0, 1, 58, 58);
+  return { s, v, lodge: { ids: [v.id], building: 'lodge', x: 60, y: 60 } };
+}
+
+test('a lodge stands only at a village, and lends its boost while it stands', () => {
+  const { s, v, lodge } = village();
+  me(s).boosts.armour = 0.1;
+  refuses(s, 'build', { ...lodge, x: 61 }, 'That can only stand at a village');
+  refuses(s, 'build', { ...lodge, building: 'house', x: 62, y: 62 }, 'Keep the village clear');
+  me(s).age = 0;
+  refuses(s, 'build', lodge, 'You need the Banner age');
+  me(s).age = 1;
+  ok(order(s, 'build', lodge));
+  assert.equal(me(s).boosts.armour, 0.1);
+  const [event] = heard(s, 'allied', BUILDINGS.lodge.buildTicks + 60);
+  assert.deepEqual(event, { type: 'allied', x: 61, y: 61, empire: 0, tribe: 0 });
+  near(me(s).boosts.armour, 0.15, 1e-9);
+  const [b] = own(s, 'lodge');
+  assert.equal(whyNot(s, 1, { type: 'build', building: 'lodge', x: 60, y: 60 }), 'You need the Vigil age');
+  s.empires[1].age = 1;
+  assert.equal(whyNot(s, 1, { type: 'build', building: 'lodge', x: 60, y: 60 }), 'Another building is in the way');
+  refuses(s, 'relocate', { ids: [v.id], buildingId: b.id, x: 70, y: 60 }, 'A lodge belongs to its village');
+  fall(s, b);
+  assert.equal(me(s).boosts.armour, 0.1);
+});
+
+test('allies take no room, so many come for each lodge, and they stay when it is lost', () => {
+  const { s } = village();
+  const b = building(s, 'lodge', 0, 60, 60);
+  me(s).popCap = me(s).popUsed = 200;
+  refuses(s, 'train', { buildingId: b.id, unit: 'crowfolk' }, 'That cannot be trained here');
+  for (let k = 0; k < ALLIES.most; k++) {
+    ok(order(s, 'train', { buildingId: b.id, unit: 'stonekin' }));
+    if (k % 4 === 3) run(s, 4 * UNITS.stonekin.trainTicks);
+  }
+  assert.deepEqual([own(s, 'stonekin').length, me(s).popUsed], [ALLIES.most, 200]);
+  refuses(s, 'train', { buildingId: b.id, unit: 'stonekin' }, 'No more than 8 of them come for each lodge');
+  s.villages[1].tribe = 0;
+  building(s, 'lodge', 0, 70, 60);
+  assert.equal(ask(s, 'train', { buildingId: b.id, unit: 'stonekin' }), null);
+  near(me(s).boosts.armour, 2 * TRIBES[0].boost.armour);
+  fall(s, b);
+  assert.equal(own(s, 'stonekin').length, ALLIES.most);
+});
+
+test('silverleaf is worked like a farm and gives silver', () => {
+  const s = young();
+  me(s).age = 1;
+  const field = building(s, 'silverleaf', 0, 60, 60);
+  assert.equal(s.blocked[61 * 128 + 61], 0);
+  const vs = squad(s, 'villager', 0, 7, 58, 57);
+  assert.deepEqual(why(order(s, 'gather', { ids: ids(vs), targetId: field.id })), ['A silverleaf only has room for 6']);
+  run(s, 60);
+  assert.equal(vs.filter((v) => v.x >= 60 && v.x <= 62 && v.y >= 60 && v.y <= 62).length, 6);
+  const { silver } = me(s);
+  run(s, 200);
+  near(me(s).silver - silver, 60 * SILVERLEAF.rate);
+});
+
+test('works bring in what their owner asks for, and there are two at most', () => {
+  const s = young();
+  me(s).age = 3;
+  const b = building(s, 'works', 0, 60, 60);
+  const gain = (what) => { const before = me(s)[what]; run(s, 200); return me(s)[what] - before; };
+  near(gain('food'), 10 * WORKS.goods);
+  refuses(s, 'postGives', { buildingId: b.id, gives: 'xp' }, 'That cannot be made here');
+  ok(order(s, 'postGives', { buildingId: b.id, gives: 'silver' }));
+  near(gain('silver'), 10 * WORKS.goods);
+  building(s, 'works', 0, 70, 60);
+  assert.equal(ask(s, 'build', { building: 'works' }), 'You can have 2 of those at most');
+});
+
 test('a hero opens a treasure by standing there, at a price in blood', () => {
   const s = young();
   s.treasures = [{ id: 5, x: 60, y: 60, gives: { silver: 150 }, opening: 0 }];
@@ -479,8 +558,8 @@ test('a late game of four empires is quick', () => {
     for (let k = 0; k < 8; k++) put('house', -14 + k * 3, -14);
     for (const [k, type] of ['barracks', 'forge', 'market', 'barracks', 'farm', 'farm'].entries()) put(type, -14 + k * 4, -10);
     for (let k = 0; k < 26; k++) put('wall', -14 + k, 14);
-    const vs = Array.from({ length: 40 }, (_, k) => unit(s, 'villager', i, x - 10 + (k % 20), y + 5 + Math.floor(k / 20)));
-    for (let k = 0; k < 40; k++) unit(s, 'swordsman', i, x - 10 + (k % 20), y + 8 + Math.floor(k / 20));
+    const vs = Array.from({ length: 100 }, (_, k) => unit(s, 'villager', i, x - 10 + (k % 20), y + 5 + Math.floor(k / 20)));
+    for (let k = 0; k < 100; k++) unit(s, 'swordsman', i, x - 10 + (k % 20), y + 8 + Math.floor(k / 20));
     for (let k = 0; k < 60; k++) add(s, 'tree', x - 12 + (k % 24), y - 18 + Math.floor(k / 24));
     order(s, 'gather', { ids: ids(vs), targetId: [...s.entities.values()].at(-1).id }, i);
   });

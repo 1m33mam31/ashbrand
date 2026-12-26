@@ -1,9 +1,9 @@
 import {
-  BUILDINGS, FARM, FARM_SLOTS, GROWTH, HERO_AURA, HOUSES, HUNT, MAX_POP, MAX_TURRETS, MOVE_WAIT, QUEUE_LIMIT, REPAIR_RATE, RESOURCES, SEARCH_RANGE,
-  SPECIALS, TICKS, TURRETS, UNITS, ageFor, boostOf, buildTicksOf, buildingOf, priceOf, trainsAt,
+  ALLIES, BUILDINGS, FARM, FARM_SLOTS, GROWTH, HERO_AURA, HOUSES, HUNT, MAX_POP, MAX_TURRETS, MOVE_WAIT, QUEUE_LIMIT, REPAIR_RATE, RESOURCES, SEARCH_RANGE,
+  SHELTER, SILVERLEAF, SPECIALS, TICKS, TRIBES, TURRETS, UNITS, WORKS, ageFor, boostOf, buildTicksOf, buildingOf, priceOf, trainsAt,
 } from './data.js';
-import { apart, bestTile, claimedTiles, hasWayOut, passOf, sendTo, sendToWork, sizeOf, tileOf, tilesAt, tilesTowards, walkTo } from './path.js';
-import { cancelStudy, earnForBuilding, groundRefusal, needsAge, ruleOf, streetBonus, updateProgress } from './progress.js';
+import { apart, bestTile, claimedTiles, hasWayOut, isField as isCrop, landOf, passOf, sendTo, sendToWork, sizeOf, tileOf, tilesAt, tilesTowards, walkTo } from './path.js';
+import { addBoost, cancelStudy, earnForBuilding, groundRefusal, needsAge, ruleOf, streetBonus, updateProgress } from './progress.js';
 
 export { lightsOf, streetBonus } from './progress.js';
 
@@ -13,7 +13,7 @@ const NO_WAY = 'There is no way to reach that';
 const DUST = 1e-6; // stocks are sums of fractions, so 100 can be 99.9999999
 
 const isDone = (b) => b.progress >= 1;
-const isField = (b) => Boolean(BUILDINGS[b?.type]?.gives); // a farm, or a grove for wood
+const isField = (b) => Boolean(BUILDINGS[b?.type]?.gives); // a crop people walk on, or a grove for wood
 function listOf(state, empire, fits) {
   const found = [];
   for (const e of state.entities.values()) if (e.empire === empire && fits(e)) found.push(e);
@@ -47,7 +47,7 @@ export function refund(owner, cost) {
 }
 
 function setBlocked(state, b, shut) {
-  if (b.type === 'farm') return;
+  if (isCrop(b)) return;
   const wide = sizeOf(b);
   const value = !shut ? 0 : b.type === 'gate' ? passOf(b.empire) : 1;
   for (let y = b.y; y < b.y + wide; y++) for (let x = b.x; x < b.x + wide; x++) state.blocked[y * state.map.size + x] = value;
@@ -61,10 +61,21 @@ export function addBuilding(state, type, empire, x, y, progress) {
   b.hp = maxHp(state, b);
   if (type === 'ossuary') b.souls = 0;
   if (type === 'post') b.gives = 'xp';
+  if (type === 'works') b.gives = 'food';
+  if (type === 'lodge') b.tribe = state.villages.find((v) => v.x === x && v.y === y)?.tribe;
+  if (roomIn(b)) b.inside = [];
   if (type === 'forge' || type === 'market') b.study = null;
   state.entities.set(b.id, b);
   setBlocked(state, b, true);
+  if (isDone(b)) befriend(state, b);
   return b;
+}
+
+// A finished lodge has its tribe's help, for as long as it stands.
+function befriend(state, b) {
+  if (b.type !== 'lodge' || !TRIBES[b.tribe]) return;
+  b.isFriend = true;
+  addBoost(state, b.empire, TRIBES[b.tribe].boost);
 }
 
 const isWorkOn = (order, b) => order?.targetId === b.id && ['gather', 'construct', 'repair'].includes(order.type);
@@ -74,6 +85,9 @@ export function removeBuilding(state, b) {
   setBlocked(state, b, false);
   state.entities.delete(b.id);
   updatePopCap(state, b.empire);
+  if (b.isFriend) addBoost(state, b.empire, Object.fromEntries(Object.entries(TRIBES[b.tribe].boost).map(([what, amount]) => [what, -amount])));
+  letOut(state, b);
+  for (const u of listOf(state, b.empire, (e) => isComing(e, b))) seekShelter(state, u);
   for (const u of listOf(state, b.empire, (e) => e.kind === 'unit' && isWorkOn(e.order, b))) {
     if (u.order.type === 'gather') u.job = { targetId: b.id, type: b.type, x: b.x, y: b.y };
     if (!returnToJob(state, u)) rest(state, [u]);
@@ -143,7 +157,7 @@ function isHarmless({ blocked, map: { size } }, site) {
 
 // A town must never close itself in by mistake. A gate is a way out.
 function wallsInKeep(state, site) {
-  if (site.type === 'farm' || site.type === 'gate') return false;
+  if (isCrop(site) || site.type === 'gate') return false;
   const keeps = listOf(state, site.empire, (b) => b.type === 'keep');
   const touches = (b) => site.x <= b.x + 4 && site.y <= b.y + 4 && site.x + sizeOf(site) >= b.x && site.y + sizeOf(site) >= b.y;
   if (isHarmless(state, site) && !keeps.some(touches)) return false;
@@ -219,13 +233,14 @@ export function reroute(state, u) {
   if (order?.type === 'move' || order?.type === 'attackMove') walkTo(state, u, order);
   else if (order?.type === 'gather' && gather(state, u.empire, [u], target)) idle(u);
   else if ((order?.type === 'construct' || order?.type === 'repair') && sendToWork(state, [u], order.type, [target]).length) idle(u);
+  else if (order?.type === 'shelter') seekShelter(state, u, target);
   else if (!target || order.type === 'attack') u.path = []; // the fighting finds its own way
   else u.job = job;
 }
 
 // Moves the owner's people off a new site, then lets them carry on with what they were doing.
 function stepAside(state, site) {
-  if (site.type === 'farm') return;
+  if (isCrop(site)) return;
   const wide = sizeOf(site);
   for (const u of listOf(state, site.empire, (e) => e.kind === 'unit')) {
     const at = tileOf(u);
@@ -281,6 +296,7 @@ function limitOn(state, empire, type, ignore) {
   if (SPECIALS.includes(type) && listOf(state, empire, (b) => isOther(b) && b.type === type).length) return 'You can only have one of those';
   if (TURRETS.includes(type) && listOf(state, empire, (b) => isOther(b) && (TURRETS.includes(b.type) || b.upgrade)).length >= MAX_TURRETS)
     return `You can have ${MAX_TURRETS} special turrets at most`;
+  if (type === 'works' && listOf(state, empire, (b) => isOther(b) && b.type === type).length >= WORKS.most) return `You can have ${WORKS.most} of those at most`;
   return null;
 }
 
@@ -350,6 +366,7 @@ const moveCost = (state, b) => (growsAlone(state, b.empire) ? {} : share(priceOf
 
 export function relocateRefusal(state, empire, b, x, y) {
   if (b.type === 'keep') return 'The keep cannot be moved';
+  if (b.type === 'lodge') return 'A lodge belongs to its village';
   if (b.upgrade) return 'Wait until the tower is changed';
   if (state.tick - b.hurtAt < MOVE_WAIT) return 'That building is under attack';
   if (x === b.x && y === b.y) return 'It already stands there';
@@ -378,6 +395,7 @@ export function relocate(state, empire, units, b, x, y) {
     hands.forEach((u) => reroute(state, u));
     return NO_WAY;
   }
+  letOut(state, b, before);
   stepAside(state, b);
   sendToWork(state, crew.filter((u) => !stuck.includes(u)), 'construct', [b]);
   for (const u of hands) {
@@ -393,7 +411,7 @@ export function relocate(state, empire, units, b, x, y) {
 }
 function isUnder(u, b) {
   const at = tileOf(u);
-  return b.type !== 'farm' && at.x >= b.x && at.y >= b.y && at.x < b.x + sizeOf(b) && at.y < b.y + sizeOf(b);
+  return !isCrop(b) && at.x >= b.x && at.y >= b.y && at.x < b.x + sizeOf(b) && at.y < b.y + sizeOf(b);
 }
 
 // A finished Mason's Yard speeds up building and makes repairs free.
@@ -452,11 +470,16 @@ export function upgradeTower(state, empire, b, to) {
 }
 
 export function trainRefusal(state, empire, building, unit) {
-  if (!isDone(building) || !trainsAt(building.type, state.empires[empire].house).includes(unit)) return 'That cannot be trained here';
+  if (!isDone(building) || !trainsAt(building.type, state.empires[empire].house, building.tribe).includes(unit)) return 'That cannot be trained here';
   const owner = state.empires[empire];
   const early = needsAge(owner, ageFor(unit, owner.house));
   if (early) return early;
   if (building.queue.length >= QUEUE_LIMIT) return 'The queue is full';
+  if (building.type === 'lodge') {
+    const lodges = listOf(state, empire, (b) => b.type === 'lodge' && b.tribe === building.tribe && isDone(b));
+    const allies = listOf(state, empire, (u) => u.type === unit).length + lodges.reduce((n, b) => n + b.queue.length, 0);
+    if (allies >= ALLIES.most * lodges.length) return `No more than ${ALLIES.most} of them come for each lodge`;
+  }
   let people = owner.popUsed + UNITS[unit].people;
   for (const b of listOf(state, empire, (e) => e.kind === 'building')) for (const q of b.queue) people += UNITS[q.unit].people;
   return people > MAX_POP ? `Your town is full (${MAX_POP} people)` : shortOf(owner, UNITS[unit].cost);
@@ -475,19 +498,19 @@ export function cancelTrain(state, empire, building) {
 }
 
 // Whether a villager is gathering faster because their hero is near.
-// shortcut: takes the first hero found, which is quick as heroes are added before the resources; one per empire.
-export function isInspired(state, villager) {
+// Without `heroes` it looks through everything, which is quick as heroes are added before the resources.
+export function isInspired(state, villager, heroes = state.entities.values()) {
   if (villager.type !== 'villager' || villager.order?.type !== 'gather' || villager.path.length) return false;
-  for (const e of state.entities.values())
+  for (const e of heroes)
     if (e.type === 'hero' && e.empire === villager.empire)
       return !e.down && (e.x - villager.x) ** 2 + (e.y - villager.y) ** 2 <= HERO_AURA.range ** 2;
   return false;
 }
 
-function harvest(state, u, target) {
+function harvest(state, u, target, heroes) {
   const owner = state.empires[u.empire];
-  const { gives, rate } = isField(target) ? { gives: BUILDINGS[target.type].gives, rate: FARM.rate } : RESOURCES[target.type];
-  const boost = (isInspired(state, u) ? HERO_AURA.bonus : 0) + boostOf(owner, 'gather') + boostOf(owner, gives);
+  const { gives, rate } = isField(target) ? { gives: BUILDINGS[target.type].gives, rate: (target.type === 'silverleaf' ? SILVERLEAF : FARM).rate } : RESOURCES[target.type];
+  const boost = (isInspired(state, u, heroes) ? HERO_AURA.bonus : 0) + boostOf(owner, 'gather') + boostOf(owner, gives);
   const most = ((u.type === 'hero' ? HUNT.rate : rate) * (1 + boost)) / TICKS;
   const taken = isField(target) ? most : Math.min(most, target.amount);
   owner[gives] += taken;
@@ -530,6 +553,8 @@ function finish(state, building) {
   building.progress = 1;
   if (!building.moved) earnForBuilding(state, building);
   delete building.moved;
+  befriend(state, building);
+  if (building.isFriend) state.events.push({ type: 'allied', x: building.x + 1, y: building.y + 1, empire: building.empire, tribe: building.tribe });
   updatePopCap(state, building.empire);
   let crew = workersOn(state, building, 'construct');
   if (isField(building)) {
@@ -573,11 +598,175 @@ export function takeUp(state, u) {
   if (!isBack && !returnToJob(state, u)) idle(u);
 }
 
+// ---- shelter ----
+
+// How many people can hide in a building of this kind.
+export const roomIn = (b) => SHELTER.room[TURRETS.includes(b.type) ? 'watchtower' : b.type] ?? 0;
+const isGiven = (id) => id !== undefined && id !== null;
+const isComing = (u, b) => u.order?.type === 'shelter' && u.order.targetId === b.id;
+
+// Buildings that still have room, with how much, not counting on these units' places.
+function sheltersOf(state, empire, units) {
+  const free = new Map();
+  for (const b of listOf(state, empire, (e) => e.inside && isDone(e))) free.set(b, roomIn(b) - b.inside.length);
+  const asked = new Set(units);
+  for (const u of listOf(state, empire, (e) => e.order?.type === 'shelter' && !asked.has(e))) {
+    const b = state.entities.get(u.order.targetId);
+    if (free.has(b)) free.set(b, free.get(b) - 1);
+  }
+  for (const [b, room] of free) if (room <= 0) free.delete(b);
+  return free;
+}
+
+function refuseAt(state, empire, buildingId) {
+  const b = state.entities.get(buildingId);
+  if (b?.kind !== 'building') return 'Choose a building first';
+  if (b.empire !== empire) return 'That building is not yours';
+  return b.inside ? null : 'Nobody can shelter there';
+}
+export function shelterRefusal(state, empire, units, buildingId) {
+  const people = units && villagersIn(units);
+  if (people && !people.length) return units.length ? 'Only villagers can take shelter' : 'You have no villagers outside';
+  const free = sheltersOf(state, empire, people ?? []);
+  if (!isGiven(buildingId)) return free.size ? null : 'There is no room left to shelter in';
+  const b = state.entities.get(buildingId);
+  return refuseAt(state, empire, buildingId) ?? (!isDone(b) ? 'That building is not finished yet' : free.has(b) ? null : 'There is no room left there');
+}
+export function shelter(state, empire, units, buildingId) {
+  const people = villagersIn(units);
+  const left = hide(state, people, isGiven(buildingId) ? state.entities.get(buildingId) : null);
+  if (left.length === people.length) return NO_WAY;
+  return left.length ? 'There is not enough room for everyone' : people.length < units.length ? 'Only villagers can take shelter' : null;
+}
+
+// Sends villagers to the nearest shelters they can reach that have room, or to the one given.
+// Returns those who find none; they carry on with what they were doing.
+function hide(state, people, only) {
+  if (!people.length) return [];
+  const { size } = state.map;
+  const [{ empire }] = people;
+  const land = landOf(state, empire);
+  const free = sheltersOf(state, empire, people);
+  const pairs = [];
+  for (const b of free.keys()) {
+    if (only && b !== only) continue;
+    const lands = new Set(tilesAt(state, b).map((t) => land[t.y * size + t.x]));
+    const half = (sizeOf(b) - 1) / 2;
+    for (const u of people) {
+      const at = tileOf(u);
+      if (lands.has(land[at.y * size + at.x])) pairs.push({ u, b, gap: (u.x - b.x - half) ** 2 + (u.y - b.y - half) ** 2 });
+    }
+  }
+  pairs.sort((a, b) => a.gap - b.gap);
+  const groups = new Map();
+  const placed = new Set();
+  for (const { u, b } of pairs) {
+    if (!groups.has(b)) groups.set(b, []);
+    if (placed.has(u) || groups.get(b).length >= free.get(b)) continue;
+    placed.add(u);
+    groups.get(b).push(u);
+  }
+  for (const [b, group] of groups) {
+    const plans = group.map((u) => planOf(state, u));
+    for (const u of sendToWork(state, group, 'shelter', [b])) placed.delete(u);
+    group.forEach((u, i) => {
+      if (!placed.has(u)) return;
+      u.order.back = plans[i];
+      u.job = plans[i].job;
+      u.resume = null;
+    });
+  }
+  return people.filter((u) => !placed.has(u));
+}
+
+// What someone who goes into shelter takes up again afterwards.
+function planOf(state, u) {
+  if (u.order?.type === 'shelter') return u.order.back;
+  const { resume } = u; // set while it runs from an attacker
+  if (resume) return resume;
+  putAside(state, u);
+  const plan = u.resume;
+  u.resume = null;
+  return plan;
+}
+
+function goBack(state, u, plan) {
+  u.resume = plan;
+  takeUp(state, u);
+  if (!u.order) rest(state, [u]);
+}
+
+// Their shelter is gone, full or cut off: another one, or back to work.
+function seekShelter(state, u, target) {
+  const plan = u.order.back;
+  if (target && !hide(state, [u], target).length) return;
+  if (hide(state, [u]).length) goBack(state, u, plan);
+}
+
+function enter(state, u, b) {
+  if (!b?.inside || !isDone(b) || b.inside.length >= roomIn(b)) {
+    seekShelter(state, u);
+    return;
+  }
+  state.events.push({ type: 'sheltered', x: u.x, y: u.y, empire: u.empire, id: u.id });
+  state.entities.delete(u.id);
+  Object.assign(u, { foe: null, wall: null, post: null, chase: null, resume: null });
+  b.inside.push(u);
+}
+
+// Everyone inside steps out beside the building, or beside where it stood until now, and goes back to work.
+// False while it is walled in. When an empire falls the fighting has emptied its buildings before.
+function letOut(state, b, at = b) {
+  if (!b.inside?.length) return true;
+  const { x, y } = at;
+  const sides = tilesAt(state, { ...b, x, y });
+  if (!sides.length && at === b && state.entities.has(b.id)) return false;
+  const doors = sides.length ? tilesTowards(state, sides, null, b.empire) : [{ x, y }];
+  const claims = claimedTiles(state);
+  const people = b.inside.splice(0);
+  for (const u of people) {
+    const door = bestTile(state, doors, { x: x + sizeOf(b), y: y + sizeOf(b) }, claims);
+    claims.set(door.y * state.map.size + door.x, door.crowd + 1);
+    Object.assign(u, { x: door.x, y: door.y });
+    state.entities.set(u.id, u);
+  }
+  // Those from the same tree or mine search for it together, as many may come out at once.
+  const crews = new Map();
+  for (const u of people) {
+    const { order, job } = u.order.back;
+    if (order || !job || isField(job)) goBack(state, u, u.order.back);
+    else crews.set(job.targetId, [...(crews.get(job.targetId) ?? []), u]);
+  }
+  for (const crew of crews.values()) {
+    const [{ job }] = crew;
+    crew.forEach(idle);
+    rest(state, sendToWork(state, crew, 'gather', resourcesNear(state, job.type, job)));
+  }
+  return true;
+}
+
+// The buildings meant by `leave` that have people in them or on their way there.
+function shelteredIn(state, empire, buildingId) {
+  const coming = new Set(listOf(state, empire, (u) => u.order?.type === 'shelter').map((u) => u.order.targetId));
+  return listOf(state, empire, (b) => b.inside && (b.inside.length || coming.has(b.id)) && (!isGiven(buildingId) || b.id === buildingId));
+}
+export const leaveRefusal = (state, empire, buildingId) => (isGiven(buildingId) ? refuseAt(state, empire, buildingId) : null)
+  ?? (shelteredIn(state, empire, buildingId).length ? null : 'Nobody is sheltering there');
+export function leave(state, empire, buildingId) {
+  let isShut = false;
+  for (const b of shelteredIn(state, empire, buildingId)) {
+    for (const u of listOf(state, empire, (e) => isComing(e, b))) goBack(state, u, u.order.back);
+    if (!letOut(state, b)) isShut = true;
+  }
+  return isShut ? 'There is no way out' : null;
+}
+
 function updateQueue(state, building, buildings) {
   const [first] = building.queue;
   const owner = state.empires[building.empire];
   if (first.ticksLeft > 0) first.ticksLeft = Math.max(0, first.ticksLeft - 1 - boostOf(owner, 'train') - streetBonus(state, building, buildings));
-  if (first.ticksLeft > DUST || owner.popUsed + UNITS[first.unit].people > owner.popCap) return;
+  const { people } = UNITS[first.unit];
+  if (first.ticksLeft > DUST || (people && owner.popUsed + people > owner.popCap)) return;
   const unit = emerge(state, building, first.unit, building.rally);
   if (!unit) return;
   building.queue.shift();
@@ -613,14 +802,16 @@ export function updateEconomy(state) {
     else if (e.kind === 'building') buildings.push(e);
   }
   const masons = new Set(buildings.filter((b) => b.type === 'masons' && isDone(b)).map((b) => b.empire));
+  const heroes = units.filter((u) => u.type === 'hero');
   const builders = new Map();
   const menders = new Map();
   for (const u of units) {
     if (u.type === 'hero' && u.order?.type === 'gather' && u.hurtAt >= state.tick) idle(u); // leaves the deer to fight back
     if (!u.order || u.path.length) continue;
     const target = state.entities.get(u.order.targetId);
-    if (u.order.type === 'gather') harvest(state, u, target);
+    if (u.order.type === 'gather') harvest(state, u, target, heroes);
     else if (u.order.type === 'construct') builders.set(target, (builders.get(target) ?? 0) + 1);
+    else if (u.order.type === 'shelter') enter(state, u, target);
     else if (u.order.type === 'repair') menders.set(target, [...(menders.get(target) ?? []), u]);
   }
   for (const site of buildings) {

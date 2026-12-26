@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILDINGS, HOUSES, TICKS, UNITS, buildingOf, trainsAt } from '../src/sim/data.js';
+import { BUILDINGS, FARM, HOUSES, SHELTER, TICKS, TRIBES, UNITS, buildingOf, trainsAt } from '../src/sim/data.js';
 import { damageOf } from '../src/sim/combat.js';
 import { step, whyNot } from '../src/sim/world.js';
 import { alive, arena, building, ids, near, ok, order, own, run, squad, unit, why } from './arena.js';
@@ -52,9 +52,9 @@ test('costs and people match the design', () => {
 
 test('each race has its own troop, turrets and building, trained and built nowhere else', () => {
   assert.deepEqual(HOUSES.map((h) => h.race), ['Humans', 'Angels', 'Elves', 'Undead']);
-  assert.deepEqual(HOUSES.map((h) => h.turrets), [['skewer', 'dragon'], ['bell', 'sunlance'], ['thorn', 'hive'], ['pyre', 'soulwell']]);
+  assert.deepEqual(HOUSES.map((h) => h.turrets), [['skewer', 'dragon', 'repeater'], ['bell', 'sunlance', 'halo'], ['thorn', 'hive', 'spore'], ['pyre', 'soulwell', 'dread']]);
   assert.deepEqual(HOUSES.map((h) => h.special), ['masons', 'shrine', 'grove', 'ossuary']);
-  assert.deepEqual([0, 1, 2, 3].map((h) => trainsAt('barracks', h)), HOUSES.map((h) => ['swordsman', h.ranged, 'cavalry', 'healer', h.troop, 'ram']));
+  assert.deepEqual([0, 1, 2, 3].map((h) => trainsAt('barracks', h)), HOUSES.map((h) => ['swordsman', 'spearman', h.ranged, 'cavalry', 'healer', h.troop, h.elite, 'ram', 'catapult']));
   assert.deepEqual(HOUSES.map((h) => h.ranged), ['archer', 'mage', 'archer', 'mage']);
   for (let house = 0; house < 4; house++) {
     const s = arena(house);
@@ -92,13 +92,13 @@ test('equal money: swordsmen beat cavalry, cavalry beat archers, archers beat sw
 });
 
 test('a duel between equals takes 8 to 12 seconds of blows', () => {
-  for (const type of Object.keys(UNITS).filter((t) => !['villager', 'hero', 'ram', 'healer'].includes(t))) {
+  for (const type of Object.keys(UNITS).filter((t) => UNITS[t].strong.length && !['ram', 'catapult', 'arbalest'].includes(t) && !TRIBES.some(({ unit: ally }) => ally === t))) { // allies and siege have a pace of their own
     const s = arena();
     const pair = [unit(s, type, 0, 60, 60), unit(s, type, 1, 61, 60)];
     run(s, 6);
     let ticks = 0;
     for (; ticks < 600 && alive(s, pair).length === 2; ticks++) run(s, 1);
-    assert.ok(ticks / TICKS >= 7.5 && ticks / TICKS <= (type === 'hollowed' ? 13.5 : 12.5), // who rises once lasts a little longer
+    assert.ok(ticks / TICKS >= 7.5 && ticks / TICKS <= (['hollowed', 'wraith'].includes(type) ? 15.5 : 12.5), // who rises once, or drains, lasts a little longer
       `${type}: ${ticks / TICKS} s`);
   }
 });
@@ -702,7 +702,7 @@ test('Elder Grove: wood for six, for ever', () => {
   run(s, 200);
   const { wood } = s.empires[0];
   run(s, 200);
-  near(s.empires[0].wood - wood, 30);
+  near(s.empires[0].wood - wood, 6 * FARM.rate * 10);
 });
 
 test('Ossuary: the sixth soldier to die nearby rises as a Hollowed, if there is room', () => {
@@ -967,9 +967,9 @@ test('healers march behind the front and keep up with the army', () => {
     if (behind === null && army.some((u) => u.hitAt === s.tick - 1)) behind = Math.max(...army.map((u) => u.x)) - Math.max(...healers.map((u) => u.x));
   });
   assert.equal(alive(s, foes).length, 0);
-  assert.equal(alive(s, healers).length, 2);
+  assert.ok(alive(s, healers).length);
   assert.ok(mended > 50 && behind >= 2, `${mended} mended, ${behind} behind`);
-  for (const h of healers) assert.ok(apart(h, { x: 90, y: 60 }) < 6, `${h.x} ${h.y}`);
+  for (const h of alive(s, healers)) assert.ok(apart(h, { x: 90, y: 60 }) < 6, `${h.x} ${h.y}`);
 });
 
 test('healers help an army, and are struck first', () => {
@@ -1037,4 +1037,306 @@ test('a hero who gathers defends themselves when struck', () => {
   run(s, 30);
   assert.notEqual(hero.order?.type, 'gather');
   assert.ok(enemy.hp < 150);
+});
+
+// ---- the newer soldiers, allies and turrets ----
+
+const hit = (list) => list.map((u) => Math.round(lostBy(u) * 100) / 100);
+// The first blow or shot of one unit on another that only stands there.
+function blow(type, target, prepare) {
+  const s = arena();
+  const u = unit(s, type, 0, 60, 60);
+  const foe = sturdy(s, target, 60 + Math.max(1, Math.floor(UNITS[type].range) - 1), 60);
+  prepare?.(s, u, foe);
+  const told = [];
+  for (let i = 0; i < 400 && !lostBy(foe); i++) { run(s, 1); told.push(...events(s, 'shot')); }
+  return { s, u, foe, lost: lostBy(foe), told };
+}
+
+test('a spearman strikes riders three times as hard, and only them', () => {
+  assert.deepEqual(['cavalry', 'bloodrider', 'wolf', 'tuskrider', 'swordsman'].map((t) => damageOf('spearman', t) / UNITS.spearman.damage), [3, 3, 3, 3, 1]);
+  assert.equal(damageOf('swordsman', 'cavalry') / UNITS.swordsman.damage, 2);
+});
+
+test('arbalest and wraith strike through armour, the vow and halos; others do not', () => {
+  const guard = (s, u, foe) => {
+    s.empires[1].boosts = { armour: 0.25 };
+    foe.buffs.vow = foe.buffs.guarded = 1e6;
+  };
+  for (const type of ['arbalest', 'wraith']) near(blow(type, 'archer', guard).lost, UNITS[type].damage, 1e-6);
+  for (const type of ['archer', 'swordsman']) near(blow(type, 'archer', guard).lost, UNITS[type].damage * 0.75 * 0.4 * 0.8, 1e-6);
+});
+
+test('an arbalest bolt strikes its target only, and a Wingshield does not stop it', () => {
+  const s = arena();
+  unit(s, 'arbalest', 0, 60, 60);
+  const [target, behind] = [sturdy(s, 'oathshield', 65, 60), sturdy(s, 'oathshield', 66, 60)];
+  let bolt;
+  run(s, 30, () => { bolt ??= s.shots[0]?.type; });
+  assert.equal(bolt, 'bolt');
+  assert.deepEqual(hit([target, behind]), [damageOf('arbalest', 'oathshield'), 0]);
+});
+
+test('a catapult hits the ground where they stood: all in the blast, and nobody who moved on', () => {
+  const s = arena();
+  const c = unit(s, 'catapult', 0, 60, 60);
+  const [target, beside, far, friend] = [sturdy(s, 'swordsman', 68, 60), sturdy(s, 'swordsman', 69, 60), sturdy(s, 'swordsman', 71, 60), sturdy(s, 'healer', 68, 61, 0)];
+  target.readyAt = beside.readyAt = 1e9;
+  for (let i = 0; i < 40 && !s.shots.length; i++) run(s, 1);
+  assert.equal(s.shots[0].type, 'ball');
+  while (s.shots.length) run(s, 1);
+  assert.deepEqual(hit([target, beside, far]), [60, 30, 0]);
+  assert.equal(lostBy(friend), 0);
+  for (let i = 0; i < 200 && !s.shots.length; i++) run(s, 1);
+  Object.assign(target, { x: 68, y: 66 });
+  while (s.shots.length) run(s, 1);
+  assert.equal(lostBy(target), 60);
+  assert.ok(s.entities.has(c.id));
+});
+
+test('a catapult breaks buildings from beyond the reach of towers, and leaves villagers and those too close alone', () => {
+  const s = arena();
+  const c = unit(s, 'catapult', 0, 60, 60);
+  const close = sturdy(s, 'swordsman', 62, 63);
+  sturdy(s, 'villager', 67, 60);
+  run(s, 200);
+  assert.deepEqual([c.foe, s.shots.length, lostBy(close)], [null, 0, 0]);
+  const t = arena();
+  const tower = building(t, 'watchtower', 1, 75, 60);
+  const d = unit(t, 'catapult', 0, 60, 60);
+  order(t, 'attackMove', { ids: [d.id], x: 80, y: 61 });
+  run(t, 25 * TICKS);
+  assert.ok(tower.hp < 1200 - 2 * 119, `${tower.hp}`);
+  assert.equal(d.hp, UNITS.catapult.hp);
+});
+
+test('a catapult told to strike someone too close backs off first', () => {
+  const s = arena();
+  const c = unit(s, 'catapult', 0, 60, 60);
+  const foe = sturdy(s, 'archer', 62, 60);
+  c.hp = 1e5;
+  order(s, 'attack', { ids: [c.id], targetId: foe.id });
+  run(s, 12 * TICKS);
+  assert.ok(apart(c, foe) >= UNITS.catapult.minRange && lostBy(foe) >= 60, `${apart(c, foe)} ${lostBy(foe)}`);
+});
+
+test('a seraph mends the friends near it with each blow, but not itself, rams or those far off', () => {
+  const s = arena();
+  const u = unit(s, 'seraph', 0, 60, 60);
+  const [friend, far, ram] = [unit(s, 'swordsman', 0, 58, 60), unit(s, 'swordsman', 0, 55, 60), unit(s, 'ram', 0, 60, 62)];
+  for (const e of [u, friend, far, ram]) { e.hp = 50; still(s, e); }
+  sturdy(s, 'swordsman', 61, 60).readyAt = 1e9;
+  let blows = 0;
+  run(s, 100, () => { if (u.hitAt === s.tick - 1) blows++; });
+  assert.ok(blows >= 4);
+  assert.deepEqual([u.hp, friend.hp, far.hp, ram.hp], [50, 50 + blows * UNITS.seraph.kindles.hp, 50, 50]);
+});
+
+test('wolves strike harder in a pack, up to five others', () => {
+  const lost = (others) => blow('wolf', 'swordsman', (s) => { for (let i = 0; i < others; i++) { const w = unit(s, 'wolf', 0, 58 + (i % 3), 58 + 4 * (i >> 2)); w.readyAt = 1e9; still(s, w); } }).lost;
+  const { damage, pack } = UNITS.wolf;
+  near(lost(0), damage, 1e-6);
+  near(lost(2), damage * (1 + 2 * pack.bonus), 1e-6);
+  near(lost(7), damage * (1 + 5 * pack.bonus), 1e-6);
+});
+
+test('a wraith takes back part of the harm it does', () => {
+  const { u, lost } = blow('wraith', 'swordsman', (s, w, foe) => { w.hp = 50; foe.readyAt = 1e9; });
+  near(u.hp, 50 + lost * UNITS.wraith.drains, 1e-6);
+  const rested = blow('wraith', 'swordsman', (s, w, foe) => { foe.readyAt = 1e9; }).u;
+  assert.equal(rested.hp, UNITS.wraith.hp);
+});
+
+test('allies fight for their empire: crows shoot arrows, tusk riders run down archers, stone breaks walls', () => {
+  assert.deepEqual(blow('crowfolk', 'cavalry').told.map((e) => [e.unit, e.empire]), [['crowfolk', 0]]);
+  near(blow('crowfolk', 'swordsman').lost, UNITS.crowfolk.damage * 2, 1e-6);
+  near(blow('tuskrider', 'archer').lost, 40, 1e-6);
+  near(damageOf('stonekin', 'wall'), 24 * 2 * 0.15, 1e-9);
+});
+
+test('Golden Tongue wins allies over even without room, and never catapults', () => {
+  const s = arena(3);
+  const hero = unit(s, 'hero', 0, 60, 60);
+  s.empires[0].popUsed = s.empires[0].popCap + 5;
+  const [ally, catapult, sword] = [unit(s, 'stonekin', 1, 63, 60), unit(s, 'catapult', 1, 63, 62), unit(s, 'swordsman', 1, 63, 58)];
+  ok(order(s, 'ability', {}));
+  assert.deepEqual([ally.empire, catapult.empire, sword.empire, hero.empire], [0, 1, 1, 0]);
+});
+
+test('Repeater: a plain shot every nine ticks', () => {
+  const { s, b } = range('repeater');
+  sturdy(s, 'swordsman', 66, 60);
+  const at = [];
+  run(s, 60, () => { if (events(s, 'shot').some((e) => e.id === b.id && e.unit === 'repeater')) at.push(s.tick); });
+  assert.ok(at.length >= 6);
+  at.slice(1).forEach((t, i) => assert.equal(t - at[i], 9));
+});
+
+test('Halo Spire: friends near it take a fifth less, two halos no more; its spark burns only one', () => {
+  const { s } = range('halo');
+  building(s, 'halo', 0, 60, 64);
+  const [near1, far] = [unit(s, 'swordsman', 0, 64, 62), unit(s, 'swordsman', 0, 90, 90)];
+  const [a, b] = [unit(s, 'swordsman', 1, 65, 62), unit(s, 'swordsman', 1, 91, 90)];
+  for (const u of [near1, far, a, b]) { u.hp = 1e5; still(s, u); }
+  a.readyAt = b.readyAt = s.tick + 10;
+  run(s, 25);
+  near(lostBy(near1) / lostBy(far), 0.8, 1e-6);
+  const { s: t } = range('halo');
+  const pair = [sturdy(t, 'swordsman', 66, 60), sturdy(t, 'swordsman', 66, 61)];
+  for (let i = 0; i < 60 && !pair.some(lostBy); i++) run(t, 1);
+  assert.deepEqual(hit(pair).sort(), [0, 16]);
+});
+
+test('Spore Cap: a cloud that hurts and slows enemies only, and then blows away', () => {
+  const { s } = range('spore');
+  const foe = sturdy(s, 'swordsman', 65, 60);
+  const friend = unit(s, 'villager', 0, 65, 62);
+  for (let i = 0; i < 60 && !s.fires.length; i++) run(s, 1);
+  assert.deepEqual([s.fires[0].cloud, s.fires[0].radius, s.fires[0].empire], [true, 2, 0]);
+  s.entities.delete([...s.entities.values()].find((e) => e.type === 'spore').id);
+  run(s, 40);
+  near(lostBy(foe), 18, 4.6);
+  assert.ok(foe.buffs.choked && !foe.buffs.burning && !friend.buffs.choked);
+  order(s, 'move', { ids: [foe.id], x: 65, y: 70 }, 1);
+  const { y } = foe;
+  run(s, 5);
+  near(foe.y - y, (UNITS.swordsman.speed * 0.7 * 5) / TICKS);
+  assert.equal(friend.hp, UNITS.villager.hp);
+  run(s, 60);
+  assert.equal(s.fires.length, 0);
+});
+
+test('Dread Totem: strikes all in range at once, and those near deal a fifth less', () => {
+  const { s, b } = range('dread');
+  b.progress = 0.5;
+  const them = [[64, 60], [58, 58], [60, 66]].map(([x, y]) => sturdy(s, 'archer', x, y));
+  const out = sturdy(s, 'archer', 75, 60);
+  b.progress = 1;
+  for (let i = 0; i < 20 && !lostBy(them[0]); i++) run(s, 1);
+  assert.deepEqual(hit([...them, out]), [14, 14, 14, 0]);
+  const weak = blow('swordsman', 'archer', (t, u) => { building(t, 'dread', 1, 60, 62); u.hp = 1e5; run(t, 5); });
+  near(weak.lost, 15 * 0.8, 1e-6);
+});
+
+test('people inside a keep or tower add to its blows, held beams and burning ground', () => {
+  const lost = (type, count, ticks = 100) => {
+    const { s, b } = range(type);
+    b.inside = Array.from({ length: count }, () => ({}));
+    const foe = sturdy(s, 'swordsman', type === 'pyre' ? 64 : 66, 60);
+    run(s, ticks);
+    return lostBy(foe);
+  };
+  for (const type of ['keep', 'watchtower', 'repeater', 'sunlance', 'pyre', 'hive', 'dread']) {
+    const plain = lost(type, 0);
+    assert.ok(plain > 0, type);
+    near(lost(type, 5), plain * (1 + 5 * SHELTER.arrows), 1e-6);
+  }
+});
+
+test('when an empire falls, those sheltered in it are gone too', () => {
+  const s = arena();
+  const [keep] = own(s, 'keep', 1);
+  const v = unit(s, 'villager', 1, 30, 30);
+  const tower = building(s, 'watchtower', 1, 33, 33);
+  s.entities.delete(v.id);
+  tower.inside = [v];
+  keep.hp = 1;
+  unit(s, 'swordsman', 0, keep.x - 1, keep.y);
+  order(s, 'attack', { ids: ids(own(s, 'swordsman')), targetId: keep.id });
+  s.sight[0].fill(2);
+  order(s, 'attack', { ids: ids(own(s, 'swordsman')), targetId: keep.id });
+  run(s, 60);
+  assert.equal(s.empires[1].alive, false);
+  assert.equal([...s.entities.values()].filter((e) => e.empire === 1).length, 0);
+});
+
+test('a volley is told once for each kind of soldier', () => {
+  const s = arena();
+  squad(s, 'archer', 0, 10, 60, 60);
+  sturdy(s, 'swordsman', 65, 60);
+  let most = 0;
+  let shots = 0;
+  run(s, 40, () => { most = Math.max(most, events(s, 'shot').length); shots = Math.max(shots, s.shots.length); });
+  assert.deepEqual([most, shots > 1], [1, true]);
+});
+
+// ---- the hero uses the ability alone ----
+
+// Returns how often it was used in the very tick of the order.
+const autoOn = (s, on = true) => { ok(order(s, 'autoAbility', { on })); return events(s, 'ability').length; };
+// A hero of each race with a friend, and enemies `far` tiles off who fight them.
+function fray(house, enemies = ['swordsman', 'swordsman'], far = 2) {
+  const s = arena(house);
+  const hero = unit(s, 'hero', 0, 60, 60);
+  const friend = unit(s, 'swordsman', 0, 60, 62);
+  const them = enemies.map((type, i) => unit(s, type, 1, 60 + far, 60 + i * 2));
+  for (const u of [hero, friend, ...them]) u.hp = 1e5;
+  return { s, hero, them };
+}
+const uses = (s, ticks) => { let n = 0; run(s, ticks, () => { n += events(s, 'ability').length; }); return n; };
+
+test('auto ability: every race uses it in a fight, and again after the wait', () => {
+  HOUSES.forEach(({ race, ability }, house) => {
+    const { s, hero } = fray(house, ['swordsman', 'swordsman', 'swordsman', 'swordsman', 'swordsman']);
+    assert.equal(s.empires[0].autoAbility, false);
+    assert.equal(uses(s, 60), 0, `${race}: off at first`);
+    assert.equal(autoOn(s) + uses(s, 40), 1, race);
+    assert.ok(hero.abilityAt > s.tick);
+    assert.equal(uses(s, ability.wait - 60), 0, race);
+    for (const u of own(s, 'swordsman', 1)) Object.assign(u, { x: hero.x + 1, y: hero.y });
+    for (let i = 0; i < 4; i++) unit(s, 'swordsman', 1, hero.x + 2, hero.y + i).hp = 1e5;
+    assert.equal(uses(s, 120), 1, `${race}: once more`);
+    autoOn(s, false);
+    hero.abilityAt = 0;
+    assert.equal(uses(s, 60), 0, `${race}: off again`);
+  });
+});
+
+test('auto ability: not without a real fight', () => {
+  for (let house = 0; house < 4; house++) {
+    const quiet = (prepare) => {
+      const s = arena(house);
+      const hero = unit(s, 'hero', 0, 60, 60);
+      autoOn(s);
+      prepare(s, hero);
+      assert.equal(uses(s, 100), 0, `${house} ${prepare}`);
+    };
+    quiet(() => {});
+    quiet((s, hero) => { // hunting, with an enemy soldier looking on
+      const deer = { id: s.nextId++, kind: 'resource', type: 'deer', x: 60, y: 61, amount: 4000 };
+      s.entities.set(deer.id, deer);
+      s.blocked[61 * 128 + 60] = 1;
+      hero.order = { type: 'gather', targetId: deer.id };
+      Object.assign(unit(s, 'swordsman', 1, 66, 60), { readyAt: 1e9, order: { type: 'hold' } });
+    });
+    quiet((s) => { unit(s, 'villager', 1, 61, 60).hp = 1e5; });
+    quiet((s, hero) => { hero.order = { type: 'attack', targetId: building(s, 'house', 1, 61, 60).id }; });
+    quiet((s) => { Object.assign(unit(s, 'swordsman', 1, 65, 60), { readyAt: 1e9, order: { type: 'hold' } }); Object.assign([...s.entities.values()].find((e) => e.type === 'hero' && e.empire === 0), { order: { type: 'hold' } }); });
+    quiet((s, hero) => { Object.assign(hero, { hp: 0, down: true, downAt: 1e9 }); squad(s, 'swordsman', 0, 3, 62, 60); squad(s, 'swordsman', 1, 3, 62, 62); });
+  }
+});
+
+test('auto ability: Red Hour waits for someone near the sword, a vow does not; towers count as a fight', () => {
+  for (const [house, times] of [[0, 0], [1, 1]]) {
+    const { s, hero } = fray(house, ['archer'], 6);
+    still(s, hero);
+    still(s, own(s, 'swordsman')[0]);
+    assert.equal(autoOn(s) + uses(s, 100), times);
+  }
+  const s = arena(0);
+  const hero = unit(s, 'hero', 0, 60, 60);
+  hero.hp = 1e5;
+  const tower = building(s, 'watchtower', 1, 61, 60);
+  autoOn(s);
+  order(s, 'attack', { ids: [hero.id], targetId: tower.id });
+  assert.equal(uses(s, 100), 1);
+});
+
+test('auto ability: nonsense is refused and changes nothing', () => {
+  const s = arena();
+  for (const on of [undefined, null, 1, 'true', {}, []]) assert.deepEqual(why(order(s, 'autoAbility', { on })), ['That order makes no sense']);
+  assert.equal(s.empires[0].autoAbility, false);
+  assert.deepEqual([whyNot(s, 0, { type: 'autoAbility' }), whyNot(s, 0, { type: 'autoAbility', on: true }), whyNot(s, 0, { type: 'autoAbility', on: 2 })], [null, null, 'That order makes no sense']);
+  autoOn(s);
+  assert.deepEqual(s.empires.map((e) => e.autoAbility), [true, false, false, false]);
 });

@@ -276,7 +276,8 @@ export function unitSprite(type, house, scale, view, anim, frame, look = 0) {
 }
 
 // Head and shoulders for the selection panel, on a 100 x 100 field. `s` is one of the sprites above, painted large.
-const CLOSE = { villager: [1, -28, 15], foot: [2, -33, 19], mage: [3, -42, 25], healer: [2, -38, 23], cavalry: [6, -50, 27], bloodrider: [10, -54, 32], ram: [4, -34, 46] };
+const CLOSE = { villager: [1, -28, 15], foot: [2, -33, 19], mage: [3, -42, 25], healer: [2, -38, 23], cavalry: [6, -50, 27], bloodrider: [10, -54, 32], ram: [4, -34, 46],
+  arbalest: [2, -32, 21], seraph: [4, -52, 27], wolf: [16, -32, 23], wraith: [4, -52, 24], stonekin: [0, -41, 28], crowfolk: [5, -36, 19], tuskrider: [4, -48, 38], catapult: [-6, -36, 58] };
 export function bust(g, type, house) {
   if (type === 'hero') {
     const [x, y, half] = HEADS[house];

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOVE_WAIT, RUBBLE_TICKS, UNITS, buildingOf } from '../src/sim/data.js';
-import { canPlace } from '../src/sim/economy.js';
+import { MOVE_WAIT, RUBBLE_TICKS, SHELTER, UNITS, buildingOf } from '../src/sim/data.js';
+import { addBuilding, canPlace, roomIn } from '../src/sim/economy.js';
 import { whyNot } from '../src/sim/world.js';
 import { arena, building, ids, near, ok, order, own, run, squad, unit, why } from './arena.js';
 
@@ -296,6 +296,113 @@ test('a ring of wall cannot close on its own keep, but one with a gate can', () 
   assert.equal(gap.length, 1);
   assert.equal(canPlace(s, 0, 'wall', gap[0].x, gap[0].y), 'That would wall in your keep');
   ok(order(s, 'build', { ids: ids(vs), building: 'gate', ...gap[0] }));
+});
+
+// ---- shelter ----
+
+const treeAt = (s, x, y) => {
+  const tree = { id: s.nextId++, kind: 'resource', type: 'tree', x, y, amount: 300 };
+  s.entities.set(tree.id, tree);
+  s.blocked[y * 128 + x] = 1;
+  return tree;
+};
+
+test('into shelter and out again: the same people, still counted, back at their job', () => {
+  const { s, b, vs } = site('house', 3);
+  const tree = treeAt(s, 64, 58);
+  ok(order(s, 'gather', { ids: ids(vs.slice(0, 2)), targetId: tree.id }));
+  ok(order(s, 'build', { ids: [vs[2].id], building: 'barracks', x: 54, y: 60 }));
+  const [yard] = own(s, 'barracks');
+  run(s, 60);
+  const started = yard.progress;
+  const { popUsed } = me(s);
+  ok(order(s, 'shelter', {}));
+  assert.deepEqual(vs.map((v) => [v.order.type, v.order.targetId]), vs.map(() => ['shelter', b.id]));
+  const events = [];
+  run(s, 100, () => events.push(...s.events.filter((e) => e.type === 'sheltered')));
+  assert.deepEqual(events.map((e) => e.id).sort(), ids(vs).sort());
+  assert.deepEqual([b.inside.length, own(s, 'villager').length, me(s).popUsed], [3, 0, popUsed]);
+  assert.equal(whyNot(s, 0, { type: 'shelter' }), 'You have no villagers outside');
+  ok(order(s, 'leave', { buildingId: b.id }));
+  assert.deepEqual([b.inside.length, me(s).popUsed], [0, popUsed]);
+  assert.ok(vs.every((v) => s.entities.get(v.id) === v));
+  assert.deepEqual(vs.map((v) => v.order), [{ type: 'gather', targetId: tree.id }, { type: 'gather', targetId: tree.id }, { type: 'construct', targetId: yard.id }]);
+  until(s, () => yard.progress > started + 0.1);
+  assert.deepEqual(why(order(s, 'leave', {})), ['Nobody is sheltering there']);
+});
+
+test('a shelter holds only so many; the alarm uses the others, and called off it turns back those on their way', () => {
+  const { s, b, vs } = site('house', 8);
+  assert.deepEqual(why(order(s, 'shelter', { ids: ids(vs), buildingId: b.id })), ['There is not enough room for everyone']);
+  assert.equal(vs.filter((v) => v.order).length, SHELTER.room.house);
+  const tower = building(s, 'watchtower', 0, 66, 60);
+  assert.equal(roomIn({ type: 'skewer' }), SHELTER.room.watchtower);
+  ok(order(s, 'shelter', {}));
+  run(s, 150);
+  assert.deepEqual([b.inside.length, tower.inside.length], [5, 3]);
+  const [late] = squad(s, 'villager', 0, 1, 80, 60);
+  ok(order(s, 'shelter', { ids: [late.id], buildingId: tower.id }));
+  ok(order(s, 'leave', {}));
+  assert.equal(late.order, null);
+  assert.equal(own(s, 'villager').length, 9);
+});
+
+test('people inside come out alive when their shelter is razed, pulled down or moved, on open ground', () => {
+  for (const how of ['raze', 'demolish', 'relocate']) {
+    const { s, b, vs } = site('house', 5);
+    ok(order(s, 'shelter', { ids: ids(vs), buildingId: b.id }));
+    run(s, 60);
+    assert.equal(b.inside.length, 5);
+    const [other] = squad(s, 'villager', 0, 1, 70, 70);
+    if (how === 'raze') raze(s, b);
+    else ok(order(s, how, { ids: [other.id], buildingId: b.id, x: 72, y: 61 }));
+    run(s, 1);
+    assert.equal(own(s, 'villager').length, 6, how);
+    for (const v of vs) assert.ok(Math.hypot(v.x - 60.5, v.y - 60.5) < 5 && !at(s, Math.round(v.x), Math.round(v.y)), how);
+    if (how === 'relocate') assert.equal(b.inside.length, 0);
+  }
+});
+
+test('whoever was on the way to a lost shelter finds another; when an empire falls those inside are gone', () => {
+  const { s, b, vs: [v] } = site('house', 1);
+  const far = squad(s, 'villager', 0, 1, 50, 60)[0];
+  ok(order(s, 'shelter', { ids: [v.id, far.id], buildingId: b.id }));
+  const tower = building(s, 'watchtower', 0, 66, 60);
+  run(s, 25);
+  assert.deepEqual(ids(b.inside), [v.id]);
+  raze(s, b);
+  assert.equal(far.order.targetId, tower.id);
+  ok(order(s, 'shelter', {}));
+  run(s, 150);
+  assert.equal(tower.inside.length, 2);
+  raze(s, own(s, 'keep')[0]);
+  assert.deepEqual([me(s).alive, me(s).popUsed, [...s.entities.values()].filter((e) => e.empire === 0).length], [false, 0, 0]);
+});
+
+test('shelter is refused where it makes no sense', () => {
+  const { s, b, vs: [v] } = site('house', 1);
+  const wall = building(s, 'wall', 0, 70, 70);
+  const [soldier] = squad(s, 'archer', 0, 1, 72, 72);
+  const theirs = own(s, 'keep', 1)[0];
+  const started = addBuilding(s, 'house', 0, 76, 76, 0);
+  const no = (rest, reason) => assert.deepEqual(why(order(s, 'shelter', { ids: [v.id], ...rest })), [reason]);
+  no({ buildingId: wall.id }, 'Nobody can shelter there');
+  no({ buildingId: theirs.id }, 'That building is not yours');
+  no({ buildingId: started.id }, 'That building is not finished yet');
+  no({ ids: [soldier.id] }, 'Only villagers can take shelter');
+  no({ ids: [] }, 'Choose someone first');
+  assert.deepEqual(why(order(s, 'leave', { buildingId: theirs.id })), ['That building is not yours']);
+  assert.equal(wall.inside, undefined);
+  assert.equal(whyNot(s, 0, { type: 'shelter', buildingId: b.id }), null);
+});
+
+test('an unknown formation is no formation', () => {
+  const goals = (formation) => {
+    const { s, vs } = site('house', 6);
+    for (const type of ['move', 'attackMove']) ok(order(s, type, { ids: ids(vs), x: 80, y: 80, formation }));
+    return vs.map((v) => [v.order.x, v.order.y]);
+  };
+  for (const odd of [null, 7, 'constructor', {}, []]) assert.deepEqual(goals(odd), goals(undefined));
 });
 
 // ---- asking first ----

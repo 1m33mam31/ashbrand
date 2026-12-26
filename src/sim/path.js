@@ -1,10 +1,16 @@
-import { BUILDINGS } from './data.js';
+import { BUILDINGS, FORMATIONS, UNITS } from './data.js';
 
 const STEPS = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
 const CROWD_RANGE = 4; // how far villagers spill over when every side of a tree or bush is taken
 const TOGETHER = 6; // groups this large share one search
 const STRIDE = 6; // tiles between the points where they line up again
-export const isLarge = (u) => ['cavalry', 'bloodrider', 'ram', 'hero'].includes(u.type); // these take more room
+export const SHAPES = FORMATIONS.filter((f) => f !== 'group');
+const RANK = 12; // most side by side in a line
+const CURVE = { most: 20, half: 1.2, gap: 1.3 }; // a crescent: most in one arc, half its angle, tiles between neighbours
+const DETOUR = 6; // tiles further on foot than as the crow flies at which a place in a formation counts as cut off
+const LARGE = new Set(['cavalry', 'bloodrider', 'ram', 'hero', 'tuskrider', 'catapult', 'stonekin']);
+export const isLarge = (u) => LARGE.has(u.type); // these take more room
+export const isField = (b) => b.type === 'farm' || b.type === 'silverleaf'; // walked over, and worked from inside
 
 // Scratch space, reused so that a search allocates nothing.
 let room = 0;
@@ -198,8 +204,9 @@ const gapTo = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
 // How many units, other than `except`, stand on each tile or are heading for it.
 export function claimedTiles(state, except = []) {
   const claims = new Map();
+  const left = new Set(except);
   for (const u of state.entities.values()) {
-    if (u.kind !== 'unit' || except.includes(u)) continue;
+    if (u.kind !== 'unit' || left.has(u)) continue;
     const { x, y } = u.path.at(-1) ?? tileOf(u);
     const i = y * state.map.size + x;
     claims.set(i, (claims.get(i) ?? 0) + 1);
@@ -210,7 +217,7 @@ export function claimedTiles(state, except = []) {
 // Tiles open to an empire to work a target from: its surroundings, or the inside of a farm.
 export function tilesAt(state, target, empire = target.empire) {
   const { size } = state.map;
-  const inside = target.type === 'farm';
+  const inside = isField(target);
   const edge = inside ? 0 : 1;
   const wide = sizeOf(target);
   const tiles = [];
@@ -270,9 +277,180 @@ export function walkTo(state, unit, to) {
   if (!unit.path.length && (unit.x !== from.x || unit.y !== from.y)) unit.path = [from];
 }
 
-// Sends units of one empire to a place, each to a tile of its own.
-export function sendTo(state, units, target, type = 'move') {
+// Where a unit stands in a formation, front to back: on foot hand to hand, riders, shooters, then those who need cover.
+function placeOf({ type }) {
+  const { range, damage, counts = type } = UNITS[type];
+  if (!damage || ['villager', 'ram'].includes(counts)) return 3;
+  return range > 2 ? 2 : counts === 'cavalry' ? 1 : 0;
+}
+
+const isMostlyLarge = (units) => units.filter(isLarge).length > units.length / 2;
+const byPlace = (units) => [0, 1, 2, 3].map((place) => units.filter((u) => placeOf(u) === place).sort((a, b) => a.id - b.id));
+
+// The units in ranks from the front, and `same`: which of them may swap places.
+function ranksOf(units, formation) {
+  if (formation === 'column') {
+    const wide = isMostlyLarge(units) ? 2 : 3;
+    const [foot, riders, shooters, covered] = byPlace(units);
+    const hands = foot.length ? foot : riders;
+    const rear = shooters.length + covered.length ? hands.splice(hands.length - Math.min(wide, hands.length >> 2)) : [];
+    const file = [...foot, ...riders, ...shooters, ...covered, ...rear];
+    return { ranks: chunk(file, wide), same: placeOf };
+  }
+  // At the point of a wedge go the toughest, and riders before others as tough.
+  const same = formation === 'line' ? placeOf : (u) => { const place = placeOf(u); return place > 1 ? place : -UNITS[u.type].hp - place * 200; };
+  const sorted = units.map((u) => ({ u, key: same(u) })).sort((a, b) => a.key - b.key || a.u.id - b.u.id);
+  const ranks = [];
+  while (sorted.length) {
+    const wide = formation === 'line' ? sorted.slice(0, RANK).filter(({ key }) => key === sorted[0].key).length : ranks.length * 2 + 1;
+    ranks.push(sorted.splice(0, wide).map(({ u }) => u));
+  }
+  return { ranks, same };
+}
+
+// Puts ranks one behind the other: how far ahead of the middle and how far aside each unit stands.
+function stack(ranks, stepOf) {
+  const places = [];
+  let depth = 0;
+  ranks.forEach((rank, k) => {
+    const step = stepOf(rank);
+    if (k) depth += Math.max(step, stepOf(ranks[k - 1]));
+    rank.forEach((u, i) => places.push({ u, back: depth, side: (i - (rank.length - 1) / 2) * step }));
+  });
+  return places.map(({ u, back, side }) => ({ u, on: depth / 2 - back, side }));
+}
+
+const rankStep = (rank) => (rank.some(isLarge) ? 2 : 1);
+const chunk = (list, wide) => Array.from({ length: Math.ceil(list.length / wide) }, (_, i) => list.slice(i * wide, (i + 1) * wide));
+
+// Hand to hand in rings on all four sides, around a block of shooters with those who need cover in the middle.
+function squareOf(units) {
+  const [foot, riders, shooters, covered] = byPlace(units);
+  const hands = [...foot, ...riders];
+  const within = [...covered, ...shooters];
+  const step = isMostlyLarge(units) ? 2 : 1;
+  const inStep = rankStep(within);
+  const wide = Math.ceil(Math.sqrt(within.length));
+  const deep = hands.length <= 24 ? 1 : hands.length <= 72 ? 2 : 3;
+  const hollow = Math.max(0, Math.ceil(((wide - 1) * inStep + 1) / step), Math.ceil(hands.length / (4 * deep) - deep)); // steps across the inside
+  const cells = Array.from({ length: wide * wide }, (_, i) => ({ on: ((i % wide) - (wide - 1) / 2) * inStep, side: (Math.floor(i / wide) - (wide - 1) / 2) * inStep }))
+    .sort((a, b) => a.on ** 2 + a.side ** 2 - b.on ** 2 - b.side ** 2 || a.on - b.on || a.side - b.side);
+  const places = within.map((u, i) => ({ u, ...cells[i] }));
+  let rings = 1;
+  while (4 * rings * (hollow + rings) < hands.length) rings++;
+  for (let ring = rings, next = 0; ring && next < hands.length; ring--) {
+    const edge = hollow + 2 * ring - 1; // steps along one side
+    const count = Math.min(edge * 4, hands.length - next);
+    for (let i = 0; i < count; i++) {
+      const at = Math.floor((i * edge * 4) / count);
+      const [along, half] = [(at % edge) - edge / 2, edge / 2];
+      const [on, side] = [[half, along], [-along, half], [-half, -along], [along, -half]][Math.floor(at / edge)];
+      places.push({ u: hands[next++], on: on * step, side: side * step });
+    }
+  }
+  return places;
+}
+
+// Arcs open towards the enemy with riders at both ends, shooters behind the middle, then those who need cover.
+function crescentOf(units) {
+  const [foot, riders, shooters, covered] = byPlace(units);
+  const hands = [...riders, ...foot];
+  const step = isMostlyLarge(units) ? 2 : 1;
+  const arcs = Math.ceil(hands.length / CURVE.most);
+  const wide = Math.ceil(hands.length / arcs) || 0;
+  const inner = ((wide - 1) * CURVE.gap * step) / (2 * CURVE.half);
+  const slots = [];
+  for (let arc = 0; arc < arcs; arc++) {
+    const count = Math.min(wide, hands.length - arc * wide);
+    const radius = inner + arc * 1.5 * step;
+    for (let i = 0; i < count; i++) {
+      const angle = count > 1 ? ((2 * i) / (count - 1) - 1) * CURVE.half : 0;
+      slots.push({ on: -radius * Math.cos(angle), side: radius * Math.sin(angle), out: Math.round(Math.abs(angle) * 1e6), arc });
+    }
+  }
+  slots.sort((a, b) => b.out - a.out || a.arc - b.arc || a.side - b.side);
+  const places = hands.map((u, i) => ({ u, on: slots[i].on, side: slots[i].side }));
+  const behind = stack([...chunk(shooters, RANK), ...chunk(covered, RANK)], rankStep);
+  if (behind.length) {
+    const start = Math.min(0, ...places.map((p) => p.on)) - (places.length ? 2 : 0) - behind[0].on;
+    for (const p of behind) places.push({ ...p, on: p.on + start });
+  }
+  const ons = places.map((p) => p.on);
+  const middle = (Math.max(...ons) + Math.min(...ons)) / 2;
+  return places.map((p) => ({ ...p, on: p.on - middle }));
+}
+
+// A tile for each unit of a formation around `goal`, facing the way they march, all within an easy walk of it.
+function formUp(state, units, goal, formation, claims, pass) {
+  const { blocked, map: { size } } = state;
+  const middle = { x: 0, y: 0 };
+  for (const u of units) { middle.x += u.x / units.length; middle.y += u.y / units.length; }
+  const gap = gapTo(middle, goal);
+  const ahead = gap > 1 ? { x: (goal.x - middle.x) / gap, y: (goal.y - middle.y) / gap } : units[0].facing;
+  const unitStep = 1 / Math.max(Math.abs(ahead.x), Math.abs(ahead.y)); // so that turned ranks do not share tiles
+  const scaled = (places) => places.map(({ u, on, side }) => ({ u, on: on * unitStep, side: side * unitStep }));
+  let places;
+  let same = placeOf;
+  if (formation === 'square') {
+    places = scaled(squareOf(units));
+    same = (u) => Math.max(1, placeOf(u)); // whoever fights hand to hand may stand anywhere on the edge
+  } else if (formation === 'crescent') places = scaled(crescentOf(units));
+  else {
+    const isWide = isMostlyLarge(units);
+    const order = ranksOf(units, formation);
+    ({ same } = order);
+    places = stack(order.ranks, (rank) => unitStep * (formation === 'wedge' ? (isWide ? 2 : 1) : rankStep(rank)));
+  }
+  const wanted = places.map(({ on, side }) => ({
+    x: Math.round(goal.x + ahead.x * on - ahead.y * side) + 0, y: Math.round(goal.y + ahead.y * on + ahead.x * side) + 0,
+  }));
+
+  // Walk outward from the goal, counting steps, to know which tiles are really beside it.
+  const far = (t) => Math.abs(t.x - goal.x) + Math.abs(t.y - goal.y);
+  const reach = Math.max(...wanted.map(far)) + DETOUR;
+  const steps = new Map([[goal.y * size + goal.x, 0]]);
+  const free = new Map();
+  flood(blocked, size, goal, pass, (x, y) => {
+    const i = y * size + x;
+    const count = steps.get(i) ?? 1 + Math.min(...[x && i - 1, x < size - 1 && i + 1, i - size, i + size].map((n) => (n === false ? Infinity : steps.get(n) ?? Infinity)));
+    steps.set(i, count);
+    if (count > reach && free.size >= units.length) return true;
+    if (!claims.has(i)) free.set(i, { x, y, isNear: count <= far({ x, y }) + DETOUR });
+    return false;
+  });
+  const taken = new Map();
+  const take = (u, i) => {
+    taken.set(u, free.get(i) ?? goal);
+    free.delete(i);
+  };
+  const isOnMap = (t) => t.x >= 0 && t.y >= 0 && t.x < size && t.y < size;
+  const lost = places.filter(({ u }, k) => {
+    const i = wanted[k].y * size + wanted[k].x;
+    if (!isOnMap(wanted[k]) || !free.get(i)?.isNear) return true;
+    take(u, i);
+    return false;
+  });
+  // Where there is no room they close up.
+  for (const place of lost) {
+    const want = wanted[places.indexOf(place)];
+    let best;
+    let bestGap = Infinity;
+    for (const [i, t] of free) {
+      const off = gapTo(t, want) + (t.isNear ? 0 : size);
+      if (off < bestGap) [best, bestGap] = [i, off];
+    }
+    take(place.u, best);
+  }
+  return { goals: units.map((u) => ({ x: taken.get(u).x, y: taken.get(u).y })), same };
+}
+
+// Sends units of one empire to a place, each to a tile of its own. In a formation they keep one pace;
+// without one, or with a name that is none, they come as a loose group.
+export function sendTo(state, units, target, type = 'move', formation = 'group') {
   if (!units.length) return;
+  const isFormed = SHAPES.includes(formation);
+  const pace = isFormed ? Math.min(...units.map((u) => UNITS[u.type].speed)) : null;
+  for (const u of units) u.pace = pace;
   const pass = passOf(units[0].empire);
   const { blocked, map: { size } } = state;
   const claims = claimedTiles(state, units);
@@ -293,14 +471,16 @@ export function sendTo(state, units, target, type = 'move') {
     const group = left.filter(isHere);
     left = left.filter((u) => !isHere(u));
 
-    const goals = [];
+    let goals = [];
+    let same = () => 0;
     // Soldiers stand in loose ranks, riders looser still. Without room for that they close up.
-    const isLoose = group.every((u) => u.type === 'villager') ? () => true
+    const isLoose = formation === 'spread' ? (x, y) => (y - goal.y) % 2 === 0 && (x - goal.x - (y - goal.y) / 2) % 3 === 0 : group.every((u) => u.type === 'villager') ? () => true
       : group.filter(isLarge).length > group.length / 2 ? (x, y) => (x - goal.x) % 2 === 0 && (y - goal.y) % 2 === 0
         : (x, y) => (x - goal.x + y - goal.y) % 2 === 0;
-    for (const fits of [isLoose, (x, y) => !isLoose(x, y)]) {
+    if (isFormed && formation !== 'spread' && group.length > 1) ({ goals, same } = formUp(state, group, goal, formation, claims, pass));
+    else for (const fits of [isLoose, (x, y) => !isLoose(x, y)]) {
       if (goals.length === group.length) break;
-      let most = group.length * 8; // tiles
+      let most = group.length * (formation === 'spread' ? 14 : 8); // tiles
       flood(blocked, size, goal, pass, (x, y) => {
         if (!claims.has(y * size + x) && fits(x, y)) goals.push({ x, y });
         return goals.length === group.length || (fits === isLoose && --most <= 0);
@@ -309,12 +489,19 @@ export function sendTo(state, units, target, type = 'move') {
     while (goals.length < group.length) goals.push(goal);
 
     // Swap goals while that shortens the walk; routes that cross always can.
+    const keys = group.map(same);
+    const walks = group.map((u, i) => gapTo(u, goals[i]));
     for (let swapped = true; swapped;) {
       swapped = false;
       for (let i = 1; i < group.length; i++) for (let j = 0; j < i; j++) {
-        const now = gapTo(group[i], goals[i]) + gapTo(group[j], goals[j]);
-        if (gapTo(group[i], goals[j]) + gapTo(group[j], goals[i]) > now - 1e-6) continue;
+        if (keys[i] !== keys[j]) continue;
+        const now = walks[i] + walks[j];
+        const one = gapTo(group[i], goals[j]);
+        if (one > now - 1e-6) continue;
+        const other = gapTo(group[j], goals[i]);
+        if (one + other > now - 1e-6) continue;
         [goals[i], goals[j]] = [goals[j], goals[i]];
+        [walks[i], walks[j]] = [one, other];
         swapped = true;
       }
     }

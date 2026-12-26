@@ -1,5 +1,5 @@
-import { BUILDINGS, HOUSES, RECOVER_COST, RUBBLE_TICKS, TICKS, UNITS, boostOf } from './data.js';
-import { apart, findPath, isClosed, isLarge, landOf, passOf, searched, sendTo, sizeOf, tileOf, tilesAt } from './path.js';
+import { BUILDINGS, HOUSES, RECOVER_COST, RUBBLE_TICKS, SHELTER, TICKS, UNITS, boostOf } from './data.js';
+import { SHAPES, apart, findPath, isClosed, isField, isLarge, landOf, passOf, searched, sendTo, sizeOf, tileOf, tilesAt } from './path.js';
 import { addUnit, maxHp, pay, putAside, removeBuilding, shortOf, takeUp } from './economy.js';
 
 const NOTICE = 8; // tiles at which soldiers go for an enemy by themselves
@@ -10,20 +10,24 @@ const SEARCH_BUDGET = 5000; // tiles searched for paths per tick, after which th
 const CELL = 8; // tiles; units are sorted into squares this wide
 const SHUN_TICKS = 3 * TICKS; // how long a building with no room beside it is left to others
 const HAND = 2; // up to this range it is hand to hand
-const BUILDING_ARMOUR = 0.15; // part of the damage that gets through to a building, except from rams
+const BUILDING_ARMOUR = 0.15; // part of the damage that gets through to a building, except from rams and catapults
 const TOWER_ON_RAM = 0.25;
 const FLEE_TICKS = 5 * TICKS; // a villager goes back to work this long after the last blow
 const SAFE_AT_KEEP = 7; // villagers this near their keep fight instead of running
 const DOWN_TICKS = 5 * TICKS; // a fallen hero cannot be helped up sooner
+const AUTO = { every: 5, near: 7, reach: 3, recent: 1.5 * TICKS }; // ticks between looks, tiles to a fight, tiles for Red Hour, ticks since a blow
 const HELP = { reach: 1.6, danger: 6 }; // tiles: how near a friend must be, and how near no enemy soldier
 const ALARM = { ticks: 10 * TICKS, range: 15 };
 const SHOT_SPEED = { arrow: 14, bolt: 24, ball: 12, swarm: 9, spark: 11 }; // tiles per second
 const CONVERTS = 3;
 const BLOOD_HEAL = 80;
 const BURN_EVERY = 10;
+const AURA_EVERY = 5; // ticks between looks at who is near a bell, halo or totem
+const DIRECT = 0.7; // tiles from where a catapult's ball lands that take all of it
 
 const isOn = (state, until) => until > state.tick;
-const isSoldier = (u) => u.kind === 'unit' && !['villager', 'hero', 'ram'].includes(u.type);
+const isMachine = (u) => u.type === 'ram' || u.type === 'catapult';
+const isSoldier = (u) => u.kind === 'unit' && u.type !== 'villager' && u.type !== 'hero' && !isMachine(u);
 const distance = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
 const middleOf = (e) => ({ x: e.x + (sizeOf(e) - 1) / 2, y: e.y + (sizeOf(e) - 1) / 2 });
 // Tiles from a place to a unit, or to the nearest part of a building.
@@ -40,10 +44,10 @@ function direction(from, to) {
 
 // Damage of one blow by a type of unit on a type of unit or building, before any protection.
 export function damageOf(attacker, target) {
-  const { damage, strong } = UNITS[attacker];
+  const { damage, strong, extra = 2 } = UNITS[attacker];
   const isBuilding = !UNITS[target];
   const counts = isBuilding ? 'building' : UNITS[target].counts ?? target;
-  return damage * (strong.includes(counts) ? 2 : 1) * (isBuilding && attacker !== 'ram' ? BUILDING_ARMOUR : 1);
+  return damage * (strong.includes(counts) ? extra : 1) * (isBuilding && !isMachine({ type: attacker }) ? BUILDING_ARMOUR : 1);
 }
 
 // Whoever is right behind a friend who is also on the move drops back a little, so that nobody walks inside another.
@@ -54,7 +58,7 @@ function isTooClose(now, u) {
     if (e === u || e.empire !== u.empire || !e.path.length || e.type === 'villager') return false;
     const ahead = (e.x - u.x) * u.facing.x + (e.y - u.y) * u.facing.y;
     return ahead > 0.05 || (ahead > -0.05 && e.id < u.id);
-  }).length > 0;
+  }, 1).length > 0;
 }
 
 // Whether a healer has got ahead of the soldiers it marches with; then it lets them pass.
@@ -64,12 +68,14 @@ function leads(now, u) {
 }
 
 export function speedOf(state, now, u) {
-  const { rooted, hunt, slowed } = u.buffs;
+  const { rooted, hunt, slowed, choked } = u.buffs;
   if (isOn(state, rooted)) return 0;
   const { speed } = UNITS[u.type];
-  const isMarching = u.order?.type === 'attackMove' && !u.foe && u.pace;
+  const isAdvancing = u.order?.type === 'attackMove';
+  const isMarching = u.pace && !u.foe && (isAdvancing || u.order?.type === 'move');
+  const slow = Math.max(isOn(state, slowed) ? BUILDINGS.bell.slow : 0, isOn(state, choked) ? BUILDINGS.spore.cloud.slow : 0);
   const swift = 1 + boostOf(state.empires[u.empire], 'speed');
-  return (isMarching ? Math.min(speed, u.pace) : speed) * swift * (isMarching && u.type === 'healer' && leads(now, u) ? 0.6 : 1) * (isTooClose(now, u) ? 0.6 : 1) * (isOn(state, hunt) ? 1.5 : 1) * (isOn(state, slowed) ? 1 - BUILDINGS.bell.slow : 1);
+  return (isMarching ? Math.min(speed, u.pace) : speed) * swift * (isMarching && isAdvancing && u.type === 'healer' && leads(now, u) ? 0.6 : 1) * (isTooClose(now, u) ? 0.6 : 1) * (isOn(state, hunt) ? 1.5 : 1) * (1 - slow);
 }
 
 // ---- what is where, made anew each tick ----
@@ -83,7 +89,7 @@ function survey(state) {
   const now = {
     units: [], buildings: [], wide, cells: Array.from({ length: wide * wide }, () => []),
     crowd, // how many units stand on a tile for good or are heading for it
-    attackers: new Map(), blows: [], start: searched, hasBreached: false,
+    attackers: new Map(), blows: [], heard: new Set(), start: searched, hasBreached: false,
   };
   for (const e of state.entities.values()) {
     if (e.kind === 'building') now.buildings.push(e);
@@ -111,14 +117,18 @@ function setPath(state, now, u, path) {
 }
 const isBusy = (now) => searched - now.start > SEARCH_BUDGET;
 
-// Living units within range of a place, in no special but always the same order.
-function unitsNear(now, at, range, fits) {
+// Living units within range of a place, in no special but always the same order; no more than `most`.
+function unitsNear(now, at, range, fits, most = Infinity) {
   const found = [];
   const low = (v) => Math.max(0, Math.floor((v - range) / CELL));
   const high = (v) => Math.min(now.wide - 1, Math.floor((v + range + 1) / CELL));
   for (let cy = low(at.y); cy <= high(at.y); cy++)
     for (let cx = low(at.x); cx <= high(at.x); cx++)
-      for (const u of now.cells[cy * now.wide + cx]) if (u.hp > 0 && !u.down && distance(u, at) <= range && fits(u)) found.push(u);
+      for (const u of now.cells[cy * now.wide + cx]) {
+        if (Math.abs(u.x - at.x) > range || u.hp <= 0 || u.down || distance(u, at) > range || !fits(u)) continue;
+        found.push(u);
+        if (found.length >= most) return found;
+      }
   return found;
 }
 const nearest = (list, at) => list.reduce((best, e) => (!best || gapTo(at, e) < gapTo(at, best) ? e : best), null);
@@ -133,8 +143,9 @@ function isFoe(state, u, e) {
   return u.type !== 'ram' && state.sight[u.empire][y * state.map.size + x] === 2;
 }
 
-// The best tile to fight `target` from: free, in reach, on the same ground and near. Null if there is none.
-function slotFor(state, now, u, target, range) {
+// The best tile to fight `target` from: free, in reach but no nearer than `closest`, on the same ground and near.
+// Null if there is none.
+function slotFor(state, now, u, target, range, closest = 0) {
   const { size } = state.map;
   const land = landFor(state, now, u.empire);
   const here = tileOf(u);
@@ -147,7 +158,9 @@ function slotFor(state, now, u, target, range) {
   for (let y = Math.max(0, at.y - edge); y < Math.min(size, at.y + wide + edge); y++)
     for (let x = Math.max(0, at.x - edge); x < Math.min(size, at.x + wide + edge); x++) {
       const i = y * size + x;
-      if (land[i] !== home || (target.kind === 'unit' && x === at.x && y === at.y) || gapTo({ x, y }, at) > range) continue;
+      if (land[i] !== home || (target.kind === 'unit' && x === at.x && y === at.y)) continue;
+      const gap = gapTo({ x, y }, at);
+      if (gap > range || gap < closest) continue;
       const crowd = now.crowd[i] - (i === mine ? 1 : 0);
       const rank = crowd * 100 + distance({ x, y }, u) + (isLarge(u) ? 0.4 * besideOf(state, now, x, y, mine) : 0);
       if (!best || rank < best.rank) best = { x, y, crowd, rank };
@@ -173,6 +186,10 @@ const landAt = (state, now, empire, { x, y }) => landFor(state, now, empire)[y *
 const reachOf = (u) => UNITS[u.type].range;
 // Where to stand: a little inside the range, so that a small step by the enemy does not matter.
 const standOff = (u) => (reachOf(u) > HAND ? reachOf(u) - 0.5 : 1.5);
+const placeFor = (state, now, u, e) => slotFor(state, now, u, e, standOff(u), UNITS[u.type].minRange);
+const canStrike = (u, at, e) => { const gap = gapTo(at, e); return gap <= reachOf(u) && gap >= (UNITS[u.type].minRange ?? 0); };
+// Catapults leave villagers, and whoever is too close, to others. Only an order makes them back off for a shot.
+const suits = (u, e) => u.type !== 'catapult' || (e.type !== 'villager' && gapTo(u, e) >= UNITS.catapult.minRange);
 
 function canReach(state, now, u, e) {
   if (gapTo(u, e) <= reachOf(u)) return true;
@@ -183,7 +200,7 @@ function canReach(state, now, u, e) {
     for (let y = Math.max(0, at.y - 1); y <= Math.min(size - 1, at.y + 1); y++)
       for (let x = Math.max(0, at.x - 1); x <= Math.min(size - 1, at.x + 1); x++) if (landAt(state, now, u.empire, { x, y }) === home) return true;
   } else if (tilesAt(state, e, u.empire).some((t) => landAt(state, now, u.empire, t) === home)) return true;
-  return reachOf(u) > HAND && Boolean(slotFor(state, now, u, e, standOff(u)));
+  return reachOf(u) > HAND && Boolean(placeFor(state, now, u, e));
 }
 
 // Lower is a better target: near, weak to us, dangerous, and not already surrounded.
@@ -201,15 +218,16 @@ function pickFoe(state, now, u, { isRaider, onlyInReach }) {
   const range = onlyInReach ? reachOf(u) : Math.max(NOTICE, reachOf(u));
   const post = u.post ?? u;
   const isShunned = (e) => u.shun?.id === e.id && isOn(state, u.shun.until);
-  const fits = (e) => isFoe(state, u, e) && !isShunned(e) && (onlyInReach || gapTo(post, e) <= LEASH);
+  const fits = (e) => isFoe(state, u, e) && suits(u, e) && !isShunned(e) && (onlyInReach || gapTo(post, e) <= LEASH);
   const choose = (list) => {
     const ranked = list.map((e) => ({ e, rank: rankOf(now, u, e) })).sort((a, b) => a.rank - b.rank || a.e.id - b.e.id);
     return ranked.find(({ e }) => canReach(state, now, u, e))?.e ?? null;
   };
-  const unit = u.type === 'ram' ? null : choose(unitsNear(now, u, range, fits));
-  if (unit || !(isRaider || onlyInReach)) return unit;
+  const pickUnit = () => (u.type === 'ram' ? null : choose(unitsNear(now, u, range, fits)));
   // A wall or gate is only worth breaking when it is in the way, and then `breach` picks it.
-  return choose(now.buildings.filter((b) => gapTo(u, b) <= range && !['wall', 'gate'].includes(b.type) && fits(b)));
+  const pickBuilding = () => choose(now.buildings.filter((b) => gapTo(u, b) <= range && !['wall', 'gate'].includes(b.type) && fits(b)));
+  if (!(isRaider || onlyInReach)) return pickUnit();
+  return isMachine(u) ? pickBuilding() ?? pickUnit() : pickUnit() ?? pickBuilding();
 }
 
 // The enemy wall, or failing that building, to break first on the way to a place that is shut off. Null if
@@ -230,7 +248,7 @@ function breach(state, now, u, to) {
     const open = state.blocked.slice();
     const at = new Map();
     for (const b of now.buildings) {
-      if (b.empire === u.empire || b.type === 'farm' || !(types.includes(b.type) || gapTo(to, b) === 0)) continue;
+      if (b.empire === u.empire || isField(b) || !(types.includes(b.type) || gapTo(to, b) === 0)) continue;
       for (let y = b.y; y < b.y + sizeOf(b); y++) for (let x = b.x; x < b.x + sizeOf(b); x++) {
         open[y * size + x] = 0;
         at.set(y * size + x, b);
@@ -248,9 +266,9 @@ function breach(state, now, u, to) {
 
 // Several can break a long wall side by side rather than queue for one stretch of it.
 function shareWall(state, now, u, wall) {
-  if ((slotFor(state, now, u, wall, standOff(u))?.crowd ?? 1) === 0 || u.foe === wall.id) return wall;
+  if ((placeFor(state, now, u, wall)?.crowd ?? 1) === 0 || u.foe === wall.id) return wall;
   const others = now.buildings.filter((b) => ['wall', 'gate'].includes(b.type) && b.empire === wall.empire && apart(b, wall) <= 4
-    && slotFor(state, now, u, b, standOff(u))?.crowd === 0);
+    && placeFor(state, now, u, b)?.crowd === 0);
   return nearest(others, u) ?? wall;
 }
 
@@ -308,7 +326,7 @@ function act(state, now, u) {
   const { entities, tick } = state;
   if (u.resume && !stillInDanger(state, now, u)) return;
   const type = u.order?.type;
-  if (['move', 'gather', 'construct', 'repair'].includes(type) || (u.type === 'villager' && !type)) {
+  if (['move', 'gather', 'construct', 'repair', 'shelter'].includes(type) || (u.type === 'villager' && !type)) {
     if (u.foe) leaveFoe(u);
     return;
   }
@@ -335,13 +353,13 @@ function act(state, now, u) {
     if (!u.wall) foe = target;
   } else {
     const isLeashed = foe && type !== 'hold' && !u.wall && gapTo(u.post ?? u, foe) > LEASH;
-    if (!isFoe(state, u, foe) || isLeashed || (type === 'hold' && gapTo(u, foe) > reachOf(u))) foe = null;
+    if (!isFoe(state, u, foe) || (!u.wall && !suits(u, foe)) || isLeashed || (type === 'hold' && gapTo(u, foe) > reachOf(u))) foe = null;
     if (!foe || (tick + u.id) % LOOK_EVERY === 0) {
       // Looking around costs time, so whoever sees nobody looks again a little later.
       const canLook = foe || !u.lookAt || u.lookAt <= tick;
       const other = canLook ? pickFoe(state, now, u, { isRaider, onlyInReach: type === 'hold' }) : null;
       if (!other && canLook) u.lookAt = tick + LOOK_EVERY;
-      const isBetter = other && (!foe || u.wall || (foe.kind === 'building' && other.kind === 'unit') || rankOf(now, u, other) < rankOf(now, u, foe) - 2);
+      const isBetter = other && (!foe || u.wall || (foe.kind === 'building' && other.kind === 'unit' && !isMachine(u)) || rankOf(now, u, other) < rankOf(now, u, foe) - 2);
       if (isBetter) {
         foe = other;
         u.wall = null;
@@ -372,7 +390,7 @@ function pickPatient(state, now, u) {
   const tended = new Map();
   for (const e of unitsNear(now, u, NOTICE * 2, (h) => h !== u && h.empire === u.empire && h.tends)) tended.set(e.tends, (tended.get(e.tends) ?? 0) + 1);
   const rank = (e) => e.hp / maxHp(state, e) + (gapTo(u, e) <= reachOf(u) ? 0 : 1) + (tended.get(e.id) ?? 0) * 0.2;
-  return unitsNear(now, u, isHolding ? reachOf(u) : NOTICE, (e) => e !== u && e.empire === u.empire && e.type !== 'ram' && isHurt(state, e)
+  return unitsNear(now, u, isHolding ? reachOf(u) : NOTICE, (e) => e !== u && e.empire === u.empire && !isMachine(e) && isHurt(state, e)
     && (isHolding || gapTo(u.post ?? u, e) <= LEASH))
     .map((e) => ({ e, rank: rank(e) })).sort((a, b) => a.rank - b.rank || a.e.id - b.e.id)
     .find(({ e }) => canReach(state, now, u, e))?.e ?? null;
@@ -414,14 +432,14 @@ function engage(state, now, u, foe) {
   const { size } = state.map;
   const here = tileOf(u);
   const i = here.y * size + here.x;
-  const isInReach = gapTo(u, foe) <= reachOf(u);
+  const isInReach = canStrike(u, u, foe);
   const isTaken = now.crowd[i] - (endOf(state, u) === i ? 1 : 0) > 0;
   if (isInReach) {
     u.astray = true;
     if (u.type === 'healer') mendFriend(state, u, foe);
     else if (state.tick >= (u.readyAt ?? 0)) strike(state, now, u, foe);
     // Stops on the middle of this tile, unless that is just out of reach or someone else's.
-    if (gapTo(here, foe) <= reachOf(u)) {
+    if (canStrike(u, here, foe)) {
       if (!isTaken) {
         if (u.path.length || u.x !== here.x || u.y !== here.y) setPath(state, now, u, [here]);
         return;
@@ -439,7 +457,7 @@ function chase(state, now, u, foe, here) {
   if (state.tick < (u.stepAt ?? 0) || isBusy(now)) return;
   u.stepAt = state.tick + STEP_EVERY;
   u.astray = true;
-  let slot = slotFor(state, now, u, foe, standOff(u));
+  let slot = placeFor(state, now, u, foe);
   if (!slot) {
     // Shut off. Only those told to attack break in; the others leave it.
     const wall = u.order?.type === 'attack' && !u.wall ? breach(state, now, u, entryTo(state, now, u, foe)) : null;
@@ -482,12 +500,14 @@ function entryTo(state, now, u, foe) {
 }
 
 // Orders an advance that fights along the way. A place shut off by enemy walls stays the goal, and they break in.
-export function attackMove(state, units, at) {
+export function attackMove(state, units, at, formation) {
   const { size } = state.map;
-  sendTo(state, units, at, 'attackMove');
-  // An army arrives together: nobody marches ahead of its slowest soldiers. Rams follow behind.
-  const pace = Math.min(...units.map((u) => (u.type === 'ram' ? Infinity : UNITS[u.type].speed)));
-  for (const u of units) u.pace = Number.isFinite(pace) ? pace : null;
+  sendTo(state, units, at, 'attackMove', formation);
+  // An army arrives together: nobody marches ahead of its slowest soldiers. Without a formation, rams and catapults follow behind.
+  if (!SHAPES.includes(formation)) {
+    const pace = Math.min(...units.map((u) => (isMachine(u) ? Infinity : UNITS[u.type].speed)));
+    for (const u of units) u.pace = Number.isFinite(pace) ? pace : null;
+  }
   if (isClosed(state, at.y * size + at.x, units[0].empire)) return;
   const land = landOf(state, units[0].empire);
   for (const u of units) {
@@ -520,7 +540,7 @@ function answerBlow(state, now, u, by) {
   }
   if (u.type !== 'villager') {
     // Someone struck from further away than soldiers look by themselves.
-    if (!u.order && !u.foe && isFoe(state, u, attacker) && gapTo(u.post ?? u, attacker) <= LEASH && canReach(state, now, u, attacker)) u.foe = attacker.id;
+    if (!u.order && !u.foe && isFoe(state, u, attacker) && suits(u, attacker) && gapTo(u.post ?? u, attacker) <= LEASH && canReach(state, now, u, attacker)) u.foe = attacker.id;
     return;
   }
   const isFleeing = u.resume && u.order?.type === 'move';
@@ -542,17 +562,26 @@ function answerBlow(state, now, u, by) {
 
 function strike(state, now, u, foe) {
   const { tick } = state;
-  const { reload } = UNITS[u.type];
+  const { reload, blast, pierce, kindles, pack, shot = blast ? 'spark' : 'arrow' } = UNITS[u.type];
   const isRaging = isOn(state, u.buffs.redHour);
   u.hitAt = tick;
   u.readyAt = tick + Math.round(reload / (isOn(state, u.buffs.hunt) ? 1.3 : 1) / (isRaging ? 2 : 1));
   u.facing = direction(u, middleOf(foe));
-  const by = { id: u.id, empire: u.empire };
-  const hit = (target) => now.blows.push({ target, by, amount: damageOf(u.type, target.type) * (isRaging ? 2 : 1), isClose: true });
+  const by = { id: u.id, empire: u.empire, might: isOn(state, u.buffs.weakened) ? 1 - BUILDINGS.dread.weakens.part : 1 };
   if (reachOf(u) > HAND) {
-    shoot(state, UNITS[u.type].blast ? 'spark' : 'arrow', u, foe, { by, damage: damageOf(u.type, foe.type) });
+    shoot(state, shot, u, foe, { by, damage: damageOf(u.type, foe.type), ...(pierce && { pierce }) });
+    const volley = `${u.type} ${u.empire}`; // one sound for all who shoot at once
+    if (!now.heard.has(volley)) tell(state, 'shot', u, { unit: u.type });
+    now.heard.add(volley);
     return;
   }
+  const friends = (range) => unitsNear(now, u, range, (e) => e !== u && e.empire === u.empire);
+  if (pack) by.might *= 1 + pack.bonus * Math.min(pack.most, friends(pack.range).filter((e) => e.type === u.type).length);
+  if (kindles) {
+    const mended = kindles.hp * (1 + boostOf(state.empires[u.empire], 'mend'));
+    for (const e of friends(kindles.range)) if (!isMachine(e) && isHurt(state, e)) e.hp = Math.min(maxHp(state, e), e.hp + mended);
+  }
+  const hit = (target) => now.blows.push({ target, by, amount: damageOf(u.type, target.type) * (isRaging ? 2 : 1), isClose: true, pierce });
   hit(foe);
   const isOther = (e) => e !== u && e !== foe && (isRaging || e.empire !== u.empire);
   if (u.type === 'greatblade') {
@@ -568,16 +597,16 @@ function shoot(state, type, shooter, target, rest) {
   const from = middleOf(shooter);
   const to = middleOf(target);
   const ticks = Math.max(1, Math.round((distance(from, to) / SHOT_SPEED[type]) * TICKS));
-  state.shots.push({ id: state.nextId++, type, empire: shooter.empire, from, to, born: state.tick, lands: state.tick + ticks, targetId: target.id, ...rest });
+  state.shots.push({ id: state.nextId++, type, unit: shooter.type, empire: shooter.empire, from, to, born: state.tick, lands: state.tick + ticks, targetId: target.id, ...rest });
 }
 
 function updateShots(state, now) {
   const flying = [];
   for (const shot of state.shots) {
-    const { type, empire, from, to, born, lands, by, damage } = shot;
+    const { type, unit, empire, from, to, born, lands, by, damage, pierce } = shot;
     const target = state.entities.get(shot.targetId);
     const isEnemy = (e) => e.empire !== empire;
-    if (type === 'bolt') {
+    if (shot.struck) {
       // Hits everyone it passes, each once.
       const at = (tick) => { const part = (tick - born) / (lands - born); return { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part }; };
       const [a, b] = [at(Math.max(born, state.tick - 1)), at(state.tick)];
@@ -588,19 +617,26 @@ function updateShots(state, now) {
         now.blows.push({ target: u, by, amount: damage });
       }
     } else if (state.tick >= lands) {
-      if (type === 'ball') for (const u of unitsNear(now, to, BUILDINGS.dragon.blast, isEnemy)) now.blows.push({ target: u, by, amount: damage });
+      if (unit === 'spore') {
+        const { radius, ticks } = BUILDINGS.spore.cloud;
+        state.fires.push({ ...to, radius, until: state.tick + ticks, empire, by, cloud: true });
+      } else if (unit === 'catapult') {
+        const { blast } = UNITS.catapult;
+        if (target?.kind === 'building' && isEnemy(target) && gapTo(to, target) <= blast) now.blows.push({ target, by, amount: damage });
+        for (const u of unitsNear(now, to, blast, isEnemy)) now.blows.push({ target: u, by, amount: damageOf(unit, u.type) * (distance(u, to) <= DIRECT ? 1 : 0.5) });
+      } else if (type === 'ball') for (const u of unitsNear(now, to, BUILDINGS.dragon.blast, isEnemy)) now.blows.push({ target: u, by, amount: damage });
       else if (type === 'swarm') {
         const at = target && target.empire !== empire && !target.down ? target : to;
         for (const u of unitsNear(now, at, BUILDINGS.hive.spread, (e) => isEnemy(e) && e.type !== 'ram')) {
           u.buffs.stung = state.tick + BUILDINGS.hive.stingTicks;
           u.stungBy = by;
         }
-      } else if (type === 'spark') {
+      } else if (unit === 'mage') {
         const isAlive = target && target.empire !== empire && !target.down;
         if (isAlive) now.blows.push({ target, by, amount: damage });
         for (const u of unitsNear(now, isAlive ? middleOf(target) : to, UNITS.mage.blast, (e) => isEnemy(e) && e !== target))
           now.blows.push({ target: u, by, amount: damageOf('mage', u.type) / 2 });
-      } else if (target && target.empire !== empire && !target.down) now.blows.push({ target, by, amount: damage, isArrow: true });
+      } else if (target && target.empire !== empire && !target.down) now.blows.push({ target, by, amount: damage, pierce, isArrow: type === 'arrow' });
     }
     if (state.tick < lands) flying.push(shot);
   }
@@ -612,13 +648,18 @@ function gapToLine(e, a, b) {
   return distance(e, { x: a.x + along.x * part, y: a.y + along.y * part });
 }
 
-// Burning ground and stings, a little at a time. Several fires on one spot burn no hotter than one.
+// Burning ground, clouds and stings, a little at a time. Several fires, or clouds, on one spot do no more than one.
 function updateBurns(state, now) {
   state.fires = state.fires.filter((f) => f.until > state.tick);
   if (state.tick % BURN_EVERY) return;
   const part = BURN_EVERY / TICKS;
   const burning = new Map();
-  for (const f of state.fires) for (const u of unitsNear(now, f, f.radius + 0.5, (e) => e.empire !== f.empire)) burning.set(u, f.by);
+  const choking = new Map();
+  for (const f of state.fires) for (const u of unitsNear(now, f, f.radius + 0.5, (e) => e.empire !== f.empire)) (f.cloud ? choking : burning).set(u, f.by);
+  for (const [u, by] of choking) {
+    if (u.type !== 'ram') u.buffs.choked = state.tick + BURN_EVERY + 1;
+    now.blows.push({ target: u, by, amount: BUILDINGS.spore.cloud.perSecond * part });
+  }
   for (const [u, by] of burning) {
     u.buffs.burning = state.tick + BURN_EVERY + 1;
     now.blows.push({ target: u, by, amount: BUILDINGS.pyre.fire.perSecond * part });
@@ -631,27 +672,39 @@ function updateBurns(state, now) {
 
 function updateTowers(state, now) {
   for (const b of now.buildings) {
-    const { range, minRange = 0, reload, damage, shot, fire, beam } = BUILDINGS[b.type];
+    const { range, minRange = 0, reload, damage, shot, fire, beam, guards, weakens } = BUILDINGS[b.type];
     if (!range || b.progress < 1 || b.upgrade || b.hp <= 0) continue;
     const inRange = () => unitsNear(now, middleOf(b), range + 2, (e) => e.empire !== b.empire && gapTo(e, b) <= range && gapTo(e, b) >= minRange);
-    const by = { id: b.id, empire: b.empire, isTower: true };
+    const by = { id: b.id, empire: b.empire, isTower: true, might: 1 + SHELTER.arrows * (b.inside?.length ?? 0) };
+    const sound = () => tell(state, 'shot', b, { unit: b.type });
     if (beam) {
-      shine(state, now, b, inRange, by);
+      shine(state, now, b, inRange, by, sound);
       continue;
+    }
+    const aura = guards ?? weakens;
+    if (aura && state.tick % AURA_EVERY === 0) {
+      const near = unitsNear(now, middleOf(b), aura.range + 2, (e) => (e.empire === b.empire) === Boolean(guards) && gapTo(e, b) <= aura.range);
+      for (const u of near) u.buffs[guards ? 'guarded' : 'weakened'] = state.tick + AURA_EVERY + 1;
     }
     if (b.type === 'bell') {
-      if (state.tick % 5) continue;
+      if (state.tick % AURA_EVERY) continue;
       const slowed = inRange().filter((u) => u.type !== 'ram');
-      for (const u of slowed) u.buffs.slowed = state.tick + 6;
-      if (slowed.length && state.tick - b.hitAt >= reload) b.hitAt = state.tick;
+      for (const u of slowed) u.buffs.slowed = state.tick + AURA_EVERY + 1;
+      if (slowed.length && state.tick - b.hitAt >= reload) {
+        b.hitAt = state.tick;
+        sound();
+      }
       continue;
     }
-    if (state.tick - b.hitAt < reload || (state.tick + b.id) % 2) continue;
+    const wait = b.hitAt + reload - state.tick;
+    if (wait > 0 || (wait && (state.tick + b.id) % 2)) continue; // those with nobody to shoot at look every other tick
     const foe = nearestFor(inRange(), b);
     if (!foe) continue;
     b.hitAt = state.tick;
     b.aim = direction(middleOf(b), foe);
-    if (fire) {
+    sound();
+    if (weakens) for (const u of inRange()) now.blows.push({ target: u, by, amount: damage });
+    else if (fire) {
       state.fires.push({ x: foe.x, y: foe.y, radius: fire.radius, until: state.tick + fire.ticks, empire: b.empire, by });
       now.blows.push({ target: foe, by, amount: damage });
     } else if (b.type === 'thorn') {
@@ -670,7 +723,7 @@ function updateTowers(state, now) {
 const nearestFor = (list, b) => nearest(list.filter((u) => u.type !== 'ram'), middleOf(b)) ?? nearest(list, middleOf(b));
 
 // Sunlance and Soul Well hold one enemy in a beam until it dies or leaves.
-function shine(state, now, b, inRange, by) {
+function shine(state, now, b, inRange, by, sound) {
   const { beam, perSecond, fullPerSecond, fullAfter, heals, range } = BUILDINGS[b.type];
   let foe = state.entities.get(b.held?.id);
   const isHeld = foe && foe.hp > 0 && !foe.down && foe.empire !== b.empire && gapTo(foe, b) <= range;
@@ -679,6 +732,7 @@ function shine(state, now, b, inRange, by) {
     foe = nearestFor(inRange(), b);
     b.held = foe ? { id: foe.id, since: state.tick } : null;
     if (!foe) return;
+    sound();
   }
   b.hitAt = state.tick;
   b.aim = direction(middleOf(b), foe);
@@ -688,7 +742,7 @@ function shine(state, now, b, inRange, by) {
   const amount = (perSecond + (heat ? (fullPerSecond - perSecond) * heat : 0)) / 4;
   now.blows.push({ target: foe, by, amount });
   if (!heals) return;
-  const hurt = unitsNear(now, middleOf(b), heals + 1, (u) => u.empire === b.empire && u.type !== 'villager' && u.type !== 'ram' && isHurt(state, u));
+  const hurt = unitsNear(now, middleOf(b), heals + 1, (u) => u.empire === b.empire && u.type !== 'villager' && !isMachine(u) && isHurt(state, u));
   for (const u of hurt) u.hp = Math.min(maxHp(state, u), u.hp + amount / hurt.length);
 }
 
@@ -706,22 +760,27 @@ function alarm(state, e) {
   tell(state, 'attacked', e, { unit: e.type });
 }
 
-function wound(state, now, { target, by, amount, isArrow, isClose }) {
+function wound(state, now, { target, by, amount, isArrow, isClose, pierce }) {
   if (target.hp <= 0 || target.down || !state.empires[by.empire].alive) return;
-  let through = amount * (1 + boostOf(state.empires[by.empire], 'attack'));
+  let through = amount * (by.might ?? 1) * (1 + boostOf(state.empires[by.empire], 'attack'));
+  const striker = isClose && state.entities.get(by.id);
   if (target.kind === 'unit') {
-    through *= 1 - boostOf(state.empires[target.empire], 'armour');
     if (by.isTower && target.type === 'ram') through *= TOWER_ON_RAM;
-    if (isOn(state, target.buffs.vow)) through *= 0.4;
+    if (!pierce) {
+      through *= 1 - boostOf(state.empires[target.empire], 'armour');
+      if (isOn(state, target.buffs.vow)) through *= 0.4;
+      if (isOn(state, target.buffs.guarded)) through *= 1 - BUILDINGS.halo.guards.part;
+    }
     const isCovered = () => target.type === 'oathshield' || unitsNear(now, target, 1.6, (u) => u.type === 'oathshield' && u.empire === target.empire).length;
     if (isArrow && isCovered()) through /= 2;
   } else {
     if (target.progress < 1) through /= 0.25 + target.progress * 0.75; // half built is half as strong
     const { thorns } = HOUSES[state.empires[target.empire].house].wall;
-    const striker = state.entities.get(by.id);
-    if (thorns && isClose && target.type === 'wall' && target.progress >= 1 && striker)
+    if (thorns && target.type === 'wall' && target.progress >= 1 && striker)
       wound(state, now, { target: striker, by: { id: target.id, empire: target.empire }, amount: thorns });
   }
+  const { drains } = UNITS[striker?.type] ?? {};
+  if (drains && striker.hp > 0) striker.hp = Math.min(maxHp(state, striker), striker.hp + Math.min(through, target.hp) * drains);
   target.hp -= through;
   target.hurtAt = state.tick;
   tell(state, 'hit', target, { by: by.empire });
@@ -792,6 +851,7 @@ function eliminate(state, empire, by) {
   for (const e of [...state.entities.values()]) {
     if (e.empire !== empire) continue;
     e.hp = 0;
+    if (e.inside) e.inside = []; // they fall with it
     if (e.kind === 'unit') state.entities.delete(e.id);
   }
   for (const e of [...state.entities.values()]) if (e.empire === empire) removeBuilding(state, e);
@@ -822,7 +882,7 @@ export function abilityRefusal(state, empire) {
   const near = around(state, hero, HOUSES[3].ability.range, canTurn(hero));
   if (!near.length) return 'No enemy soldier is close enough';
   const { popUsed, popCap } = state.empires[empire];
-  return near.some((u) => popUsed + UNITS[u.type].people <= popCap) ? null : 'You have no room for more people';
+  return near.some((u) => !UNITS[u.type].people || popUsed + UNITS[u.type].people <= popCap) ? null : 'You have no room for more people';
 }
 
 export function useAbility(state, empire) {
@@ -837,12 +897,38 @@ export function useAbility(state, empire) {
   else for (const u of around(state, hero, range, (e) => e.empire === empire)) u.buffs[house === 1 ? 'vow' : 'hunt'] = until;
 }
 
+// Whether the hero stands in real fighting: an enemy who can hurt is close, and our people there give or take blows.
+function isInFight(state, now, hero) {
+  const isRecent = (at) => state.tick - at <= AUTO.recent;
+  const isEnemy = (e) => e.empire !== hero.empire;
+  const near = now.buildings.filter((b) => b.hp > 0 && gapTo(hero, b) <= AUTO.near);
+  const isThreat = (b) => isEnemy(b) && b.progress >= 1 && !b.upgrade && BUILDINGS[b.type].range;
+  if (!near.some(isThreat) && !unitsNear(now, hero, AUTO.near, (e) => isEnemy(e) && e.type !== 'villager', 1).length) return false;
+  const isStruck = (e) => !isEnemy(e) && isRecent(e.hurtAt);
+  const isBusyHere = (e) => isStruck(e) || (!isEnemy(e) && e.foe && e.type !== 'healer' && isRecent(e.hitAt));
+  if (!near.some(isStruck) && !unitsNear(now, hero, AUTO.near, isBusyHere, 1).length) return false;
+  // Red Hour only helps by the sword, so someone must be close enough for it.
+  if (state.empires[hero.empire].house !== 0) return true;
+  return near.some((b) => isEnemy(b) && gapTo(hero, b) <= AUTO.reach) || unitsNear(now, hero, AUTO.reach, isEnemy, 1).length > 0;
+}
+
+// Heroes whose player lets them use the ability by themselves.
+function useAbilities(state, now) {
+  if (state.tick % AUTO.every) return;
+  for (const { id, alive, autoAbility } of state.empires) {
+    if (!autoAbility || !alive) continue;
+    const hero = now.units.find((u) => u.type === 'hero' && u.empire === id);
+    if (!hero || hero.hp <= 0 || hero.down || hero.abilityAt > state.tick || hero.order?.type === 'gather') continue;
+    if (isInFight(state, now, hero) && !abilityRefusal(state, id)) useAbility(state, id);
+  }
+}
+
 function convert(state, hero, range) {
   const owner = state.empires[hero.empire];
   let turned = 0;
   for (const u of around(state, hero, range, canTurn(hero))) {
     const { people } = UNITS[u.type];
-    if (turned === CONVERTS || owner.popUsed + people > owner.popCap) continue;
+    if (turned === CONVERTS || (people && owner.popUsed + people > owner.popCap)) continue;
     turned++;
     const { empire } = u;
     state.empires[empire].popUsed -= people;
@@ -898,5 +984,6 @@ export function fight(state, moveAll) {
   updateBurns(state, now);
   for (const blow of now.blows) wound(state, now, blow);
   helpHeroes(state, now);
+  useAbilities(state, now);
   state.rubble = state.rubble.filter((r) => r.until > state.tick);
 }
