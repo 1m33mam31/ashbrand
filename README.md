@@ -41,7 +41,7 @@ Four **free villages** lie on the map. Build a lodge at one and its people join 
 5. Use the forge and market for upgrades, claim trading posts and open treasures. Farms and silverleaf fields never run out, and in the last age the great works makes food, wood or silver by itself.
 6. When raiders come, send your villagers into a keep, house or tower. A keep or tower with people inside hits harder.
 7. When your base is attacked, soldiers who stand idle elsewhere come back to defend it. Give them Hold to keep them where they are.
-8. Destroy the rival keeps before they destroy yours.
+8. Destroy the rival keeps before they destroy yours. Rivals work, build and train about 15% slower than you can, since they never forget anything.
 
 | Control | Does |
 |---|---|

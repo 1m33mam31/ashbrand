@@ -6,12 +6,13 @@ import { maxHp } from './economy.js';
 import { canSee } from './sight.js';
 import { whyNot } from './world.js';
 
-const EVERY = 10; // ticks between two rounds of real thinking
-const MINUTE = 60 * TICKS;
+const PACE = 1.15; // rivals plan by a clock this much slower than the real one, as a player cannot keep up with perfect timing
+const EVERY = 12; // ticks between two rounds of real thinking
+const MINUTE = 60 * TICKS * PACE; // every time below is by their clock
 const PEACE = 5.5 * MINUTE; // nobody marches on anyone before this
 const LAST = 23; // minutes; from here on towns are no longer built up or mended, and armies fight to the end, so that wars end
 const LONG = 34; // minutes; from here on fresh soldiers follow an army on the attack, or two even empires would go on for ever
-const CALM = 15 * MINUTE; // until then an empire is attacked by one rival at a time
+const CALM = 15 * 60 * TICKS; // until then an empire is attacked by one rival at a time
 const HAND_LIMIT = { tree: 2, berries: 6, deer: 2, mine: 9 }; // gatherers sent to one resource
 const GOODS = ['food', 'wood', 'silver'];
 
@@ -91,7 +92,11 @@ export function think(state, empire) {
   if (state.tick < (mem.next ?? empire)) return [];
   mem.next = state.tick + EVERY;
   mem.turn = (mem.turn ?? -1) + 1;
-  if (!mem.turn) Object.assign(mem, { bad: {}, sent: {}, at: {}, danger: [], seen: {}, sources: null, front: null, war: null, waves: 0, nextWar: 0, keeps: {} });
+  if (!mem.turn) {
+    Object.assign(mem, { bad: {}, sent: {}, at: {}, danger: [], seen: {}, sources: null, front: null, war: null, waves: 0, nextWar: 0, keeps: {} });
+    // Work, building and training go slower by as much, or they would only save up for a bigger army.
+    for (const what of ['gather', 'build', 'train']) me.boosts[what] = (me.boosts[what] ?? 0) - (1 - 1 / PACE);
+  }
 
   const v = look(state, me, mem);
   if (!v.keep) return [];
