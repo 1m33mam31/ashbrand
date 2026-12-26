@@ -49,7 +49,7 @@ New: `spearman catapult` (all races), `arbalest seraph wolf wraith` (one race ea
 Existing events stay. New: `sheltered`; `allied { x, y, empire, tribe }` when a lodge is finished; `shot { x, y, empire, unit }` where `unit` is the unit or turret that shot (unit volleys may be thinned to one for each kind and tick). `hit` says `by` as today.
 
 ## Sound
-`src/ui/sound.js` exports `createSound(game)` returning `{ update(), click(), isOn, setOn(bool), music, setMusic(bool) }`; it does nothing until the first press on the page (browsers demand it) and nothing at all where there is no `AudioContext`. `main.js` calls `update()` once a frame; events are read from the state every new tick through `sound.hear(events)`, which `main.js` calls after each `step`. The interface shows two switches (Sound, Music), remembers them (storage may be forbidden) and puts the sound object on `game.sound`.
+`src/ui/sound.js` exports `createSound(game)` returning `{ update(), click(), isOn, setOn(bool), music, setMusic(bool), speak(units, sent) }`; it does nothing until the first press on the page (browsers demand it) and nothing at all where there is no `AudioContext`. `main.js` calls `update()` once a frame; events are read from the state every new tick through `sound.hear(events)`, which `main.js` calls after each `step`. The interface shows two switches (Sound, Music), remembers them (storage may be forbidden) and puts the sound object on `game.sound`.
 Everything is synthesised with Web Audio: no files, no samples, no known tunes.
 
 ## Interface

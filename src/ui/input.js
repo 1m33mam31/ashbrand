@@ -166,6 +166,7 @@ export function centreOn(game, { x, y }) {
 
 export function select(game, ids) {
   game.ui.selected = new Set(ids);
+  game.sound?.speak([...game.ui.selected].map((id) => game.state.entities.get(id)));
 }
 
 export function togglePause(game) {
@@ -601,6 +602,7 @@ export function giveOrder(game, target, tile, attackMove = false) {
   // Soldiers keep the chosen formation; villagers walk as they like.
   const marches = (c) => ['move', 'attackMove'].includes(c.type) && c.ids.some((id) => game.state.entities.get(id)?.type !== 'villager');
   for (const c of action.commands) order(game, marches(c) ? { ...c, formation: game.formation } : c);
+  game.sound?.speak(action.commands.flatMap((c) => c.ids ?? []).map((id) => game.state.entities.get(id)), true);
   mark(game, action.mark, action.at);
 }
 

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp3': 'audio/mpeg' };
 const server = http.createServer(async (req, res) => {
   const name = path.join(root, path.normalize(new URL(req.url, 'http://x').pathname));
   try {
@@ -1048,6 +1048,27 @@ try {
     await isAuto(true);
     await page.evaluate(() => window.game.newMap(7, 0));
     await isAuto(true);
+  });
+
+  await check('the music plays, and whoever is selected answers', async () => {
+    const heard = [];
+    const note = (r) => { if (r.url().endsWith('.mp3')) heard.push([new URL(r.url()).pathname, r.status()]); };
+    page.on('response', note);
+    await page.evaluate(() => {
+      const { play } = HTMLMediaElement.prototype;
+      window.tunes = new Set();
+      HTMLMediaElement.prototype.play = function () { window.tunes.add(this); return play.call(this); };
+      window.game.newMap(7, 2);
+    });
+    await page.mouse.move(640, 300);
+    await until(() => [...window.tunes].some((t) => t.src.endsWith('/music/2.mp3') && t.currentTime > 0.5 && !t.paused));
+    await page.evaluate(async () => {
+      const { select } = await import(new URL('src/ui/input.js', location.href).href);
+      select(window.game, [[...window.game.state.entities.values()].find((e) => e.type === 'villager' && e.empire === 0).id]);
+    });
+    await until(() => performance.getEntriesByName(new URL('src/voices/2-villager.mp3', location.href).href).length > 0);
+    page.off('response', note);
+    assert.ok(heard.length >= 2 && heard.every(([, status]) => status < 300), JSON.stringify(heard));
   });
 
   await check('sound and music can be switched off, and stay off', async () => {

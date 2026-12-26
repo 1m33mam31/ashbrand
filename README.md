@@ -77,7 +77,7 @@ On a phone or tablet, open the same link. It works upright, but on its side you 
 | Hold a button | Read what it does |
 | Deselect | Let go of whoever is selected |
 
-Sound and music are made by the game itself. Switch them off on the Controls page.
+Everyone has a line to say when you select them or send them off, and each race has its own music, with another piece for battle. Sound and music each have a switch on the Controls page.
 
 Every button shows its own key. The War orders list in the game walks you through your first match.
 
@@ -100,3 +100,7 @@ Plain JavaScript and canvas, with no dependencies. `src/sim` holds the rules, `s
 ```bash
 npm test
 ```
+
+## Voices and music
+
+The lines and the music were written for this game. The voices are spoken by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT). The music is played with the FluidR3 sound font by Frank Wen (MIT). The other sounds are made by the game itself.

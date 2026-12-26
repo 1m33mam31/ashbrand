@@ -1,9 +1,9 @@
-import { UNITS } from '../sim/data.js';
+import { HOUSES, UNITS, trainsAt } from '../sim/data.js';
 import { canSee } from '../sim/sight.js';
 import { toScreen } from './view.js';
 
-// Everything heard is made here. Effects are drawn once into short buffers by plain arithmetic, so that a battle
-// only plays buffers back; the music is played live and never repeats itself.
+// Effects are drawn once into short buffers by plain arithmetic, so that a battle only plays buffers back.
+// The music and the voices are files.
 const ME = 0;
 const RATE = 32000; // samples per second of the buffers
 const TAU = Math.PI * 2;
@@ -85,10 +85,10 @@ const KINDS = {
   fall: { loud: 0.36, gap: 0.14, most: 4, make() { const b = blow(125, 58, 0.08), o = saw(), f = band(4), g = band(4), hz = any(95, 140), r = rubble(5, 0.3), l = low(); return [0.7, (t) => 0.8 * (f(o(hz * (1 - 0.5 * min(t, 1))), 560) + 0.4 * g(noise(), 1000)) * swell(t, 0.04, 0.09) + b(t - 0.17) + l(noise(), 700) * fade(t - 0.17, 0.05) + 0.4 * r(t - 0.17)]; } },
   collapse: { loud: 0.85, gap: 0.4, most: 2, make() { const b = blow(80, 36, 0.4), l = low(), k = low(), r = rubble(46, 1.8), c = saw(), f = band(6); return [3, (t) => 0.5 * f(c(30 + 25 * t), 600) * swell(t, 0.2, 0.1) + 1.2 * b(t - 0.25) + 2.6 * k(l(noise(), 500), 700) * swell(t - 0.1, 0.25, 0.5) + 1.1 * r(t - 0.15)]; } },
 
-  chop: { loud: 0.3, gap: 0.12, most: 3, make() { const w = wood(any(700, 950), 0.03), b = blow(170, 110, 0.05), r = rubble(3, 0.12); return [0.35, (t) => w(t) + 0.6 * b(t) + 0.4 * r(t)]; } },
-  mine: { loud: 0.24, gap: 0.12, most: 3, make() { const m = metal(any(2100, 2700), 0.05), b = band(2), r = rubble(4, 0.2); return [0.4, (t) => 0.6 * m(t) + b(noise(), 2400) * fade(t, 0.02) + 0.5 * r(t - 0.03)]; } },
-  gather: { loud: 0.13, gap: 0.2, most: 2, make() { const b = band(1.2), at = any(0.15, 0.25); return [0.6, (t) => b(noise(), 2800) * (swell(t, 0.05, 0.05) + 0.7 * swell(t - at, 0.04, 0.07))]; } },
-  hammer: { loud: 0.3, gap: 0.12, most: 3, make() { const w = wood(any(1000, 1350), 0.025), m = metal(any(1700, 2100), 0.04); return [0.3, (t) => w(t) + 0.2 * m(t)]; } },
+  chop: { loud: 0.12, gap: 0.12, most: 3, make() { const w = wood(any(700, 950), 0.03), b = blow(170, 110, 0.05), r = rubble(3, 0.12); return [0.35, (t) => w(t) + 0.6 * b(t) + 0.4 * r(t)]; } },
+  mine: { loud: 0.1, gap: 0.12, most: 3, make() { const m = metal(any(2100, 2700), 0.05), b = band(2), r = rubble(4, 0.2); return [0.4, (t) => 0.6 * m(t) + b(noise(), 2400) * fade(t, 0.02) + 0.5 * r(t - 0.03)]; } },
+  gather: { loud: 0.05, gap: 0.2, most: 2, make() { const b = band(1.2), at = any(0.15, 0.25); return [0.6, (t) => b(noise(), 2800) * (swell(t, 0.05, 0.05) + 0.7 * swell(t - at, 0.04, 0.07))]; } },
+  hammer: { loud: 0.13, gap: 0.12, most: 3, make() { const w = wood(any(1000, 1350), 0.025), m = metal(any(1700, 2100), 0.04); return [0.3, (t) => w(t) + 0.2 * m(t)]; } },
 
   finished: { loud: 0.45, gap: 0.5, most: 1, make() { const w = knocks([0, 0.17], () => wood(1100, 0.03)), b = blow(95, 60, 0.25), h = horns([[0.36, 0.55, 147, 220]]); return [1.7, (t) => 0.8 * w(t) + b(t - 0.36) + 0.9 * h(t)]; } },
   trained: { loud: 0.36, gap: 0.6, most: 1, make() { const b = knocks([0, 0.14], () => blow(120, 75, 0.12)), h = horns([[0.14, 0.3, any(194, 198)]]); return [1.1, (t) => b(t) + 0.6 * h(t)]; } },
@@ -101,23 +101,7 @@ const KINDS = {
   victory: { takes: 1, stays: true, loud: 0.9, gap: 5, most: 1, make() { const h = horns([[0, 0.7, 147, 220, 294], [0.85, 0.7, 117, 233, 294], [1.7, 0.7, 131, 196, 330], [2.55, 2.4, 147, 220, 294, 370]]), b = knocks([0, 0.85, 1.7, 2.1, 2.55, 2.8], () => blow(95, 45, 0.3)), m = tolling(294); return [6.5, (t) => 1.2 * h(t) + 0.8 * b(t) + 0.4 * m(t - 2.55)]; } },
   defeat: { takes: 1, stays: true, loud: 0.85, gap: 5, most: 1, make() { const h = horns([[0, 1, 147, 175, 220], [1.2, 1, 131, 156, 196], [2.4, 2.4, 110, 131, 165]], 0.25), b = knocks([0, 1.2, 2.4], () => blow(75, 36, 0.5)), m = tolling(110); return [7, (t) => h(t) + b(t) + 0.6 * m(t - 2.4)]; } },
   click: { stays: true, loud: 0.16, gap: 0.04, most: 2, make() { const w = wood(any(850, 950), 0.012); return [0.09, w]; } },
-
-  // For the music.
-  drum: { loud: 1, make() { const b = blow(any(82, 90), 46, 0.26), l = low(); return [1.3, (t) => b(t) + 0.8 * l(noise(), 500) * fade(t, 0.03)]; } },
-  pluck: { loud: 1, make: () => string(220, 0.9965) },
-  harp: { loud: 1, make: () => string(220, 0.9988) },
 };
-// A plucked string: a burst of noise that goes round and round, and dulls.
-function string(hz, holds) {
-  const loop = Array.from({ length: Math.round(RATE / hz - 0.5) }, noise);
-  let i = 0;
-  return [3, () => {
-    const next = (i + 1) % loop.length, y = loop[i];
-    loop[i] = ((y + loop[next]) / 2) * holds;
-    i = next;
-    return y;
-  }];
-}
 const TAKES = 3;
 
 // Draws one buffer. All are brought to the same loudness, measured over the loudest tenth of a second.
@@ -156,148 +140,52 @@ const SHOTS = {
 };
 const WORK = { tree: 'chop', grove: 'chop', mine: 'mine' }; // the rest is picked by hand
 
-// ---- the music ----
-// Half tones of the scales, and what makes each race sound a little different. `chords` are steps of the scale.
-const DORIAN = [0, 2, 3, 5, 7, 9, 10], AEOLIAN = [0, 2, 3, 5, 7, 8, 10], PHRYGIAN = [0, 1, 3, 5, 7, 8, 10];
-const COLOURS = [
-  { root: 73.4, scale: DORIAN, dark: AEOLIAN, string: 'pluck', bow: 'sawtooth', vowel: [430, 900], bells: 0.5, choir: 0.7, chords: [0, 0, 3, 6, 2, 4] },
-  { root: 87.3, scale: AEOLIAN, dark: PHRYGIAN, string: 'harp', bow: 'sine', vowel: [650, 1150], bells: 1, choir: 1, chords: [0, 5, 3, 2, 6, 0] },
-  { root: 82.4, scale: DORIAN, dark: PHRYGIAN, string: 'pluck', bow: 'triangle', vowel: [380, 1300], bells: 0.25, choir: 0.6, chords: [0, 6, 0, 3, 4, 1] },
-  { root: 65.4, scale: PHRYGIAN, dark: PHRYGIAN, string: 'harp', bow: 'sawtooth', vowel: [320, 750], bells: 0.8, choir: 0.9, chords: [0, 1, 0, 5, 6, 3] },
-];
+// ---- the music and the voices, which are files ----
+const file = (path) => new URL(`../${path}.mp3`, import.meta.url).href;
+export const musicOf = (house) => file(`music/${house}`);
+export const BATTLE = file('music/battle');
+// Someone turned from another race keeps the voice of the race that has such soldiers.
+export function voiceOf(type, house) {
+  const from = [house, ...HOUSES.keys()].find((h) => ['villager', 'hero', ...trainsAt('barracks', h)].includes(type));
+  return file(`voices/${from === undefined ? type : `${from}-${type}`}`);
+}
 
-// Plays into `out` and `echo` until stopped. It looks half a second ahead, so a slow frame is not heard.
-function startMusic(ctx, out, echo, play, colour) {
-  const now = ctx.currentTime;
-  const node = (made, to, set = {}) => {
-    for (const [what, value] of Object.entries(set)) if (made[what] instanceof Object) made[what].value = value; else made[what] = value;
-    made.connect(to);
-    return made;
+// Two tunes that fade into each other: a calm one, first that of the player's race and then the others in turn,
+// and one for battle. They are streamed, because minutes of music laid open would fill the memory of a phone.
+function startMusic(ctx, out) {
+  const tune = (src, loud) => {
+    const g = ctx.createGain(), sound = new Audio(src);
+    g.gain.value = 0;
+    ctx.createMediaElementSource(sound).connect(g);
+    g.connect(out);
+    return { g, sound, loud, wanted: false, idle: 0 };
   };
-  const gain = (to, value = 0) => node(ctx.createGain(), to, { gain: value });
-  const all = gain(out);
-  all.gain.setTargetAtTime(1, now, 2);
-  const wet = gain(echo);
-  wet.gain.setTargetAtTime(1, now, 2);
-
-  // The drone, on all the time.
-  const droneLoud = gain(all, 0.03);
-  const droneTone = node(ctx.createBiquadFilter(), droneLoud, { type: 'lowpass', frequency: 300 });
-  const drones = [[1, 0.8], [1.003, 0.25], [1.5, 0.4], [2.004, 0.4]].map(([times, loud]) => {
-    const o = node(ctx.createOscillator(), gain(droneTone, loud), { type: 'sawtooth', frequency: colour.root * times });
-    o.start();
-    return { o, times };
-  });
-  // The choir sings through two filters that make a vowel.
-  const choir = gain(all, 0.6);
-  choir.connect(wet);
-  const mouth = colour.vowel.map((frequency, i) => node(ctx.createBiquadFilter(), gain(choir, i ? 0.45 : 1), { type: 'bandpass', frequency, Q: 3.5 }));
-
-  function sing(hz, at, long, loud) {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(loud, at + long * 0.4);
-    g.gain.setValueAtTime(loud, at + long * 0.6);
-    g.gain.linearRampToValueAtTime(0, at + long);
-    for (const m of mouth) g.connect(m);
-    [-any(3, 8), any(3, 8)].forEach((detune, i) => {
-      const o = node(ctx.createOscillator(), g, { type: 'sawtooth', frequency: hz, detune });
-      o.start(at);
-      o.stop(at + long + 0.05);
-      if (i) o.onended = () => g.disconnect();
-    });
-  }
-  function bow(hz, at, long, loud) {
-    const g = node(ctx.createGain(), all);
-    g.connect(wet);
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(loud, at + min(0.9, long * 0.35));
-    g.gain.linearRampToValueAtTime(loud * 0.7, at + long * 0.7);
-    g.gain.linearRampToValueAtTime(0, at + long);
-    const f = node(ctx.createBiquadFilter(), g, { type: 'lowpass', frequency: min(1500, hz * 3) });
-    const o = node(ctx.createOscillator(), f, { type: colour.bow, frequency: hz });
-    const shake = node(ctx.createOscillator(), gain(o.detune, 7), { frequency: any(4.2, 5.4) });
-    for (const x of [o, shake]) {
-      x.start(at);
-      x.stop(at + long + 0.05);
-    }
-    o.onended = () => { g.disconnect(); shake.disconnect(); };
-  }
-  const struck = (kind, base, hz, at, loud, pan) => play(kind, { at, loud, rate: hz / base, pan, to: [all, wet] });
-
-  let part = null, next = { shade: 0, chord: now + 1.5, note: now + 6, bell: now + any(12, 25), drum: 0 }, chord = 0, shift = 0, beat = 0, fight = 0;
-  let tune = [], left = [];
-  // Every minute or so other instruments take over, sometimes in another key.
-  function newPart(at) {
-    const before = part;
-    do part = { until: at + any(45, 95), lead: pick(['string', 'string', 'bow', 'both', 'none']), sung: random() < 0.75 * colour.choir + 0.2, slow: any(0.9, 1.6), drone: any(0.6, 1.1), up: pick([0, 0, 1]) };
-    while (before && part.lead === before.lead);
-    if (before) shift = pick([0, 0, -2, 3, 5, -4].filter((s) => s !== shift));
-    for (const { o, times } of drones) o.frequency.setTargetAtTime(colour.root * times * 2 ** (shift / 12), at, 3);
-    let step = pick([0, 2, 4]);
-    tune = Array.from({ length: Math.floor(any(3, 7)) }, () => (step = max(-2, min(9, step + pick([-2, -1, -1, 1, 1, 2, 3])))));
-  }
-  const pitch = (step) => { // a step of the scale, any octave
-    const scale = fight > 0.35 ? colour.dark : colour.scale;
-    return colour.root * 2 ** ((shift + scale[((step % 7) + 7) % 7]) / 12 + Math.floor(step / 7));
+  const calm = tune('', 0.8), battle = tune(BATTLE, 0.75);
+  battle.sound.loop = true;
+  let house = 0, waiting = 0;
+  const turnTo = (h) => { house = h % HOUSES.length; calm.sound.src = musicOf(house); };
+  calm.sound.onended = () => { turnTo(house + 1); waiting = ctx.currentTime + 4; };
+  const want = (one, wanted, seconds) => {
+    const t = ctx.currentTime;
+    if (wanted !== one.wanted) {
+      one.wanted = wanted;
+      one.idle = t + seconds * 5;
+      one.g.gain.setTargetAtTime(wanted ? one.loud : 0, t, seconds);
+      if (wanted) begin(one);
+    } else if (!wanted && t > one.idle && !one.sound.paused) one.sound.pause();
   };
-
+  // A browser may refuse until the next press, which tries again.
+  const begin = ({ wanted, sound }) => { if (wanted && sound.paused) sound.play()?.catch?.(() => {}); };
   return {
-    // `heat`: 0 at peace to 1 in the thick of a battle.
+    turnTo,
     update(heat) {
-      const t = ctx.currentTime, ahead = t + 0.5;
-      fight = heat;
-      if (!part || t > part.until) newPart(t);
-      for (const what of ['chord', 'note', 'bell']) next[what] = max(next[what], t + 0.02); // after a long stop
-      if (next.shade < t) {
-        next.shade = t + 1;
-        droneTone.frequency.setTargetAtTime(300 + 130 * sin(t / 17) + 90 * sin(t / 7.3) - 60 * heat, t, 1.5);
-        droneLoud.gain.setTargetAtTime((0.03 + 0.03 * heat) * part.drone * (1 + 0.3 * sin(t / 23)), t, 3);
-        for (const { o } of drones) o.detune.setTargetAtTime(any(-7, 7), t, 4); // they drift, so their beating has no pulse
-        mouth.forEach((m, i) => m.frequency.setTargetAtTime(colour.vowel[i] * (1 + 0.18 * sin(t / (11 + 6 * i))) * (1 - 0.25 * heat), t, 1.5));
-      }
-      if (next.chord < ahead) {
-        const long = any(9, 16);
-        chord = heat > 0.35 ? pick([0, 1, 5]) : pick(colour.chords);
-        if (part.sung || heat > 0.35) for (const step of pick([[0, 4, 7], [0, 4, 9], [0, 2, 4], [0, 4], [0, 7, 8]])) sing(pitch(chord + step) * 2, next.chord + any(0, 1.2), long * 1.25, 0.085);
-        next.chord += long * (random() < 0.2 ? 1.5 : 1);
-      }
-      if (next.note < ahead) {
-        if (!left.length) {
-          left = tune.map((step) => (random() < 0.2 ? step + pick([-1, 1]) : step)); // never quite the same again
-          next.note += any(3, 11) * part.slow; // breath between two phrases
-        } else {
-          const step = left.shift() + chord * (random() < 0.6 ? 1 : 0) + 7 * part.up;
-          const long = pick([0.7, 0.7, 1.05, 1.4, 2.1]) * part.slow;
-          const hz = pitch(step % 14) * 2;
-          const isBow = part.lead === 'bow' || (part.lead === 'both' && random() < 0.35);
-          if (part.lead !== 'none') {
-            if (isBow) bow(hz, next.note, max(1.6, long * 1.9), 0.05 * (1 - 0.4 * heat));
-            else struck(colour.string, 220, hz, next.note, any(0.16, 0.28) * (1 - 0.5 * heat), any(-0.5, 0.5));
-          }
-          next.note += long + any(0, 0.06);
-        }
-      }
-      if (next.bell < ahead) {
-        struck('bell', 175, pitch(pick([0, 0, 4])) * pick([1, 2]), next.bell, any(0.06, 0.12), any(-0.7, 0.7));
-        next.bell += any(14, 45) / colour.bells;
-      }
-      if (heat > 0.15) {
-        if (next.drum < t) next.drum = t + 0.1;
-        while (next.drum < ahead) { // two low strokes and a rest, with changing small ones between
-          const loud = [1, 0, 0.35, 0, 0.75, 0, 0, 0.3][beat % 8] || (random() < 0.12 + 0.2 * heat ? 0.25 : 0);
-          if (loud) struck('drum', 1, any(0.9, 1.05), next.drum, loud * (0.12 + 0.3 * heat), any(-0.3, 0.3));
-          next.drum += 0.34;
-          beat++;
-        }
-      }
+      const fight = heat > (battle.wanted ? 0.12 : 0.3);
+      want(battle, fight, fight ? 0.6 : 2.5);
+      want(calm, !fight, fight ? 0.8 : 2.5);
+      if (waiting && ctx.currentTime > waiting) { waiting = 0; begin(calm); }
     },
-    stop() {
-      const t = ctx.currentTime;
-      for (const g of [all, wet]) g.gain.setTargetAtTime(0, t, 0.4);
-      for (const { o } of drones) o.stop(t + 3);
-      drones[0].o.onended = () => { all.disconnect(); wet.disconnect(); };
-    },
+    press() { begin(calm); begin(battle); },
+    rest() { for (const one of [calm, battle]) { one.sound.pause(); one.wanted = false; one.g.gain.setTargetAtTime(0, ctx.currentTime, 0.3); } },
   };
 }
 
@@ -335,7 +223,7 @@ export function createSound(game) {
     hall.connect(gain(press, 0.55));
     const effects = gain(press, 0);
     effects.connect(gain(hall, 0.16));
-    mix = { press, effects, stays: gain(press, 1), music: gain(press, 0), hall: gain(hall, 0) };
+    mix = { press, effects, stays: gain(press, 1), voice: gain(press, 1.3), music: gain(press, 0) };
   }
   // A hall made of fading noise that loses its brightness first.
   function echoes() {
@@ -442,6 +330,7 @@ export function createSound(game) {
   }
 
   const own = (e) => e.empire === ME;
+  const ours = () => game.state?.empires?.[ME]?.house ?? 0;
   const always = { always: true };
   // Heard wherever the player looks.
   const NEWS = {
@@ -483,6 +372,28 @@ export function createSound(game) {
     }
   }
 
+  // Somebody chosen answers, and somebody sent off does so if it has been quiet for a while.
+  const said = new Map();
+  let talking = null, spoke = -Infinity;
+  function speak(units, sent = false) {
+    if (!isRunning() || !isOn || game.paused) return;
+    const many = new Map();
+    for (const u of units) if (u?.kind === 'unit' && own(u)) many.set(u.type, (many.get(u.type) ?? 0) + (u.type === 'hero' ? 1000 : 1));
+    if (!many.size || ctx.currentTime - spoke < (sent ? 9 : 1.2)) return;
+    const [type] = [...many].reduce((a, b) => (b[1] > a[1] ? b : a));
+    const asked = spoke = ctx.currentTime;
+    const url = voiceOf(type, ours());
+    if (!said.has(url)) said.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((data) => ctx.decodeAudioData(data)));
+    said.get(url).then((buffer) => {
+      if (spoke !== asked || ctx.currentTime - asked > 1.5 || !isRunning() || !isOn) return; // too late to be an answer
+      talking?.stop();
+      talking = ctx.createBufferSource();
+      talking.buffer = buffer;
+      talking.connect(mix.voice);
+      talking.start();
+    }).catch(() => said.delete(url)); // without it they are only silent
+  }
+
   // What goes on without events: work, beams, a tolling bell, and buildings that get finished.
   function lookAround() {
     const { tick, entities, beams = [] } = game.state;
@@ -515,7 +426,7 @@ export function createSound(game) {
     for (const [kind, { many, heard }] of found) {
       if (ctx.currentTime < (next.get(kind) ?? 0)) continue;
       effect(kind, { ...heard, wait: random() * 0.1 });
-      next.set(kind, ctx.currentTime + any(0.7, 1.3) * max(0.24, 1 / many));
+      next.set(kind, ctx.currentTime + any(0.7, 1.3) * max(0.8, 2 / many));
     }
   }
 
@@ -525,8 +436,9 @@ export function createSound(game) {
     if (!pressed || !isWanted()) return;
     if (!ctx) open();
     if (ctx.state !== 'running') ctx.resume()?.catch?.(() => {});
+    tunes?.press();
   });
-  const rest = safely(() => { if (ctx && !isWanted()) ctx.suspend()?.catch?.(() => {}); });
+  const rest = safely(() => { if (ctx && !isWanted()) tunes?.rest(); if (ctx && !isWanted()) ctx.suspend()?.catch?.(() => {}); });
   if (!broken && page?.addEventListener) {
     const press = () => { pressed = true; wake(); };
     for (const what of ['pointerdown', 'pointerup', 'touchend', 'keydown']) page.addEventListener(what, press, { capture: true, passive: true });
@@ -550,15 +462,18 @@ export function createSound(game) {
       heat = 0;
       scanned = -1;
       sites.clear();
-      tunes?.stop();
-      tunes = null;
+      tunes?.turnTo(ours());
+      tunes?.rest();
     }
     if (!state) return;
     if (!game.paused) heat *= exp(-passed / 10);
     level('effects', isOn && !game.paused ? 1 : 0, 0.04);
     if (music) {
-      tunes ??= startMusic(ctx, mix.music, mix.hall, play, COLOURS[state.empires?.[ME]?.house ?? 0]);
-      for (const name of ['music', 'hall']) level(name, game.paused ? 0.55 : 1, 0.8);
+      if (!tunes) {
+        tunes = startMusic(ctx, mix.music);
+        tunes.turnTo(ours());
+      }
+      level('music', game.paused ? 0.5 : 1, 0.8);
       tunes.update(game.paused ? 0 : heat);
     }
     if (isOn && !game.paused && Math.abs(state.tick - scanned) >= 4) {
@@ -574,6 +489,7 @@ export function createSound(game) {
   return {
     hear: safely(hear),
     update,
+    speak: safely(speak),
     click: safely(() => effect('click')),
     get isOn() { return isOn; },
     setOn(on) {
@@ -585,8 +501,7 @@ export function createSound(game) {
     setMusic(on) {
       music = Boolean(on);
       if (!music) {
-        safely(() => tunes?.stop())();
-        tunes = null;
+        safely(() => tunes?.rest())();
       }
       settle();
     },

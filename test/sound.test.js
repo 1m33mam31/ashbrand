@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, step } from '../src/sim/world.js';
-import { BUILDINGS, UNITS } from '../src/sim/data.js';
-import { createSound, kinds, wave } from '../src/ui/sound.js';
+import { BUILDINGS, HOUSES, UNITS, trainsAt } from '../src/sim/data.js';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { BATTLE, createSound, kinds, musicOf, voiceOf, wave } from '../src/ui/sound.js';
 
 // An AudioContext that only counts. Its clock moves when the test says so.
 class Param { value = 0; orders = 0; }
@@ -27,6 +29,8 @@ class FakeContext {
   }
   createOscillator() { return this.timed(this.node(['frequency', 'detune'])); }
   createBufferSource() { return this.timed(this.node(['playbackRate'])); }
+  createMediaElementSource(sound) { return { sound, connect() {} }; }
+  decodeAudioData() { return Promise.resolve({ duration: 1.5, voice: true }); }
   pass(seconds) {
     this.currentTime += seconds;
     for (const s of this.sources) if ((s.until ?? s.from + (s.buffer?.duration ?? Infinity) / (s.playbackRate?.value || 1)) <= this.currentTime) { s.ended = true; s.onended?.(); }
@@ -35,10 +39,20 @@ class FakeContext {
   get effects() { return this.sources.filter((s) => s.buffer); }
 }
 
+// A music file that only knows whether it plays.
+class FakeAudio {
+  static all = [];
+  paused = true;
+  constructor(src) { this.src = src; FakeAudio.all.push(this); }
+  play() { this.paused = false; return Promise.resolve(); }
+  pause() { this.paused = true; }
+}
+const settled = () => new Promise(setImmediate);
+
 function setUp({ pressed = true, music = false } = {}) {
   const page = Object.assign(new EventTarget(), { hidden: false });
-  Object.assign(globalThis, { document: page, AudioContext: FakeContext });
-  FakeContext.all.length = 0;
+  Object.assign(globalThis, { document: page, AudioContext: FakeContext, Audio: FakeAudio });
+  FakeContext.all.length = FakeAudio.all.length = 0;
   const state = createWorld(5, 0);
   const keep = [...state.entities.values()].find((e) => e.type === 'keep' && e.empire === 0);
   const game = { state, paused: false, ui: {}, cam: { x: keep.x + 1.5, y: keep.y + 1.5, zoom: 1, w: 1280, h: 720 } };
@@ -156,17 +170,63 @@ test('off is silent, hidden is silent, and pause leaves only the music', () => {
   sound.setMusic(true);
   game.paused = true;
   for (let i = 0; i < 400; i++) { sound.update(); ctx.pass(0.1); }
-  assert.ok(ctx.sources.length > 3, 'the music has stopped');
+  assert.ok(FakeAudio.all.some((a) => !a.paused), 'the music has stopped');
   sound.setMusic(false);
   for (let i = 0; i < 60; i++) { sound.update(); ctx.pass(1); }
-  assert.equal(ctx.sources.length, 0);
+  assert.ok(FakeAudio.all.every((a) => a.paused));
 });
 
-test('an hour of music leaves nothing behind', () => {
-  const { sound, ctx } = setUp({ music: true });
-  let most = 0;
-  for (let i = 0; i < 18000; i++) { sound.update(); ctx.pass(0.2); most = Math.max(most, ctx.sources.length); }
-  assert.ok(most < 60, `${most} at once`);
+test('the music of the race plays, gives way to battle, comes back and goes on to the next piece', () => {
+  const { sound, ctx, at, state } = setUp({ music: true });
+  const [calm, battle] = FakeAudio.all;
+  const run = (seconds, each = () => {}) => { for (let i = 0; i < seconds * 5; i++) { each(); sound.update(); ctx.pass(0.2); } };
+  assert.equal(calm.src, musicOf(state.empires[0].house));
+  assert.deepEqual([calm.paused, battle.paused], [false, true]);
+  run(12, () => sound.hear([{ type: 'hit', empire: 0, by: 1, ...at }]));
+  assert.deepEqual([calm.paused, battle.paused], [true, false]);
+  run(60);
+  assert.deepEqual([calm.paused, battle.paused], [false, true]);
+  calm.paused = true;
+  calm.onended();
+  run(5);
+  assert.deepEqual([calm.src, calm.paused, FakeAudio.all.length], [musicOf(state.empires[0].house + 1), false, 2]);
+});
+
+test('there is a file for everybody and for every piece of music', () => {
+  const all = HOUSES.flatMap((_, h) => [musicOf(h), ...['villager', 'hero', ...trainsAt('barracks', h)].map((type) => voiceOf(type, h))]);
+  for (const type of Object.keys(UNITS)) for (const h of HOUSES.keys()) all.push(voiceOf(type, h));
+  for (const url of [BATTLE, ...all]) assert.ok(existsSync(fileURLToPath(url)), url);
+});
+
+test('whoever is selected answers once, only your own, and not without sound', async () => {
+  const { sound, ctx } = setUp();
+  const asked = [];
+  globalThis.fetch = async (url) => { asked.push(url); return { ok: true, arrayBuffer: async () => null }; };
+  const talks = () => ctx.sources.filter((s) => s.buffer?.voice).length;
+  const unit = (type, empire = 0) => ({ kind: 'unit', type, empire });
+  sound.speak([unit('villager', 1), { kind: 'building', type: 'keep', empire: 0 }, undefined]);
+  await settled();
+  assert.equal(asked.length, 0);
+  sound.speak([unit('villager'), unit('villager'), unit('hero')]);
+  sound.speak([unit('villager')]); // at once is too soon
+  await settled();
+  assert.deepEqual([asked, talks()], [[voiceOf('hero', 0)], 1]);
+  ctx.pass(3);
+  sound.speak([unit('villager')], true); // sent off soon after: no word
+  await settled();
+  assert.equal(asked.length, 1);
+  ctx.pass(10);
+  sound.speak([unit('villager')], true);
+  await settled();
+  assert.deepEqual([asked.at(-1), talks()], [voiceOf('villager', 0), 1]);
+  ctx.pass(10);
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  sound.speak([unit('archer')]);
+  sound.setOn(false);
+  sound.speak([unit('healer')]);
+  await settled();
+  assert.equal(talks(), 0);
+  assert.equal(ctx.state, 'running');
 });
 
 test('villagers at work are heard, and a real match runs with it', () => {
