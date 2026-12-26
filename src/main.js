@@ -5,7 +5,7 @@ import { RESOURCES, FARM, HERO_AURA, HUNT, SILVERLEAF, TICKS, boostOf } from './
 import { isInspired } from './sim/economy.js';
 import { draw } from './ui/view.js';
 import { ticksToRun, TICK_MS } from './ui/loop.js';
-import { attachInput, centreOnKeep, centreOf, idleVillagers, isFoe, isOnAtFirst, isPhone, raceOf, sendAuto, selection, thing, ME } from './ui/input.js';
+import { attachInput, centreOnKeep, centreOf, defendBase, idleVillagers, isFoe, isOnAtFirst, isPhone, raceOf, sendAuto, selection, thing, ME } from './ui/input.js';
 import { spoken } from './ui/names.js';
 import { renderHud } from './ui/hud.js';
 import { createSound } from './ui/sound.js';
@@ -144,6 +144,7 @@ function hear(state) {
     ui.effects.push({ ...e, at: ui.now });
     if (e.type === 'ability' && e.empire === ME) goals.ability = 1;
     if (e.type === 'dug' && e.empire === ME) ui.floats.push({ x: e.x, y: e.y, text: '+1 Thrall', at: ui.now });
+    if (e.type === 'attacked' && e.empire === ME) defendBase(game, e);
     if (e.type === 'eliminated' && e.by === ME) goals.keeps++;
   }
   game.news.hear(state.events);

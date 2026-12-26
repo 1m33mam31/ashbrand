@@ -92,7 +92,7 @@ export const TIPS = {
   auto: ['Your hero uses the ability alone in a fight, as soon as it is ready. You can still press it yourself.'],
   attackMove: ['Click a place to march there, fighting whoever is in the way. Ctrl and right-click does the same.'],
   stop: ['Stop at once.'],
-  hold: ['Stand still and fight only what comes within reach.'],
+  hold: ['Stand still and fight only what comes within reach. They stay even when your base is attacked.'],
   rally: ['Click a place where new people should go. Right-click does the same.'],
   move: ['Then click a new place. It goes up again there in half the time, and keeps its damage.'],
   repair: ['The nearest villager mends it, unless you have selected others. Paid as the work goes on.'],

@@ -90,6 +90,19 @@ export const maxHp = (game, e) => mostHp(game.state, e);
 export const hero = (game) => all(game, (e) => mine(e) && e.type === 'hero')[0];
 export const soldiers = (game) => all(game, (e) => mine(e) && e.kind === 'unit' && e.type !== 'villager' && !e.down);
 export const idleSoldiers = (game) => soldiers(game).filter((e) => !e.order && e.type !== 'hero');
+const BASE = 25; // tiles around a keep
+const CLOSE = 12; // tiles within which soldiers answer an attack by themselves
+// When the base is attacked, whoever stands about elsewhere comes to fight. Those with orders, on hold or in a fight stay, and so do machines.
+export function defendBase(game, spot) {
+  const near = (e, tiles) => Math.hypot(centreOf(e).x - spot.x, centreOf(e).y - spot.y) <= tiles;
+  const victim = game.state.entities.get(spot.id);
+  const isTown = victim?.kind === 'building' && !['post', 'lodge'].includes(victim.type);
+  if (!isTown && !all(game, (e) => mine(e) && e.type === 'keep').some((k) => near(k, BASE))) return;
+  const ids = soldiers(game).filter((e) => !e.order && !e.foe && !['ram', 'catapult'].includes(e.type) && !near(e, CLOSE)).map((e) => e.id);
+  if (!ids.length) return;
+  order(game, { type: 'attackMove', ids, x: Math.round(spot.x), y: Math.round(spot.y), formation: game.formation });
+  game.say(`${ids.length === 1 ? 'One of your soldiers comes' : `${ids.length} soldiers come`} back to defend your base`, 'news');
+}
 // What villagers bring in from a building they work at.
 export const WORKED = { farm: 'food', silverleaf: 'silver', grove: 'wood' };
 export const isTrainer = (game, b) => b?.kind === 'building' && trainsAt(b.type, raceOf(game), b.tribe).length > 0;

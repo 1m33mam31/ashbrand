@@ -959,6 +959,35 @@ try {
     await page.evaluate(() => { window.game.formation = 'group'; });
   });
 
+  await check('soldiers standing idle come back when the base is attacked, those on hold or marching do not', async () => {
+    await page.evaluate(() => window.game.newMap(7, 0));
+    await page.click('#world', { position: { x: 640, y: 120 } });
+    const who = await page.evaluate(async () => {
+      const { addUnit } = await import(new URL('src/sim/economy.js', location.href).href);
+      const { state, pending } = window.game;
+      const [idle, held, marching, ram] = ['swordsman', 'swordsman', 'swordsman', 'ram'].map((type, i) => addUnit(state, type, 0, 52 + i, 52).id);
+      pending.push({ type: 'hold', empire: 0, ids: [held] }, { type: 'move', empire: 0, ids: [marching], x: 64, y: 64 });
+      return { idle, held, marching, ram };
+    });
+    const orders = () => page.evaluate((who) => Object.fromEntries(Object.entries(who).map(([k, id]) => [k, window.game.state.entities.get(id).order?.type ?? null])), who);
+    await until((id) => window.game.state.entities.get(id).order?.type === 'hold', who.held);
+    const [keep] = await mine('keep');
+    // An attack on something far from home calls nobody.
+    await page.evaluate(async () => {
+      const { defendBase } = await import(new URL('src/ui/input.js', location.href).href);
+      defendBase(window.game, { id: -1, x: 90, y: 90 });
+    });
+    await page.waitForTimeout(150);
+    assert.equal((await orders()).idle, null);
+    await enemyAt('ram', keep.x + 4, keep.y + 1);
+    await until((id) => window.game.state.entities.get(id).order?.type === 'attackMove', who.idle, 40000);
+    const { held, ram, marching } = await orders();
+    assert.deepEqual([held, ram], ['hold', null]);
+    assert.notEqual(marching, 'attackMove');
+    assert.match(await text('#message'), /back to defend your base/);
+    await until(([id, k]) => { const u = window.game.state.entities.get(id); return Math.hypot(u.x - k.x, u.y - k.y) < 14; }, [who.idle, keep], 60000);
+  });
+
   await check('villagers shelter and return, and the alarm takes two presses', async () => {
     await page.evaluate(() => window.game.newMap(7, 0));
     await page.click('#world', { position: { x: 640, y: 120 } });
