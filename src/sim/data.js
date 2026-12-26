@@ -107,7 +107,7 @@ export const UNITS = {
   arbalest: { cost: { food: 80, silver: 70 }, people: 2, hp: 140, speed: 3.1, trainTicks: 20 * TICKS, damage: 34, range: 7, reload: 44, pierce: true, shot: 'bolt', strong: ['swordsman', 'spearman', 'hero'], counts: 'archer', sight: 10 }, // pierce: ignores armour
   seraph: { cost: { food: 90, silver: 70 }, people: 2, hp: 180, speed: 4.6, trainTicks: 20 * TICKS, damage: 17, range: 2, reload: 20, kindles: { range: 3, hp: 2 }, strong: ['archer', 'villager'], counts: 'swordsman', sight: 10 }, // kindles: each blow mends friends this near
   wolf: { cost: { food: 70 }, people: 1, hp: 95, speed: 6.4, trainTicks: 12 * TICKS, damage: 9, range: 1.6, reload: 16, pack: { range: 3, bonus: 0.06, most: 5 }, strong: ['archer', 'villager', 'ram'], counts: 'cavalry', sight: 11 }, // pack: more damage for each wolf this near
-  wraith: { cost: { food: 60, silver: 80 }, people: 2, hp: 160, speed: 3.9, trainTicks: 20 * TICKS, damage: 17, range: 1.6, reload: 20, pierce: true, drains: 0.35, strong: ['cavalry', 'ram', 'spearman'], counts: 'swordsman', sight: 9 }, // drains: part of the damage that comes back as health
+  wraith: { cost: { food: 60, silver: 80 }, people: 2, hp: 168, speed: 3.9, trainTicks: 20 * TICKS, damage: 17, range: 1.6, reload: 20, pierce: true, drains: 0.35, strong: ['cavalry', 'ram', 'spearman'], counts: 'swordsman', sight: 9 }, // drains: part of the damage that comes back as health
 
   // Allies, trained at a lodge. They need no housing, but only so many come: ALLIES.most.
   stonekin: { cost: { food: 120, wood: 60 }, people: 0, hp: 410, speed: 2.8, trainTicks: 20 * TICKS, damage: 24, range: 1.8, reload: 32, strong: ['building', 'spearman'], counts: 'swordsman', sight: 8 },
