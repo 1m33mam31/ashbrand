@@ -30,7 +30,23 @@ function roadAt(x, y, size) { // old roads run from every start to the centre
 }
 
 const C = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const ASH0 = C('#605c59'), ASH1 = C('#aca79e'), EARTH = C('#665648'), GRASS = C('#86805e'), DRIFT = C('#c5bfb1'), ROAD = C('#a08e76');
+const ASH0 = C('#605c59'), ASH1 = C('#aca79e'), EARTH = C('#665648'), GRASS = C('#86805e'), DRIFT = C('#c5bfb1'), ROAD = C('#a08e76'), SNOW = C('#d3d2cf'), BOG = C('#4a463b');
+// The land around each race's keep, by house: trampled mud, pale chalk, moss, and violet ash.
+const REALM = [C('#745c43'), C('#b4b8bc'), C('#565d3f'), C('#594e63')];
+const STRENGTH = [0.62, 0.72, 0.78, 0.72];
+
+const snowAt = (x, y) => ramp(0.56, 0.68, cloud(x / 13 + 30, y / 13, 210));
+const bogAt = (x, y) => ramp(0.6, 0.72, cloud(x / 10, y / 10 + 50, 230));
+const warAt = (x, y) => ramp(0.62, 0.74, noise(x / 9 + 3, y / 9, 250)); // where armies met long ago
+// Whose land this is and how much of it, 0 to 1, with a ragged edge.
+function realmAt(map, x, y) {
+  let near = Infinity, house;
+  for (const s of map.starts) {
+    const d = Math.hypot(x - s.x, y - s.y);
+    if (d < near) [near, house] = [d, s.house];
+  }
+  return house === undefined ? [0, 0] : [house, 1 - ramp(17, 31, near + (cloud(x / 6, y / 6, 270) - 0.5) * 22)];
+}
 
 function paintTone(map) {
   const w = WIDE / TONE, h = HIGH / TONE;
@@ -46,8 +62,12 @@ function paintTone(map) {
     if (inside < -4) { ib.data[o + 3] = 255; continue; }
     const p = [...ASH0];
     add(p, ASH1, ramp(0.24, 0.76, cloud(x / 9, y / 9, 1) * 0.7 + cloud(x / 26, y / 26, 9) * 0.3));
-    add(p, EARTH, earthAt(x, y) * 0.75);
-    add(p, GRASS, grassAt(x, y) * 0.5);
+    const [house, own] = realmAt(map, x, y), wild = 1 - own;
+    add(p, EARTH, earthAt(x, y) * 0.85);
+    add(p, GRASS, grassAt(x, y) * 0.75);
+    add(p, BOG, bogAt(x, y) * 0.7 * wild);
+    add(p, SNOW, snowAt(x, y) * 0.75 * wild);
+    add(p, REALM[house], own * STRENGTH[house] * (0.72 + cloud(x / 5, y / 5, 290) * 0.56));
     add(p, DRIFT, ramp(0.55, 0.8, cloud(x / 4 + y / 9, y / 3.4, 20)) * 0.55);
     let near = 99;
     for (const s of map.starts) near = Math.min(near, Math.hypot(x - s.x, y - s.y));
@@ -177,6 +197,106 @@ const LITTER = {
     limb(g, [[0, -21], [0, -28]], 3.6, INK); limb(g, [[0, -21], [0, -27.5]], 1.8, '#6b5a48');
     g.restore();
   }],
+  puddle: [[-46, -22, 46, 22], 5, (g, rng) => { // standing water with a lighter sky in it
+    const w = between(rng, 18, 36), h = w * between(rng, 0.32, 0.42);
+    const pts = Array.from({ length: 9 }, (_, i) => { const a = i / 9 * Math.PI * 2, r = between(rng, 0.7, 1.12); return [Math.cos(a) * w * r, Math.sin(a) * h * r]; });
+    const pool = (k, dy, colour) => { // rounded, through the middles of its sides
+      const at = (i) => { const [x, y] = pts[i % 9], [u, v] = pts[(i + 1) % 9]; return [(x + u) / 2 * k, (y + v) / 2 * k + dy]; };
+      g.fillStyle = colour;
+      g.beginPath();
+      g.moveTo(...at(8));
+      for (let i = 0; i < 9; i++) g.quadraticCurveTo(pts[i][0] * k, pts[i][1] * k + dy, ...at(i));
+      g.fill();
+    };
+    pool(1.2, 0, 'rgba(44,37,29,0.3)');
+    pool(1.09, 0, 'rgba(44,37,29,0.45)');
+    pool(1, 0, '#3a4147');
+    pool(0.84, 1.6, '#4c575d');
+    for (let i = 0; i < 3; i++) { const x = between(rng, -w * 0.45, 0), y = between(rng, -h * 0.3, h * 0.4); limb(g, [[x, y], [x + between(rng, 4, w * 0.5), y]], 1, 'rgba(205,216,219,0.35)'); }
+  }],
+  snow: [[-80, -34, 80, 34], 5, (g, rng) => { // soft at the edges
+    for (let i = 0; i < 9; i++) {
+      const x = between(rng, -38, 38), y = between(rng, -13, 13), r = between(rng, 14, 32);
+      g.save();
+      g.translate(x, y);
+      g.scale(1, 0.4);
+      const light = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      light.addColorStop(0, 'rgba(226,227,228,0.62)'); light.addColorStop(0.6, 'rgba(222,223,225,0.4)'); light.addColorStop(1, 'rgba(220,221,224,0)');
+      g.fillStyle = light;
+      g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+      g.restore();
+    }
+    for (let i = 0; i < 14; i++) blob(g, between(rng, -46, 46), between(rng, -15, 15), between(rng, 0.7, 2.2), between(rng, 0.5, 1.1), 'rgba(240,240,238,0.75)');
+  }],
+  arms: [[-22, -26, 22, 10], 6, (g, rng) => { // what a battle left: arrows, a shield, a broken spear
+    const n = 2 + Math.floor(rng() * 3);
+    for (let i = 0; i < n; i++) {
+      const x = between(rng, -15, 13), y = between(rng, -4, 5), lean = between(rng, 2, 7), h = between(rng, 9, 15);
+      limb(g, [[x, y], [x + lean, y - h]], 2.6, INK); limb(g, [[x, y], [x + lean, y - h]], 1.1, '#a08a68');
+      limb(g, [[x + lean - 1.6, y - h + 3], [x + lean + 1, y - h - 1.5]], 2.4, '#cfc6b0');
+    }
+    if (rng() < 0.65) {
+      const x = between(rng, -8, 8);
+      blob(g, x, 3, 8.6, 5.4, INK); blob(g, x, 2.4, 7.4, 4.4, ['#6e3a32', '#5b5f66', '#7a6545'][Math.floor(rng() * 3)]); blob(g, x, 2, 2.2, 1.5, '#b5ad9b');
+      limb(g, [[x - 5, 0.6], [x + 4, 5]], 1, 'rgba(20,17,14,0.7)');
+    }
+  }],
+  wheel: [[-18, -14, 18, 12], 2, (g, rng) => {
+    g.save(); g.scale(1, 0.55); g.rotate(rng() * 3);
+    for (const [c, w] of [[INK, 5], ['#7b654c', 2.6]]) {
+      g.strokeStyle = c; g.lineWidth = w;
+      g.beginPath(); g.arc(0, 0, 12, 0.3, 5.4); g.stroke();
+      for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(i * 1.05 + 0.5) * 12, Math.sin(i * 1.05 + 0.5) * 12); g.stroke(); }
+    }
+    g.restore();
+  }],
+  // Humans: straw and trodden planks. Angels: broken marble and lilies. Elves: mushrooms and roots. Undead: headstones and skulls.
+  straw: [[-20, -10, 20, 10], 4, (g, rng) => { for (let i = 0; i < 26; i++) { const x = between(rng, -14, 14), y = between(rng, -6, 6), a = between(rng, -0.7, 0.7), l = between(rng, 3, 7); limb(g, [[x, y], [x + l * Math.cos(a), y + l * Math.sin(a) * 0.6]], 1.2, i % 3 ? '#b39a5f' : '#7d6a42'); } }],
+  marble: [[-22, -22, 22, 10], 5, (g, rng) => {
+    for (let i = 0; i < 3; i++) {
+      const x = between(rng, -13, 11), y = between(rng, -4, 5), w = between(rng, 4, 8), h = i ? between(rng, 3, 6) : between(rng, 7, 14);
+      blob(g, x + w * 0.8, y + 1, w * 1.3, w * 0.5, 'rgba(13,11,16,0.3)');
+      const pts = [[x - w, y], [x - w * 0.8, y - h], [x, y - h - between(rng, 0, 4)], [x + w * 0.7, y - h * 0.8], [x + w, y + 1], [x, y + w * 0.45]];
+      fill(g, pts, '#d9d7d0'); fill(g, [pts[2], pts[3], pts[4], pts[5]], '#98999b');
+      outline(g, pts, rng, 0.9, '#4b4a4b');
+    }
+  }],
+  lily: [[-12, -20, 12, 5], 4, (g, rng) => {
+    for (let i = 0; i < 4; i++) {
+      const x = between(rng, -8, 8), h = between(rng, 7, 14);
+      limb(g, [[x * 0.4, 0], [x, -h]], 2, '#3f4a3c'); limb(g, [[x * 0.4, 0], [x, -h]], 1, '#77866b');
+      blob(g, x, -h, 3.2, 2.7, INK); blob(g, x, -h, 2.4, 2, '#f1ede2'); blob(g, x, -h + 0.3, 0.8, 0.8, '#d9a640');
+    }
+  }],
+  shroom: [[-14, -20, 14, 5], 6, (g, rng) => {
+    const cap = ['#7d4a36', '#a5773f', '#8b8a52'][Math.floor(rng() * 3)];
+    for (let i = 0; i < 4; i++) {
+      const x = between(rng, -9, 9), y = between(rng, -1, 3), h = between(rng, 3, i ? 7 : 12), r = h * 0.55 + 1.2;
+      limb(g, [[x, y], [x, y - h]], 3.4, INK); limb(g, [[x, y], [x, y - h]], 1.9, '#d6c9a8');
+      blob(g, x, y - h, r + 1, r * 0.7 + 1, INK); blob(g, x, y - h - 0.3, r, r * 0.62, cap); blob(g, x - r * 0.3, y - h - r * 0.25, r * 0.22, r * 0.16, '#efe3c4');
+    }
+  }],
+  roots: [[-40, -18, 40, 18], 5, (g, rng) => {
+    for (let i = 0; i < 4; i++) {
+      const pts = [[between(rng, -34, -14), between(rng, -9, 9)], [between(rng, -8, 4), between(rng, -9, 9)], [between(rng, 12, 34), between(rng, -9, 9)]];
+      limb(g, pts.map(([x, y]) => [x, y + 1.4]), 4, 'rgba(20,16,13,0.5)'); limb(g, pts, 3, '#4d4030'); limb(g, pts.map(([x, y]) => [x, y - 0.7]), 1.1, '#847052');
+    }
+  }],
+  moss: [[-50, -22, 50, 22], 4, (g, rng) => { for (let i = 0; i < 16; i++) blob(g, between(rng, -34, 34), between(rng, -13, 13), between(rng, 4, 12), between(rng, 2, 5), i % 3 ? 'rgba(86,98,52,0.4)' : 'rgba(128,139,78,0.4)'); }],
+  headstone: [[-14, -30, 20, 8], 5, (g, rng) => {
+    const w = between(rng, 5, 7), h = between(rng, 13, 21), lean = between(rng, -3, 3);
+    blob(g, 8, 2, 13, 3.4, 'rgba(13,11,16,0.4)'); blob(g, 0, 3, 11, 4, '#3f3745');
+    const pts = [[-w, 1], [-w + lean, -h * 0.8], [-w * 0.5 + lean, -h], [w * 0.5 + lean, -h], [w + lean, -h * 0.8], [w, 1]];
+    fill(g, pts, '#87828b'); fill(g, [[w * 0.4 + lean, -h], [w + lean, -h * 0.8], [w, 1], [w * 0.5, 1]], '#5a555f');
+    outline(g, pts, rng, 1.1);
+    limb(g, [[lean * 0.6, -h * 0.75], [lean * 0.3, -h * 0.35]], 1.2, '#37323b'); limb(g, [[-2.5 + lean * 0.5, -h * 0.62], [2.5 + lean * 0.5, -h * 0.62]], 1.2, '#37323b');
+  }],
+  skulls: [[-14, -10, 14, 8], 4, (g, rng) => {
+    for (let i = 0; i < 3; i++) {
+      const x = between(rng, -8, 8), y = between(rng, -2, 4);
+      blob(g, x, y, 4.4, 3.9, INK); blob(g, x, y, 3.4, 3, '#d9cfb6'); blob(g, x - 1.1, y + 0.5, 0.9, 1, INK); blob(g, x + 1.3, y + 0.5, 0.9, 1, INK);
+    }
+  }],
   scrub: [[-18, -20, 18, 6], 4, (g, rng) => {
     for (let i = 0; i < 9; i++) {
       const x = between(rng, -13, 13), y = between(rng, -16, -6);
@@ -230,6 +350,16 @@ function paintChunk(map, tone, cx, cy, scale) {
       const road = roadAt(x, y, map.size);
       const dry = ramp(0.5, 0.66, noise(x / 6, y / 6, 120)) * (1 - road); // cracks and stones gather in their own places
       const rocky = ramp(0.52, 0.7, noise(x / 5, y / 5, 130));
+      const [house, own] = realmAt(map, x, y), wild = (1 - own) * (1 - road), war = warAt(x, y) * wild;
+      if (rng() < snowAt(x, y) * wild) flat('snow');
+      if (rng() < bogAt(x, y) * wild * 0.55) flat('puddle');
+      if (rng() < war * 0.7) flat('scorch');
+      const heap = ramp(0.45, 0.85, (hash(i >> 1, j >> 1, 310) & 0xff) / 255) * war; // in heaps, with bare ground between
+      for (let k = 0; k < heap * 3; k++) if (rng() < 0.7) put(['arms', 'arms', 'arms', 'bones', 'grave', 'grave', 'skulls', 'wheel'][Math.floor(rng() * 8)]);
+      const lot = (hash(i >> 1, j, 330) & 0xff) / 255; // some places have more than others
+      if (rng() < own * (house === 2 ? 0.9 : lot * 0.9)) flat(['straw', 'snow', 'moss', 'scorch'][house]);
+      if (house === 2 && rng() < own * lot * 0.22) flat('roots');
+      if (rng() < own * lot * 0.66) put([['stones', 'tuft'], ['marble', 'lily'], ['shroom', 'shroom'], ['headstone', 'skulls']][house][Math.floor(rng() * 2)]);
       if (rng() < 0.1) flat('scorch');
       if (rng() < 0.12) flat('drift');
       for (let k = 0; k < dry * 2; k++) if (rng() < 0.55) flat('crack');
