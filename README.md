@@ -8,7 +8,7 @@ A dark fantasy real-time strategy game that runs in your browser. Build a town, 
 
 ## Four races
 
-You can build anywhere, in any layout. Each race's town has its own power, wherever you put things.
+Every match puts you and your rivals in corners picked at random. You can build anywhere, in any layout. Each race's town has its own power, wherever you put things.
 
 | Race | Hero | Town | Special soldier | Elite soldier |
 |---|---|---|---|---|
@@ -77,6 +77,8 @@ On a phone or tablet, open the same link. It works upright, but on its side you 
 | Tap a free village | Build a lodge there |
 | Hold a button | Read what it does |
 | Deselect | Let go of whoever is selected |
+
+Night falls every ten minutes. It only changes how things look: everybody sees just as far as by day.
 
 Everyone has a line to say when you select them or send them off, and each race has its own music, with another piece for battle. Sound and music each have a switch on the Controls page.
 

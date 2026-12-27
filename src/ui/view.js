@@ -4,8 +4,9 @@ import { makeRng } from '../sim/map.js';
 import { canSee } from '../sim/sight.js';
 import { BLOOD, BONE, EMPIRES, INK, beginFrame, blob, cached, dark, fill, hash, hatch, iso, limb, markOn, mix, newCanvas, path, symbol } from './art.js';
 import { buildingHeight, buildingOutline, drawBuilding, isField, spriteOf, villageLife } from './art-buildings.js';
-import { bodyMark, drawAura, drawBeam, drawEvent, drawFire, drawImpact, drawShot, drawToll, groundMark, standing } from './art-effects.js';
+import { bodyMark, drawAura, drawBeam, drawEvent, drawFire, drawImpact, drawShot, drawToll, groundMark, puff, standing } from './art-effects.js';
 import { drawFog, drawGround, drawTone } from './art-ground.js';
+import { drawNight, drawStain, nightAt, remainsOf, remember, tremble, trembling } from './art-mood.js';
 import { TREES, TREE_SIZES, berrySprite, deerSprite, mineSprite, planRuins, ruinSprite, treeSprite } from './art-nature.js';
 import { paintCaptain } from './art-portraits.js';
 import { sightVeil } from './art-sight.js';
@@ -303,7 +304,7 @@ export function draw(ctx, state, cam, ui) {
   ctx.lineJoin = ctx.lineCap = 'round';
   // From here on, one unit is one pixel at zoom 1 with tile (0,0) at the origin.
   const snap = (v) => Math.round(v * ratio) / ratio;
-  const ox = snap(w / 2 - (cam.x - cam.y) * 32 * zoom), oy = snap(h / 2 - (cam.x + cam.y) * 16 * zoom);
+  const ox = snap(w / 2 - (cam.x - cam.y) * 32 * zoom), oy = snap(h / 2 - (cam.x + cam.y) * 16 * zoom + (calm ? 0 : trembling(now)));
   ctx.translate(ox, oy);
   ctx.scale(zoom, zoom);
   const view = { l: -ox / zoom, t: -oy / zoom, r: (w - ox) / zoom, b: (h - oy) / zoom };
@@ -313,6 +314,7 @@ export function draw(ctx, state, cam, ui) {
   const list = [], flat = [], tall = [], bars = [], people = [];
   const mended = new Set();
   for (const e of state.entities.values()) if (e.order?.type === 'repair' && !e.path?.length) mended.add(e.order.targetId);
+  const onScreen = (p) => seen((p.x - p.y) * 32, (p.x + p.y) * 16, 0, 0, 0);
   const seen = (x, y, side, up, down) => x > view.l - side && x < view.r + side && y > view.t - down && y < view.b + up;
   for (const e of state.entities.values()) {
     const c = place(e, ui);
@@ -329,7 +331,7 @@ export function draw(ctx, state, cam, ui) {
         const house = houseOf(state, e.empire);
         const look = unitLook(e, x, y, state, ui, clock);
         const s = unitSprite(e.type, house, scale, look.view, look.anim, look.frame, e.type === 'villager' ? e.id % 3 : e.risen ? 1 : 0);
-        const item = { e, house, x: Math.round(x * scale) / scale, y: Math.round(y * scale) / scale, s, key: c.x + c.y + 0.01, left: look.left };
+        const item = { e, house, x: Math.round(x * scale) / scale, y: Math.round(y * scale) / scale, s, key: c.x + c.y + 0.01, left: look.left, walks: look.anim === 'walk' };
         list.push(item);
         people.push(item);
       } else {
@@ -363,6 +365,13 @@ export function draw(ctx, state, cam, ui) {
   ctx.imageSmoothingEnabled = true;
   for (const i of tall) if (auraOf(i.e.type) && !(i.e.progress < 1)) drawAura(ctx, i.e.type, i.x, i.y, (auraOf(i.e.type) + 1) * 45.25, calm ? 0 : now);
   for (const i of flat) paintBuilding(ctx, i.e, i.house, i.x, i.y, i.options);
+  const dying = corpses(state, ui, now);
+  for (const r of remainsOf(state)) {
+    const x = (r.x - r.y) * 32, y = (r.x + r.y) * 16;
+    if (!seen(x, y, 60, 60, 40) || !seenTile(state, ui, r)) continue;
+    drawStain(ctx, r, x, y, scale);
+    if (r.type && r.body > 0 && now - r.at >= 1100) fallen(ctx, { ...r, x, y, t: 1, fade: r.body }, scale, calm);
+  }
   for (const r of state.rubble ?? []) {
     const half = (BUILDINGS[r.type].size - 1) / 2;
     const x = (r.x - r.y) * 32, y = (r.x + r.y + half * 2) * 16;
@@ -381,6 +390,8 @@ export function draw(ctx, state, cam, ui) {
   ctx.imageSmoothingEnabled = true;
   for (const i of people) {
     const { e } = i;
+    if (e.type === 'ram' && !calm && tick - (e.hitAt ?? -99) < 3 && onScreen(e)) tremble(now, 2);
+    if (RIDERS.has(e.type) && i.walks && !calm && people.length < 250) dust(ctx, i, clock, scale);
     if (e.empire !== ME) standing(ctx, i.house, i.x, i.y + 1, RADIUS[e.type] ?? RADIUS.foot, scale);
     if (e.buffs) for (const name of ['slowed', 'hunt', 'vow', 'redHour']) if (isOn(state, e.buffs[name])) groundMark(ctx, name, i.x, i.y + 1, (RADIUS[e.type] ?? RADIUS.foot) * 1.3, now, scale, calm);
   }
@@ -426,7 +437,6 @@ export function draw(ctx, state, cam, ui) {
   }
 
   // Everything that stands, back to front.
-  const dying = corpses(state, ui, now);
   let next = 0;
   for (const i of list) {
     while (next < dying.length && dying[next].key <= i.key) fallen(ctx, dying[next++], scale, calm);
@@ -470,15 +480,18 @@ export function draw(ctx, state, cam, ui) {
     drawBeam(ctx, b.type, p, q, Math.min(1, (tick - (from.held?.since ?? tick)) / (BUILDINGS[from.type]?.fullAfter ?? 100)), now, calm, houseOf(state, b.empire));
   }
   for (const s of state.shots ?? []) if (seenTile(state, ui, s.from, 2) || seenTile(state, ui, s.to, 2)) drawShot(ctx, s, tick, houseOf(state, s.empire), muzzle(state, s), scale);
-  for (const hit of landed(state, ui, now)) drawImpact(ctx, hit, (now - hit.at) / 700, scale);
+  for (const hit of landed(state, ui, now, onScreen)) drawImpact(ctx, hit, (now - hit.at) / 700, scale);
   for (const e of ui.effects ?? []) {
     const t = (now - e.at) / 1500;
     const x = (e.x - e.y) * 32, y = (e.x + e.y) * 16;
     if (t < 0 || t >= 1 || !seen(x, y, 420, 300, 300) || !(e.empire === ME || seenTile(state, ui, e, 2))) continue;
+    if (e.type === 'razed' && t < 0.05 && onScreen(e)) tremble(now, 6);
     const house = houseOf(state, e.type === 'converted' ? state.entities.get(e.id)?.empire ?? e.empire : e.empire);
     const target = e.type === 'hit' && state.entities.get(e.id);
     drawEvent(ctx, e, t, { house, still: calm, scale, range: HOUSES[house].ability.range || 6, tall: target?.kind === 'building' ? buildingHeight(target.type, house) : 0 });
   }
+
+  drawNight(ctx, view, cam, nightAt(tick), nightAt(tick) > 0 ? lightsOf(state, ui, tall, list, calm ? 0 : now) : []);
 
   for (const i of [...flat, ...list]) {
     const e = i.e;
@@ -590,30 +603,80 @@ function muzzle(state, s) {
 
 // Shots that were in the air at the last drawing and are gone now have struck something.
 let flying = new Map(), struck = [], flyingIn = null;
-function landed(state, ui, now) {
+function landed(state, ui, now, seen) {
   if (flyingIn !== state) { flyingIn = state; flying = new Map(); struck = []; }
   const current = new Map((state.shots ?? []).map((s) => [s.id, s]));
-  for (const [id, s] of flying) if (!current.has(id) && s.type !== 'bolt' && seenTile(state, ui, s.to, 2)) struck.push({ id, type: s.type, unit: s.unit, house: houseOf(state, s.empire), x: s.to.x, y: s.to.y, at: now });
+  for (const [id, s] of flying) if (!current.has(id) && s.type !== 'bolt' && seenTile(state, ui, s.to, 2)) {
+    struck.push({ id, type: s.type, unit: s.unit, house: houseOf(state, s.empire), x: s.to.x, y: s.to.y, at: now });
+    if (s.type !== 'ball' || s.unit === 'spore') continue;
+    remember(state, s, { x: s.to.x, y: s.to.y, scorch: s.unit === 'catapult' ? 0.8 : 1.1, seed: id });
+    if (seen(s.to)) tremble(now, 4);
+  }
   flying = current;
   return struck = struck.filter((h) => now - h.at < 700 && now >= h.at).slice(-60);
 }
 
-// The dead keep the pose they were last seen in while they fall and fade.
+// Horses and their like throw up dust behind them.
+const RIDERS = new Set(['cavalry', 'bloodrider', 'tuskrider', 'wolf']);
+function dust(ctx, i, clock, scale) {
+  for (let k = 0; k < 2; k++) {
+    const t = (clock / 620 + k / 2 + (hash(i.e.id, 13) % 100) / 100) % 1;
+    ctx.globalAlpha = 0.42 * (1 - t);
+    put(ctx, puff((i.e.id + k) % 3, 'dust', scale), i.x + (i.left ? 1 : -1) * (12 + t * 26), i.y - 2 - t * 9, 0.4 + t * 0.7);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// What burns or shines at night: every finished building, heroes, free villages, fires and shots of flame.
+function lightsOf(state, ui, tall, list, now) {
+  const lights = [];
+  const flicker = (n) => (now ? 1 + Math.sin(now / 170 + n * 1.7) * 0.025 + Math.sin(now / 71 + n) * 0.015 : 1);
+  const add = (x, y, r, house, n = 0) => lights.push({ x, y, r: r * flicker(n), house });
+  for (const i of tall) {
+    if (wallish(i.e)) continue;
+    const built = i.e.progress < 1 ? 0 : { keep: 330, house: 150 }[i.e.type] ?? 120 + BUILDINGS[i.e.type].size * 34;
+    if (built) add(i.x, i.y - 14, built, i.house, i.e.id);
+    if (i.options.hurt > 0.5) add(i.x, i.y - i.high * 0.3, 190, 0, i.e.id + 5);
+  }
+  for (const i of list) {
+    if (i.e?.type === 'hero') add(i.x, i.y - 20, 130, i.house, i.e.id);
+    else if (i.kind === 'village') add(i.x, i.y, 210, 0, i.mark.id);
+  }
+  const ground = (p, r, house, n, up = 0) => { if (seenTile(state, ui, p, 2)) add((p.x - p.y) * 32, (p.x + p.y) * 16 - up, r, house, n); };
+  for (const f of state.fires ?? []) if (!f.cloud) ground(f, f.radius * 90, houseOf(state, f.empire) === 3 ? 3 : 0, f.until);
+  for (const h of struck) if (h.type === 'ball' || h.type === 'spark') ground(h, 120, h.house, h.id);
+  return lights;
+}
+
+// The dead keep the pose they were last seen in while they fall. They lie there for a while, see art-mood.js.
 const lying = new WeakMap(); // event -> how they looked
 function corpses(state, ui, now) {
   const out = [];
   for (const e of ui.effects ?? []) {
     if (e.type !== 'death' || !e.unit || now - e.at >= 1100 || !(e.empire === ME || seenTile(state, ui, e, 2))) continue;
-    if (!lying.has(e)) lying.set(e, { left: hash(e.id, 1) % 2 === 0, house: houseOf(state, e.empire) });
+    if (!lying.has(e)) {
+      lying.set(e, { left: hash(e.id, 1) % 2 === 0, house: houseOf(state, e.empire) });
+      remember(state, e, { ...lying.get(e), type: e.unit, x: e.x, y: e.y, seed: e.id, at: e.at });
+    }
     out.push({ ...lying.get(e), type: e.unit, x: (e.x - e.y) * 32, y: (e.x + e.y) * 16, t: Math.max(0, (now - e.at) / 1100), key: e.x + e.y });
   }
   return out.sort((a, b) => a.key - b.key);
 }
+// Once down, the dead lose their colour, so nobody takes them for living soldiers.
+const ashen = (type, house, img) => cached(`ashen ${type} ${house} ${img.width}`, () => {
+  const grey = newCanvas(img.width, img.height), g = grey.getContext('2d');
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(46,38,36,0.62)';
+  g.fillRect(0, 0, grey.width, grey.height);
+  return { img: grey };
+}).img;
 function fallen(ctx, d, scale, calm) {
-  const s = unitSprite(d.type, d.house, scale, 'front', 'idle', 0);
+  const alive = unitSprite(d.type, d.house, scale, 'front', 'idle', 0);
+  const s = d.fade === undefined ? alive : { ...alive, img: ashen(d.type, d.house, alive.img) };
   const over = calm ? 1 : Math.min(1, d.t * 2.6) ** 2;
   ctx.save();
-  ctx.globalAlpha = Math.min(1, (1 - d.t) * 1.9);
+  ctx.globalAlpha = d.fade ?? 1;
   ctx.translate(d.x, d.y);
   ctx.scale(d.left ? -1 : 1, 1);
   if (d.type === 'ram' || d.type === 'catapult') { ctx.rotate(over * 0.12); ctx.scale(1, 1 - over * 0.45); } else ctx.rotate(-over * 1.45);
