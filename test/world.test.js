@@ -34,6 +34,19 @@ test('start matches the design', () => {
   });
 });
 
+test('with corners by lot, everybody starts in one of the four, and the player in each of them equally often', () => {
+  const corners = createWorld(1).map.starts.map(({ x, y }) => `${x},${y}`);
+  const mine = new Map(corners.map((c) => [c, 0]));
+  for (let seed = 1; seed <= 80; seed++) {
+    const s = createWorld(seed * 7919, 2, true);
+    const at = s.map.starts.map(({ x, y }) => `${x},${y}`);
+    assert.deepEqual([...at].sort(), [...corners].sort());
+    s.empires.forEach((e, i) => { const [keep] = own(s, 'keep', i); assert.deepEqual([`${keep.x + 2},${keep.y + 2}`, s.map.starts[i].house], [at[i], e.house]); });
+    mine.set(at[0], mine.get(at[0]) + 1);
+  }
+  for (const [corner, n] of mine) assert.ok(n >= 8, `${corner}: ${n} of 80`);
+});
+
 test('a unit arrives', () => {
   const s = openWorld();
   const [v] = own(s, 'villager');

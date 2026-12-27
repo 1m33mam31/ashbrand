@@ -25,8 +25,9 @@ const game = {
   goals: null,
   formation: 'group', // how soldiers walk, from FORMATIONS
   autoAbility: isOnAtFirst('auto'),
-  newMap(seed = Math.floor(Math.random() * 2 ** 32), house = game.state?.empires[ME].house ?? 0) {
-    game.state = createWorld(seed, house);
+  // A land named by its seed has the player at the top; any other puts everybody in a corner by lot.
+  newMap(seed, house = game.state?.empires[ME].house ?? 0) {
+    game.state = createWorld(seed ?? Math.floor(Math.random() * 2 ** 32), house, seed === undefined);
     game.pending.length = 0;
     game.jobless.clear();
     game.paused = !game.started;

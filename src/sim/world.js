@@ -1,5 +1,5 @@
 import { FORMATIONS, HERDS, HOUSES, START, TICKS, TRADE, UNITS, trainsAt } from './data.js';
-import { generateMap } from './map.js';
+import { generateMap, makeRng } from './map.js';
 import { isClosed, sendTo, sizeOf, tileOf } from './path.js';
 import { SIGHT_EVERY, canSee, updateSight } from './sight.js';
 import {
@@ -12,11 +12,20 @@ import {
 } from './progress.js';
 import { abilityRefusal, attackMove, fight, recoverHero, recoverRefusal, speedOf, useAbility } from './combat.js';
 
-// The player leads `house`; the other three empires get the other houses in order.
-export function createWorld(seed, house = 0) {
+// The player leads `house`; the other three empires get the other houses in order. The player starts at the top, or with
+// `anywhere` every empire gets a corner by lot.
+export function createWorld(seed, house = 0, anywhere = false) {
   if (!HOUSES[house]) house = 0;
   const houses = [house, ...[0, 1, 2, 3].filter((h) => h !== house)];
   const map = generateMap(seed);
+  if (anywhere) {
+    const rng = makeRng(seed ^ 0x5eed);
+    for (let i = 3; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [map.starts[i], map.starts[j]] = [map.starts[j], map.starts[i]];
+    }
+  }
+  map.starts.forEach((start, id) => { start.house = houses[id]; });
   const state = {
     tick: 0, seed, herdsAt: HERDS.first, map, blocked: Uint8Array.from(map.blocked), empires: [], entities: new Map(), nextId: 1,
     shots: [], fires: [], beams: [], rubble: [], events: [], alarms: [], stones: [], treasures: [], villages: [], winner: null, ai: houses.map(() => ({})),
