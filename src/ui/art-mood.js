@@ -23,7 +23,7 @@ const spot = (name, rgb) => cached(`spot ${name}`, () => {
 
 const COARSE = 8; // screen pixels to one of the dark's: it is soft everywhere, so nobody sees them
 const WHITE = [255, 255, 255], EMBER = [232, 172, 136], NIGHT = [166, 114, 126];
-const SHINE = ['110,64,20', '104,118,60', '46,134,34', '64,78,142']; // by house, added to the dark's own colour
+const SHINE = ['110,64,20', '104,118,60', '46,134,34', '64,78,142', '89,100,66']; // by house, and what people carry; added to the dark's own colour
 let dark = null;
 // Darkens the picture, but for where a light burns. A light is { x, y, r, house }.
 export function drawNight(ctx, view, cam, night, lights) {

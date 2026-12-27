@@ -627,7 +627,7 @@ function dust(ctx, i, clock, scale) {
   ctx.globalAlpha = 1;
 }
 
-// What burns or shines at night: every finished building, heroes, free villages, fires and shots of flame.
+// What burns or shines at night: every finished building, everybody a little, heroes, free villages, fires and shots of flame.
 function lightsOf(state, ui, tall, list, now) {
   const lights = [];
   const flicker = (n) => (now ? 1 + Math.sin(now / 170 + n * 1.7) * 0.025 + Math.sin(now / 71 + n) * 0.015 : 1);
@@ -640,6 +640,7 @@ function lightsOf(state, ui, tall, list, now) {
   }
   for (const i of list) {
     if (i.e?.type === 'hero') add(i.x, i.y - 20, 130, i.house, i.e.id);
+    else if (i.e?.kind === 'unit') lights.push({ x: i.x, y: i.y - 18, r: 58, house: 4 });
     else if (i.kind === 'village') add(i.x, i.y, 210, 0, i.mark.id);
   }
   const ground = (p, r, house, n, up = 0) => { if (seenTile(state, ui, p, 2)) add((p.x - p.y) * 32, (p.x + p.y) * 16 - up, r, house, n); };
