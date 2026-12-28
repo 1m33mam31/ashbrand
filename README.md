@@ -13,8 +13,8 @@ Every match puts you and your rivals in corners picked at random. You can build 
 | Race | Hero | Town | Special soldier | Elite soldier |
 |---|---|---|---|---|
 | **Humans** | Brannoch Vael, the Gravedigger | Every house makes your workplaces faster | Greatblade: hits three enemies a swing | Arbalest: bolts that no armour stops |
-| **Angels** | Leeseo Marrow, the Lantern Saint | Every building sheds light that heals your people | Wingshield: halves arrow damage nearby | Seraph: each blow mends friends beside her |
-| **Elves** | Sana Sedge, the Marsh Wolf | Buildings grow by themselves and move for free | Stagrider: fast, heals with every kill | Fen Wolf: stronger in a pack |
+| **Angels** | Liora Vesperine, the Lantern Saint | Every building sheds light that heals your people | Wingshield: halves arrow damage nearby | Seraph: each blow mends friends beside her |
+| **Elves** | Saelwyn Mistmere, the Marsh Wolf | Buildings grow by themselves and move for free | Stagrider: fast, heals with every kill | Fen Wolf: stronger in a pack |
 | **Undead** | Lucen Vire, the Pale Prince | Every crypt digs up free villagers | Hollowed: cheap, rises once after dying | Wraith: heals as it strikes |
 
 Every race also has infantry, spearmen, archers or mages, cavalry, healers, rams, catapults, its own wall and a building nobody else has.
