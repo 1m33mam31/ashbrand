@@ -5,5 +5,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "browser": "node test/browser.mjs"
+  },
+  "dependencies": {
+    "@vercel/analytics": "^2.0.1"
   }
 }
